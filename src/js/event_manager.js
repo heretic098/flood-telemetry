@@ -319,6 +319,22 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
           }
         }
 
+        if (assetDef.verification_station) {
+          const allVerify = readingsMap[assetDef.verification_station] || [];
+          windowMap[assetDef.verification_station] = allVerify
+            .map(r => {
+              if (!r) return null;
+              const dt = r.dateTime || defaultTimestamp;
+              const ms = new Date(dt).getTime();
+              if (isNaN(ms) || ms > maxFutureMs) return null;
+              return { ...r, dateTime: dt };
+            })
+            .filter(Boolean)
+            .filter(r => new Date(r.dateTime).getTime() <= (targetTimeMs + 30 * 60 * 1000))
+            .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime())
+            .slice(0, 96);
+        }
+
         const currentActive = activeSessions.get(assetDef.asset_id) || null;
         const evalOptions = {
           ...options,

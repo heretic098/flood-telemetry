@@ -184,7 +184,7 @@
       "govuk_link": "https://check-for-flooding.service.gov.uk/station/3071",
       "status_rule": {
         "type": "alert_threshold",
-        "alert_threshold_ref": "52120.MUCHELNEY_ROAD_MAOD"
+        "alert_threshold_ref": "52120.ALERT_MAOD"
       }
     },
     {

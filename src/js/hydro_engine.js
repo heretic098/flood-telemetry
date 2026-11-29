@@ -414,11 +414,14 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       clearanceText: h_down >= sowyCapM ? `Sowy Cap/Alert: ${sowyCapM.toFixed(2)}m` : "Downstream Head Equalized",
       narrative: `Monk's Leaze Clyse throttled. Downstream Sedgemoor Drain level (${h_down.toFixed(2)}m AOD) limits diversion capacity.${allermoorNote}`
     };
-  } else if (h_up >= cleanTrigger && (!isDownstreamHealthy || (deltaH >= minDelta && h_down < sowyCapM))) {
+  } else if (
+    h_up >= cleanTrigger && (
+      (isDownstreamHealthy && deltaH >= minDelta && h_down < sowyCapM) ||
+      (!isDownstreamHealthy && isWaveConfirmed)
+    )
+  ) {
     const waveNote = !isDownstreamHealthy
-      ? (isWaveConfirmed
-        ? ` Downstream 52234 ${isDownstreamFlatlined ? 'ponded/flatlined' : 'unavailable/stale'}; active diversion wave verified downstream at Beer Wall 52157.`
-        : ` Downstream 52234 ${isDownstreamFlatlined ? 'stilling-well ponded/flatlined' : 'unavailable/stale'}; evaluating from upstream 52233 trigger (${cleanTrigger.toFixed(2)}m AOD).`)
+      ? ` Downstream 52234 ${isDownstreamFlatlined ? 'ponded/flatlined' : 'unavailable/stale'}; active diversion wave verified downstream at Beer Wall 52157.`
       : '';
     const headDropPhrase = isDownstreamHealthy
       ? ` with a +${deltaH.toFixed(2)}m head drop into the Sowy Relief Channel`
@@ -434,9 +437,9 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       label: "GRAVITY FLOW",
       badgeClass: "badge-open",
       symbol: "➔",
-      pillText: isDownstreamHealthy ? "🟢 ACTIVE DIVERSION (DUAL GAUGE)" : "🟢 ACTIVE DIVERSION (UPSTREAM 52233)",
+      pillText: isDownstreamHealthy ? "🟢 ACTIVE DIVERSION (DUAL GAUGE)" : "🟢 ACTIVE DIVERSION (BEER WALL VERIFIED)",
       confidence: isDownstreamHealthy ? "HIGH_DUAL_SENSOR" : "DEGRADED_SINGLE_SENSOR",
-      confidenceTag: isDownstreamHealthy ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED",
+      confidenceTag: isDownstreamHealthy ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED • 52157 VERIFIED",
       isDownstreamHealthy,
       deltaH,
       isWaveConfirmed,
@@ -446,6 +449,7 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       narrative: `Monk's Leaze Clyse gravity diversion active. Upstream Parrett stage (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD trigger (${sillM.toFixed(2)}m sill)${headDropPhrase}.${waveNote}${allermoorNote}`
     };
   } else {
+    const isUnconfirmedAboveTrigger = h_up >= cleanTrigger && !isDownstreamHealthy && !isWaveConfirmed;
     return {
       asset_type: 'sluice',
       asset_id: 'monks_leaze_clyse',
@@ -454,16 +458,22 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       label: "PENNING / CLOSED",
       badgeClass: "badge-closed",
       symbol: "🔒",
-      pillText: isDownstreamHealthy ? "⚪ PENNING / CLOSED (DUAL GAUGE)" : "⚪ PENNING / CLOSED (UPSTREAM 52233)",
+      pillText: isUnconfirmedAboveTrigger
+        ? "⚪ PENNING / CLOSED (UNCONFIRMED — 52234 DEGRADED)"
+        : (isDownstreamHealthy ? "⚪ PENNING / CLOSED (DUAL GAUGE)" : "⚪ PENNING / CLOSED (UPSTREAM 52233)"),
       confidence: isDownstreamHealthy ? "HIGH_DUAL_SENSOR" : "DEGRADED_SINGLE_SENSOR",
       confidenceTag: isDownstreamHealthy ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED",
       isDownstreamHealthy,
       deltaH,
       isWaveConfirmed: false,
       allermoor_spillway,
-      metricText: "Penning / No Diversion",
-      clearanceText: `${(cleanTrigger - h_up).toFixed(2)}m Below Trigger`,
-      narrative: `Monk's Leaze Clyse in penning mode. River level (${h_up.toFixed(2)}m AOD) is below diversion threshold (${cleanTrigger.toFixed(2)}m AOD; concrete sill ${sillM.toFixed(2)}m AOD).`
+      metricText: isUnconfirmedAboveTrigger ? "No Sowy Wave (52157)" : "Penning / No Diversion",
+      clearanceText: isUnconfirmedAboveTrigger
+        ? `Upstream +${(h_up - cleanTrigger).toFixed(2)}m Above Trigger (Unconfirmed)`
+        : `${(cleanTrigger - h_up).toFixed(2)}m Below Trigger`,
+      narrative: isUnconfirmedAboveTrigger
+        ? `Upstream Parrett (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD diversion trigger, but downstream intake 52234 is ${isDownstreamFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and Beer Wall 52157 shows no active diversion wave. Penstock gates presumed closed / unconfirmed.${allermoorNote}`
+        : `Monk's Leaze Clyse in penning mode. River level (${h_up.toFixed(2)}m AOD) is below diversion threshold (${cleanTrigger.toFixed(2)}m AOD; concrete sill ${sillM.toFixed(2)}m AOD).`
     };
   }
 }
@@ -1815,7 +1825,7 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       govuk_link: "https://check-for-flooding.service.gov.uk/station/3071",
       status_rule: {
         type: "alert_threshold",
-        alert_threshold_ref: "52120.MUCHELNEY_ROAD_MAOD"
+        alert_threshold_ref: "52120.ALERT_MAOD"
       }
     },
     {
@@ -2396,11 +2406,23 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
           }
         }
         if (typeof sill === 'number' && typeof minDeltaH === 'number') {
+          const verifyId = ASSET_DEFINITIONS?.monks_leaze_clyse?.verification_station || '52157';
+          const verifyReg = registry[verifyId];
+          const verifyReadings = safeMeasures[verifyReg?.measure_id] || safeMeasures[verifyId] || [];
+          const verifyRates = Array.isArray(verifyReadings) && verifyReadings.length > 0
+            ? computeStageRates(verifyReadings)
+            : { rate_1h_m_per_hr: null };
+          const verifyStageRaw = Array.isArray(verifyReadings) && verifyReadings.length > 0
+            ? (typeof verifyReadings[0] === 'object' && verifyReadings[0] !== null ? verifyReadings[0].value : verifyReadings[0])
+            : null;
+          const beerwallStage = sanitizeStageValue(verifyStageRaw);
           const sowyEval = evaluateSowyChannel(upStage, downStage, sill, {
             minDeltaH,
             sowyCapM,
             isDownstreamFlatlined,
-            isDownstreamStale
+            isDownstreamStale,
+            beerwallRate1h: verifyRates.rate_1h_m_per_hr,
+            beerwallStage
           });
           coupledClyseStatus[ruleId] = sowyEval.status;
           coupledState[ruleId] = sowyEval.status === 'DIVERTING';
@@ -2965,21 +2987,25 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_id: 'muchelney_access',
     name: 'Muchelney Spine Road (Huish Episcopi ↔ Muchelney)',
     primary_station: '52120',
-    crown_elevation_mAOD: 7.86,
-    caution_elevation_mAOD: 7.30,
+    // [RULE-THRESH-01] EA road flooding thresholds (7.30m / 7.86m AOD) apply to Longload Main Drain
+    // at Huish Episcopi PS (EA 52152, RLOI 3379, typicalRange 5.94m–7.06m AOD), NOT the embanked
+    // River Yeo channel gauge (52120, RLOI 3071, typicalRange 6.44m–8.48m AOD). Automated stage
+    // triggers on 52120 are disabled until Longload Main Drain (52152) telemetry is ingested.
+    crown_elevation_mAOD: null,
+    caution_elevation_mAOD: null,
     deadband_crown: HYDRO_DEADBANDS.road_crown,
     deadband_caution: HYDRO_DEADBANDS.road_caution,
     corridor_type: 'Community Lifeline Spine',
-    driving_station_label: 'River Yeo @ Huish (52120)',
+    driving_station_label: 'River Yeo @ Huish (52120) — Pending Drain 52152',
     ea_warning_target_area: '112FWFMTM10A',
     ea_target_area_name: 'Muchelney, Thorney and surrounding properties',
-    survey_tier: 'TIER_1_SURVEYED',
-    survey_label: '📐 SURVEYED CIVIL GEOMETRY',
-    survey_tooltip: 'SRA raised road crown surveyed at 7.86m AOD; low breach 7.30m.',
+    survey_tier: 'UNSURVEYED',
+    survey_label: '⚠️ Pending Drain Gauge (EA 52152)',
+    survey_tooltip: 'EA road flood thresholds (7.30m/7.86m AOD) apply to Longload Main Drain (EA 52152, typicalRange 5.94m–7.06m AOD), not the embanked River Yeo (52120, typicalRange 6.44m–8.48m AOD). Automated stage triggers are disabled until 52152 is ingested.',
     camera_id: 'huish_episcopi',
     cam_url: 'https://thecfh.org/parretttonewsom.php#huish',
     cam_label: 'Check Live Camera (River Level & Approaches) ↗',
-    station_url: 'https://check-for-flooding.service.gov.uk/station/3063'
+    station_url: 'https://check-for-flooding.service.gov.uk/station/3071'
   }),
   beer_wall_a372: Object.freeze({
     asset_type: 'road',
@@ -4118,12 +4144,34 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       const revDeadband = assetDef.reverse_lock_deadband ?? HYDRO_DEADBANDS.reverse_lock ?? 0.10;
 
       // Downstream Sensor Health & Flatline Inspection
-      const secFreshness = evaluateStationFreshness(secReadings, { nowMs: options.nowMs ?? Date.now(), stationId: assetDef.secondary_station });
+      const secFreshness = evaluateStationFreshness(secReadings, {
+        nowMs: options.nowMs ?? Date.now(),
+        stationId: assetDef.downstream_station || assetDef.secondary_station
+      });
       const isDownstreamHealthy = downstreamStage !== null && !secFreshness.isFlatlined && !secFreshness.isStale && !secFreshness.isOffline;
+
+      // Downstream Verification Station (Beer Wall 52157) Wave Corroboration [RULE-PROV-01]
+      // When downstream intake 52234 is flatlined/stale/offline, upstream Parrett stage alone (>=7.20m)
+      // does NOT prove EA penstock gates are open; require Beer Wall 52157 wave confirmation.
+      let isWaveConfirmed = false;
+      let verifyRates = { rate_1h_m_per_hr: null };
+      if (!isDownstreamHealthy && assetDef.verification_station && readingsWindow && typeof readingsWindow === 'object') {
+        const verifyKey = assetDef.verification_station;
+        const verifyReadings = readingsWindow[verifyKey] || readingsWindow[`${verifyKey}-level-stage-i-15_min-mAOD`] || [];
+        verifyRates = computeStageRates(verifyReadings);
+        const verifyLatest = verifyReadings[0];
+        const verifyStageRaw = (typeof verifyLatest === 'object' && verifyLatest !== null) ? verifyLatest.value : verifyLatest;
+        const verifyStage = sanitizeStageValue(verifyStageRaw);
+        isWaveConfirmed = Boolean(
+          (verifyRates.rate_1h_m_per_hr !== null && verifyRates.rate_1h_m_per_hr >= 0.02) ||
+          (verifyStage !== null && verifyStage >= 4.20)
+        );
+      }
 
       const deltaH = downstreamStage !== null ? Number((stage - downstreamStage).toFixed(2)) : 0;
       const revDeltaH = downstreamStage !== null ? Number((downstreamStage - stage).toFixed(2)) : 0;
       const isUpstreamElevated = (stage >= Z_trig - dbClyse) || currentSt === 'DIVERTING' || currentSt === 'REVERSE_LOCK';
+      const isAboveDiversionTrigger = (stage >= Z_trig) || (currentSt === 'DIVERTING' && stage >= Z_trig - dbClyse);
 
       if (isDownstreamHealthy && isUpstreamElevated && (revDeltaH >= revDeadband)) {
         evaluatedState = 'REVERSE_LOCK';
@@ -4131,7 +4179,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       } else if (isDownstreamHealthy && stage >= Z_trig && (downstreamStage >= Z_cap || deltaH < minDelta)) {
         evaluatedState = 'THROTTLED';
         evaluatedSeverity = 3;
-      } else if (stage >= Z_trig || (currentSt === 'DIVERTING' && stage >= Z_trig - dbClyse)) {
+      } else if (isAboveDiversionTrigger && (isDownstreamHealthy || isWaveConfirmed)) {
         evaluatedState = 'DIVERTING';
         evaluatedSeverity = 2;
       } else {
@@ -4152,20 +4200,22 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         clearanceM = downstreamStage !== null ? Number((stage - downstreamStage).toFixed(3)) : Number((Z_trig - stage).toFixed(3));
         clearanceDescriptor = downstreamStage !== null ? 'differential head' : 'diversion trigger';
         let waveVerifySuffix = '';
-        if (!isDownstreamHealthy && assetDef.verification_station && readingsWindow && typeof readingsWindow === 'object') {
-          const verifyKey = assetDef.verification_station;
-          const verifyReadings = readingsWindow[verifyKey] || readingsWindow[`${verifyKey}-level-stage-i-15_min-mAOD`] || [];
-          const verifyRates = computeStageRates(verifyReadings);
-          if (verifyRates.rate_1h_m_per_hr !== null && verifyRates.rate_1h_m_per_hr >= 0.02) {
-            regime_signature = {
-              anomaly_type: 'DOWNSTREAM_WAVE_VERIFIED',
-              confidence: 'HIGH_STAGE_RATE',
-              rate_1h_mh: verifyRates.rate_1h_m_per_hr
-            };
-            waveVerifySuffix = ` Downstream 52234 stilling-well ponded/flatlined; active diversion wave verified at Beer Wall 52157 (+${Math.round(verifyRates.rate_1h_m_per_hr * 100)}cm/h).`;
-          }
+        if (!isDownstreamHealthy && isWaveConfirmed) {
+          regime_signature = {
+            anomaly_type: 'DOWNSTREAM_WAVE_VERIFIED',
+            confidence: 'HIGH_STAGE_RATE',
+            rate_1h_mh: verifyRates.rate_1h_m_per_hr
+          };
+          const rateText = verifyRates.rate_1h_m_per_hr !== null
+            ? ` (+${Math.round(verifyRates.rate_1h_m_per_hr * 100)}cm/h)`
+            : '';
+          waveVerifySuffix = ` Downstream 52234 stilling-well ponded/flatlined; active diversion wave verified at Beer Wall 52157${rateText}.`;
         }
         narrative = `Penstock gates open: actively diverting excess floodwaters into Sowy Relief Channel.${waveVerifySuffix}`;
+      } else if (isAboveDiversionTrigger && !isDownstreamHealthy && !isWaveConfirmed) {
+        clearanceM = Number((Z_trig - stage).toFixed(3));
+        clearanceDescriptor = 'diversion trigger';
+        narrative = `Upstream Parrett (${stage.toFixed(2)}m AOD) exceeds ${Z_trig.toFixed(2)}m AOD diversion trigger, but downstream intake 52234 is ${secFreshness.isFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and Beer Wall 52157 shows no active diversion wave. Penstock gates presumed closed / unconfirmed.`;
       } else {
         clearanceM = Number((Z_trig - stage).toFixed(3));
         clearanceDescriptor = 'diversion trigger';
@@ -4791,7 +4841,9 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
     badgeSymbol = '🟢';
     badgeLabel = 'PASSABLE';
     badgeClass = 'badge-passable';
-    narrative = `⚠️ Approach road elevations pending topographic survey; automated river-stage triggers disabled. Check official Travel Somerset highways notices during flood warnings.`;
+    narrative = assetDef.asset_id === 'muchelney_access'
+      ? `⚠️ Automated river-stage triggers disabled: Muchelney road flood thresholds (7.30m/7.86m AOD) apply to Longload Main Drain (EA 52152), not the embanked River Yeo (52120). Check official Travel Somerset highways notices during flood warnings.`
+      : `⚠️ Approach road elevations pending topographic survey; automated river-stage triggers disabled. Check official Travel Somerset highways notices during flood warnings.`;
   } else if (prevSessionState === 'IMPASSABLE' || options.forceClearing) {
     // Road was submerged / closed
     if (stage >= Z_crown - dbCrown && !options.forceClearing) {

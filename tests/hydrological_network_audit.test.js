@@ -451,7 +451,9 @@ test('HYDRO-15: Road passability model strictly applies surveyed geodetic datum 
   const bicknells = resBaseflow.corridors.bicknells_bridge_access;
 
   assert.equal(muchelney.stage_mAOD, 6.68, 'Muchelney stage must convert 1.68m mASD to 6.68m AOD');
-  assert.equal(muchelney.clearance_m, 1.18, 'Clearance to 7.86m crown must be 1.18m (not 6.18m)');
+  assert.equal(muchelney.crown_elevation_mAOD, null, '[RULE-THRESH-01] Muchelney road must decouple from embanked River Yeo 52120 thresholds until Longload Main Drain 52152 is ingested');
+  assert.equal(muchelney.caution_elevation_mAOD, null);
+  assert.equal(muchelney.clearance_m, null);
   assert.equal(muchelney.status, 'PASSABLE');
 
   assert.equal(bicknells.stage_mAOD, 6.68, 'Bicknells bridge stage must convert 1.68m mASD to 6.68m AOD');
@@ -460,7 +462,7 @@ test('HYDRO-15: Road passability model strictly applies surveyed geodetic datum 
   assert.equal(bicknells.clearance_m, null, '[RULE-THRESH-01] Unsurveyed Bicknells bridge must report clearance_m: null');
   assert.equal(bicknells.status, 'PASSABLE');
 
-  // Routine winter flow on 52120 (2.12m mASD = 7.12m AOD) must NOT trigger ENCROACHING on unsurveyed Bicknells bridge
+  // Routine winter flow on 52120 (2.12m mASD = 7.12m AOD) must NOT trigger ENCROACHING on decoupled corridors
   const mockMeasuresRoutineWinter = {
     '52120-level-stage-i-15_min-mASD': [{ value: 2.12, dateTime: new Date().toISOString() }],
     '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
@@ -469,23 +471,23 @@ test('HYDRO-15: Road passability model strictly applies surveyed geodetic datum 
   assert.equal(resRoutineWinter.corridors.bicknells_bridge_access.stage_mAOD, 7.12);
   assert.equal(resRoutineWinter.corridors.bicknells_bridge_access.status, 'PASSABLE', '[RULE-THRESH-01] Unsurveyed bicknells_bridge_access must not trigger ENCROACHING at 7.12m AOD routine winter flow');
 
-  // Encroachment scenario: Huish stage 2.35m mASD = 7.35m AOD (exceeds 7.30m Lawyers Mill breach)
-  const mockMeasuresEncroaching = {
+  // Elevated River Yeo winter flow (2.35m mASD = 7.35m AOD and 2.96m mASD = 7.96m AOD, still well below 52120 typHigh 8.48m):
+  // Muchelney Spine Road must remain PASSABLE because 7.30m/7.86m apply to Longload Main Drain (52152), not embanked River Yeo (52120).
+  const mockMeasuresYeoWinterMid = {
     '52120-level-stage-i-15_min-mASD': [{ value: 2.35, dateTime: new Date().toISOString() }],
     '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
   };
-  const resEncroaching = evaluateRoadNetwork(mockMeasuresEncroaching);
-  assert.equal(resEncroaching.corridors.muchelney_access.stage_mAOD, 7.35);
-  assert.equal(resEncroaching.corridors.muchelney_access.status, 'ENCROACHING');
+  const resYeoWinterMid = evaluateRoadNetwork(mockMeasuresYeoWinterMid);
+  assert.equal(resYeoWinterMid.corridors.muchelney_access.stage_mAOD, 7.35);
+  assert.equal(resYeoWinterMid.corridors.muchelney_access.status, 'PASSABLE');
 
-  // Impassable scenario: Huish stage 2.90m mASD = 7.90m AOD (exceeds 7.86m SRA raised crown)
-  const mockMeasuresImpassable = {
-    '52120-level-stage-i-15_min-mASD': [{ value: 2.90, dateTime: new Date().toISOString() }],
+  const mockMeasuresYeoWinterHigh = {
+    '52120-level-stage-i-15_min-mASD': [{ value: 2.96, dateTime: new Date().toISOString() }],
     '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
   };
-  const resImpassable = evaluateRoadNetwork(mockMeasuresImpassable);
-  assert.equal(resImpassable.corridors.muchelney_access.stage_mAOD, 7.90);
-  assert.equal(resImpassable.corridors.muchelney_access.status, 'IMPASSABLE');
+  const resYeoWinterHigh = evaluateRoadNetwork(mockMeasuresYeoWinterHigh);
+  assert.equal(resYeoWinterHigh.corridors.muchelney_access.stage_mAOD, 7.96);
+  assert.equal(resYeoWinterHigh.corridors.muchelney_access.status, 'PASSABLE', '[RULE-THRESH-01] Embanked River Yeo 7.96m AOD must not falsely mark Muchelney road IMPASSABLE');
 });
 
 test('HYDRO-16: Monk\'s Leaze Clyse baseflow tailwater impoundment does not trigger false REVERSE_LOCK', async () => {
@@ -542,17 +544,34 @@ test('HYDRO-18: Zero-variance sensor flatline detector flags static readings (>=
   assert.equal(freshness.badgeClass, 'badge-flatlined');
   assert.ok(freshness.badgeText.includes('SENSOR FLATLINED'), 'Badge text must warn of sensor flatline');
 
-  // Verify suppression on Monk's Leaze Clyse
+  // Verify suppression on Monk's Leaze Clyse when downstream 52234 is flatlined
   const sluice = ASSET_DEFINITIONS.monks_leaze_clyse;
-  const readings = {
-    upstream: [{ dateTime: '2026-11-07T12:00:00Z', value: 7.25 }],
-    downstream: flatlineReadings // flatlined downstream gauge
+  const flatBeerWall = [
+    { dateTime: '2026-11-07T12:00:00Z', value: 3.997 },
+    { dateTime: '2026-11-07T11:00:00Z', value: 3.996 }
+  ];
+  const readingsUncorroborated = {
+    upstream: [{ dateTime: '2026-11-07T12:00:00Z', value: 8.02 }],
+    downstream: flatlineReadings,
+    '52157': flatBeerWall
   };
+  const resClosed = evaluateAssetTransition(sluice, null, readingsUncorroborated, null, { nowMs: baseTime });
+  // Upstream 8.02m >= 7.20m, but 52234 is flatlined AND Beer Wall 52157 is flat (<4.20m): must remain CLOSED (not unverified DIVERTING or false REVERSE_LOCK)
+  assert.equal(resClosed.to_state, 'CLOSED', '[RULE-PROV-01] Flatlined 52234 without Beer Wall 52157 wave must remain CLOSED');
+  assert.equal(resClosed.severity_tier, 1);
 
-  const res = evaluateAssetTransition(sluice, null, readings);
-  // Upstream 7.25m is >= 7.20m trigger, but downstream is flatlined: reverse lock / throttled suppressed!
-  assert.equal(res.to_state, 'DIVERTING', 'Must divert normally when downstream sensor is flatlined, suppressing false REVERSE_LOCK');
-  assert.equal(res.severity_tier, 2);
+  // With Beer Wall 52157 rising wave corroboration, flatlined 52234 evaluates to DIVERTING
+  const risingBeerWall = [
+    { dateTime: '2026-11-07T12:00:00Z', value: 4.35 },
+    { dateTime: '2026-11-07T11:00:00Z', value: 4.25 }
+  ];
+  const resVerified = evaluateAssetTransition(sluice, null, {
+    upstream: [{ dateTime: '2026-11-07T12:00:00Z', value: 7.25 }],
+    downstream: flatlineReadings,
+    '52157': risingBeerWall
+  }, null, { nowMs: baseTime });
+  assert.equal(resVerified.to_state, 'DIVERTING', 'Flatlined 52234 with Beer Wall 52157 wave must evaluate to DIVERTING');
+  assert.equal(resVerified.severity_tier, 2);
 });
 
 test('HYDRO-19: Dynamic sensor readings pass freshness evaluation without flatline false alarms', async () => {
@@ -658,7 +677,7 @@ test('HYDRO-20: Declarative topology_network.json maintains 100% SSOT parity and
     '52163-level-tidal_level-i-15_min-mAOD': [{ value: 4.50, dateTime: '2026-11-15T12:00:00Z' }],
     'E9094-level-stage-i-15_min-mAOD': [{ value: 2.80, dateTime: '2026-11-15T12:00:00Z' }],
     '52124-level-tidal_level-i-15_min-mAOD': [{ value: 3.90, dateTime: '2026-11-15T12:00:00Z' }],
-    '52120-level-stage-i-15_min-mASD': [{ value: 3.30, dateTime: '2026-11-15T12:00:00Z' }] // +5.00m = 8.30m AOD
+    '52120-level-stage-i-15_min-mASD': [{ value: 3.50, dateTime: '2026-11-15T12:00:00Z' }] // +5.00m = 8.50m AOD (>= 8.48m EA alert & >= 8.20m cut-off)
   };
   const tideEval = evaluateTopologyNetwork(tideLockMeasures, fileConfig);
   const seaNode = tideEval.nodes.find(n => n.id === '52163');
@@ -670,7 +689,7 @@ test('HYDRO-20: Declarative topology_network.json maintains 100% SSOT parity and
   assert.equal(ksdNode.is_tide_locked, true);
   assert.equal(ksdNode.sea_stage_mAOD, 4.50);
   assert.equal(ksdNode.status, 'SLACK_RESTRICTED');
-  assert.equal(huishNode.stage_mAOD, 8.30);
+  assert.equal(huishNode.stage_mAOD, 8.50);
   assert.equal(huishNode.status, 'ALERT');
   assert.equal(tideEval.edges.find(e => e.from === 'E9094' && e.to === '52163').flow_active, false);
   assert.equal(tideEval.edges.find(e => e.from === '52124' && e.to === '52163').flow_active, false);

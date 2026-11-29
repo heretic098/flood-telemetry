@@ -21,6 +21,8 @@ import {
   extractStationStage,
   evaluateRoadNetwork,
   evaluateSowyChannel,
+  evaluateStationFreshness,
+  computeStageRates,
   computeBatchStageRates,
   RAINGAUGE_PROVENANCE
 } from './src/js/hydro_engine.js';
@@ -736,6 +738,18 @@ function renderSummaryMarkdown(stored = getStoredTelemetry(), dbInstance = db) {
 
   const isTideLocked = seaStage >= dunballInlandStage;
   // Monk's Leaze Clyse: same evaluator + thresholds as Dashboard/Topology (diversion trigger 7.20m, not the 4.20m concrete sill).
+  const monksDownReadings = measures['52234-level-downstage-i-15_min-mAOD'];
+  let monksDownFlatlined = false;
+  let monksDownStale = false;
+  if (Array.isArray(monksDownReadings) && monksDownReadings.length > 0) {
+    const monksDownFreshness = evaluateStationFreshness(monksDownReadings, { nowMs, stationId: '52234' });
+    monksDownFlatlined = monksDownFreshness.isFlatlined;
+    monksDownStale = (monksDownFreshness.isStale && !monksDownFreshness.isFlatlined) || monksDownFreshness.isOffline;
+  }
+  const beerwallReadings = measures['52157-level-stage-i-15_min-mAOD'];
+  const beerwallRates = Array.isArray(beerwallReadings) && beerwallReadings.length > 0
+    ? computeStageRates(beerwallReadings)
+    : { rate_1h_m_per_hr: null };
   const sowyEval = evaluateSowyChannel(
     monksUpStage,
     monksDownStage,
@@ -743,6 +757,9 @@ function renderSummaryMarkdown(stored = getStoredTelemetry(), dbInstance = db) {
     {
       sillM: HYDRO_THRESHOLDS.MONKS_LEAZE.SILL_MAOD,
       minDeltaH: HYDRO_THRESHOLDS.MONKS_LEAZE.MIN_DELTA_H,
+      isDownstreamFlatlined: monksDownFlatlined,
+      isDownstreamStale: monksDownStale,
+      beerwallRate1h: beerwallRates.rate_1h_m_per_hr,
       beerwallStage
     }
   );

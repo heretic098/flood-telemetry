@@ -369,6 +369,27 @@ export const MIGRATIONS = [
           ON historical_radar_frames(observed_at DESC);
       `);
     }
+  },
+  {
+    version: 11,
+    name: 'purge_spurious_muchelney_and_unverified_monks_leaze_events',
+    up: (db) => {
+      // 1. Purge false-positive ENCROACHING / IMPASSABLE events logged on muchelney_access
+      // driven by Longload Main Drain (52152) thresholds erroneously applied to embanked River Yeo 52120 [RULE-THRESH-01]
+      db.prepare(`
+        DELETE FROM telemetry_events
+        WHERE asset_id = 'muchelney_access'
+      `).run();
+
+      // 2. Purge uncorroborated DIVERTING events logged on monks_leaze_clyse while downstream 52234
+      // was flatlined/degraded and no Beer Wall (52157) diversion wave was verified [RULE-PROV-01]
+      db.prepare(`
+        DELETE FROM telemetry_events
+        WHERE asset_id = 'monks_leaze_clyse'
+          AND to_state = 'DIVERTING'
+          AND narrative NOT LIKE '%Beer Wall 52157%'
+      `).run();
+    }
   }
 ];
 

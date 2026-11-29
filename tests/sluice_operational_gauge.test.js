@@ -31,15 +31,27 @@ test('evaluateSowyChannel enforces min_delta_h=0.05m, sowyCap=7.60m, and reverse
 });
 
 test('evaluateSowyChannel suppresses THROTTLED/REVERSE_LOCK and numeric deltaH when 52234 is flatlined, stale, or null', () => {
+  // Without Beer Wall wave corroboration, degraded 52234 must suppress both false REVERSE_LOCK and unconfirmed DIVERTING
   const flatlinedHigh = evaluateSowyChannel(7.35, 7.45, 7.20, { isDownstreamFlatlined: true });
-  assert.equal(flatlinedHigh.status, 'DIVERTING');
+  assert.equal(flatlinedHigh.status, 'CLOSED');
   assert.equal(flatlinedHigh.isDownstreamHealthy, false);
   assert.equal(flatlinedHigh.deltaH, null);
-  assert.ok(flatlinedHigh.metricText.includes('Unavailable'));
   assert.ok(!flatlinedHigh.narrative.includes('-0.10m'));
 
+  // With Beer Wall wave corroboration, degraded 52234 evaluates DIVERTING while hiding numeric deltaH
+  const flatlinedVerified = evaluateSowyChannel(7.35, 7.45, 7.20, {
+    isDownstreamFlatlined: true,
+    beerwallStage: 4.35,
+    beerwallRate1h: 0.05
+  });
+  assert.equal(flatlinedVerified.status, 'DIVERTING');
+  assert.equal(flatlinedVerified.isDownstreamHealthy, false);
+  assert.equal(flatlinedVerified.deltaH, null);
+  assert.ok(flatlinedVerified.metricText.includes('Unavailable'));
+  assert.ok(!flatlinedVerified.narrative.includes('-0.10m'));
+
   const staleHigh = evaluateSowyChannel(7.35, 7.65, 7.20, { isDownstreamStale: true });
-  assert.equal(staleHigh.status, 'DIVERTING');
+  assert.equal(staleHigh.status, 'CLOSED');
   assert.equal(staleHigh.isDownstreamHealthy, false);
   assert.equal(staleHigh.deltaH, null);
 

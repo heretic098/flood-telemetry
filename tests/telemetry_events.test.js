@@ -22,7 +22,8 @@ test('Telemetry Events: ASSET_DEFINITIONS covers all 6 canonical asset types', (
 
   // Verify key surveyed assets
   assert.equal(ASSET_DEFINITIONS.cuts_road.crown_elevation_mAOD, 7.35);
-  assert.equal(ASSET_DEFINITIONS.muchelney_access.crown_elevation_mAOD, 7.86);
+  assert.equal(ASSET_DEFINITIONS.muchelney_access.crown_elevation_mAOD, null);
+  assert.equal(ASSET_DEFINITIONS.muchelney_access.survey_tier, 'UNSURVEYED');
   assert.equal(ASSET_DEFINITIONS.hookbridge.crest_elevation_mAOD, 7.45);
   assert.equal(ASSET_DEFINITIONS.baltmoor_wall.crest_elevation_mAOD, 7.80);
   assert.equal(ASSET_DEFINITIONS.beer_wall.crest_elevation_mAOD, 7.30);
@@ -504,20 +505,39 @@ test('Telemetry Events: Sluice evaluates CLOSED, DIVERTING, THROTTLED, REVERSE_L
   assert.equal(s4.severity_tier, 3);
   assert.equal(topoReverse.nodes.find(n => n.id === '52233').status, 'REVERSE_LOCK');
 
-  // 5. Stale 48h downstream 52234 at 7.65m with 52233 = 7.35m must suppress false REVERSE_LOCK and evaluate to DIVERTING
+  // 5a. Stale 48h downstream 52234 at 7.65m with 52233 = 7.35m and NO Beer Wall 52157 wave:
+  // must suppress false REVERSE_LOCK AND remain CLOSED (uncorroborated gate state [RULE-PROV-01])
   const stale48hIso = new Date(baseMs - 48 * 3600 * 1000).toISOString();
-  const sStaleDown = evaluateAssetTransition(sluice, null, {
+  const sStaleDownClosed = evaluateAssetTransition(sluice, null, {
     upstream: [{ dateTime: '2026-11-01T12:45:00Z', value: 7.35 }],
-    downstream: [{ dateTime: stale48hIso, value: 7.65 }]
+    downstream: [{ dateTime: stale48hIso, value: 7.65 }],
+    '52157': [{ dateTime: '2026-11-01T12:45:00Z', value: 3.99 }, { dateTime: '2026-11-01T11:45:00Z', value: 3.99 }]
   }, null, { nowMs: baseMs });
-  const sowyStaleDown = evaluateSowyChannel(7.35, 7.65, 7.20, { isDownstreamStale: true });
-  const topoStaleDown = evaluateTopologyNetwork({
+  const sowyStaleDownClosed = evaluateSowyChannel(7.35, 7.65, 7.20, { isDownstreamStale: true, beerwallStage: 3.99, beerwallRate1h: 0 });
+  const topoStaleDownClosed = evaluateTopologyNetwork({
     '52233-level-stage-i-15_min-mAOD': [{ dateTime: '2026-11-01T12:45:00Z', value: 7.35 }],
-    '52234-level-downstage-i-15_min-mAOD': [{ dateTime: stale48hIso, value: 7.65 }]
+    '52234-level-downstage-i-15_min-mAOD': [{ dateTime: stale48hIso, value: 7.65 }],
+    '52157-level-stage-i-15_min-mAOD': [{ dateTime: '2026-11-01T12:45:00Z', value: 3.99 }, { dateTime: '2026-11-01T11:45:00Z', value: 3.99 }]
   }, undefined, { nowMs: baseMs });
-  assert.equal(sStaleDown.to_state, 'DIVERTING', '48h stale 52234 must not trigger false REVERSE_LOCK');
-  assert.equal(sowyStaleDown.status, 'DIVERTING');
-  assert.equal(topoStaleDown.nodes.find(n => n.id === '52233').status, 'DIVERTING', 'evaluateTopologyNetwork must suppress false REVERSE_LOCK when 52234 is stale');
+  assert.equal(sStaleDownClosed.to_state, 'CLOSED', '48h stale 52234 without Beer Wall wave must remain CLOSED');
+  assert.equal(sowyStaleDownClosed.status, 'CLOSED');
+  assert.equal(topoStaleDownClosed.nodes.find(n => n.id === '52233').status, 'CLOSED', 'evaluateTopologyNetwork must remain CLOSED when 52234 is stale and 52157 is flat');
+
+  // 5b. Stale 48h downstream 52234 with active Beer Wall 52157 diversion wave must evaluate to DIVERTING across all evaluators
+  const sStaleDownWave = evaluateAssetTransition(sluice, null, {
+    upstream: [{ dateTime: '2026-11-01T12:45:00Z', value: 7.35 }],
+    downstream: [{ dateTime: stale48hIso, value: 7.65 }],
+    '52157': [{ dateTime: '2026-11-01T12:45:00Z', value: 4.35 }, { dateTime: '2026-11-01T11:45:00Z', value: 4.25 }]
+  }, null, { nowMs: baseMs });
+  const sowyStaleDownWave = evaluateSowyChannel(7.35, 7.65, 7.20, { isDownstreamStale: true, beerwallStage: 4.35, beerwallRate1h: 0.10 });
+  const topoStaleDownWave = evaluateTopologyNetwork({
+    '52233-level-stage-i-15_min-mAOD': [{ dateTime: '2026-11-01T12:45:00Z', value: 7.35 }],
+    '52234-level-downstage-i-15_min-mAOD': [{ dateTime: stale48hIso, value: 7.65 }],
+    '52157-level-stage-i-15_min-mAOD': [{ dateTime: '2026-11-01T12:45:00Z', value: 4.35 }, { dateTime: '2026-11-01T11:45:00Z', value: 4.25 }]
+  }, undefined, { nowMs: baseMs });
+  assert.equal(sStaleDownWave.to_state, 'DIVERTING', '48h stale 52234 with Beer Wall wave must evaluate to DIVERTING');
+  assert.equal(sowyStaleDownWave.status, 'DIVERTING');
+  assert.equal(topoStaleDownWave.nodes.find(n => n.id === '52233').status, 'DIVERTING', 'evaluateTopologyNetwork must evaluate to DIVERTING when 52157 confirms wave');
 });
 
 test('Telemetry Events: all evaluated states belong strictly to the 19 closed canonical dictionary states', () => {

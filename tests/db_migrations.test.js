@@ -8,8 +8,8 @@ test('Database Migrations: runMigrations cleanly upgrades fresh database from 0 
   assert.equal(db.pragma('user_version', { simple: true }), 0);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 10);
-  assert.equal(db.pragma('user_version', { simple: true }), 10);
+  assert.equal(finalVersion, 11);
+  assert.equal(db.pragma('user_version', { simple: true }), 11);
 
   // Verify all expected tables exist
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
@@ -27,7 +27,7 @@ test('Database Migrations: runMigrations cleanly upgrades fresh database from 0 
 
   // Calling runMigrations again is idempotent
   const secondRun = runMigrations(db);
-  assert.equal(secondRun, 10);
+  assert.equal(secondRun, 11);
 });
 
 test('Database Migrations: upgrades cleanly from version 1 to version 10', () => {
@@ -45,8 +45,8 @@ test('Database Migrations: upgrades cleanly from version 1 to version 10', () =>
 
   // Now runMigrations - should upgrade to 10
   const upgradedVersion = runMigrations(db);
-  assert.equal(upgradedVersion, 10);
-  assert.equal(db.pragma('user_version', { simple: true }), 10);
+  assert.equal(upgradedVersion, 11);
+  assert.equal(db.pragma('user_version', { simple: true }), 11);
 
   const tablesV3 = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
   assert.ok(tablesV3.includes('telemetry_events'));
@@ -72,8 +72,8 @@ test('Database Migrations: upgrades cleanly from version 2 to version 10', () =>
 
   // Now runMigrations - should upgrade to 10 and drop spill_events
   const upgradedVersion = runMigrations(db);
-  assert.equal(upgradedVersion, 10);
-  assert.equal(db.pragma('user_version', { simple: true }), 10);
+  assert.equal(upgradedVersion, 11);
+  assert.equal(db.pragma('user_version', { simple: true }), 11);
 
   const tablesV3 = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
   assert.ok(tablesV3.includes('telemetry_events'));
@@ -86,16 +86,16 @@ test('Database Migrations: upgrades cleanly from version 2 to version 10', () =>
 test('Database Migrations: migration 3 drop table is idempotent', () => {
   const db = new Database(':memory:');
   runMigrations(db);
-  assert.equal(db.pragma('user_version', { simple: true }), 10);
+  assert.equal(db.pragma('user_version', { simple: true }), 11);
 
   // Directly running migration 3 up function again must not throw
   assert.doesNotThrow(() => {
     MIGRATIONS[2].up(db);
   });
 
-  // Calling runMigrations again on v10 must remain 10
+  // Calling runMigrations again on v11 must remain 11
   const rerun = runMigrations(db);
-  assert.equal(rerun, 10);
+  assert.equal(rerun, 11);
 });
 
 test('Database Migrations: migration 4 purges spurious monks_leaze_clyse baseflow REVERSE_LOCK events', () => {
@@ -125,8 +125,8 @@ test('Database Migrations: migration 4 purges spurious monks_leaze_clyse baseflo
 
   // Run migrations up to 10
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 10);
-  assert.equal(db.pragma('user_version', { simple: true }), 10);
+  assert.equal(finalVersion, 11);
+  assert.equal(db.pragma('user_version', { simple: true }), 11);
 
   const remaining = db.prepare("SELECT * FROM telemetry_events ORDER BY id ASC").all();
   assert.equal(remaining.length, 2, 'Spurious baseflow event must be deleted; valid flood & other events preserved');
@@ -165,8 +165,8 @@ test('Database Migrations: migration 6 purges spurious curry_moor dry-weather du
 
   // Run migrations up to 10
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 10);
-  assert.equal(db.pragma('user_version', { simple: true }), 10);
+  assert.equal(finalVersion, 11);
+  assert.equal(db.pragma('user_version', { simple: true }), 11);
 
   const remaining = db.prepare("SELECT * FROM telemetry_events ORDER BY id ASC").all();
   assert.equal(remaining.length, 2, 'Both spurious events (< 4.55m) must be deleted; legitimate event & other asset preserved');
@@ -204,19 +204,19 @@ test('Database Migrations: migration 8 purges spurious bicknells_bridge_access, 
   insertStmt.run('tidal_gate', 'dunball_outfall', 'TIDE_LOCKED', 2, '2026-11-17T08:00:00Z', 6.52, 6.72, 'Storm surge tide lock', 'CLOSED');
   // 5. Genuine extended tide-lock dunball_outfall event (severity 3)
   insertStmt.run('tidal_gate', 'dunball_outfall', 'TIDE_LOCKED', 3, '2026-11-16T08:00:00Z', 4.10, 5.80, 'Extended tide-lock >14h', 'CLOSED');
-  // 6. Legitimate muchelney_access road event
-  insertStmt.run('road', 'muchelney_access', 'ENCROACHING', 3, '2026-11-18T18:00:00Z', 7.35, 7.45, 'Lawyers Mill breach', 'CLOSED');
+  // 6. Legitimate cuts_road road event
+  insertStmt.run('road', 'cuts_road', 'ENCROACHING', 3, '2026-11-18T18:00:00Z', 7.10, 7.20, 'Margin water encroachment', 'CLOSED');
 
   assert.equal(db.prepare("SELECT count(*) as c FROM telemetry_events").get().c, 6);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 10);
+  assert.equal(finalVersion, 11);
 
   const remaining = db.prepare("SELECT * FROM telemetry_events ORDER BY id ASC").all();
   assert.equal(remaining.length, 3, 'Spurious bicknells_bridge_access, wet_moor, and routine dunball_outfall events must be deleted');
   assert.equal(remaining[0].peak_stage_mAOD, 6.72, 'Storm surge dunball_outfall event preserved');
   assert.equal(remaining[1].severity_tier, 3, 'Extended tide-lock dunball_outfall event preserved');
-  assert.equal(remaining[2].asset_id, 'muchelney_access', 'Legitimate muchelney_access event preserved');
+  assert.equal(remaining[2].asset_id, 'cuts_road', 'Legitimate cuts_road event preserved');
 });
 
 test('Database Migrations: migration 5 adds rate columns to historical_telemetry and telemetry_events and backfills peak_time', () => {
@@ -237,7 +237,7 @@ test('Database Migrations: migration 5 adds rate columns to historical_telemetry
 
   // Run migration 5..10
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 10);
+  assert.equal(finalVersion, 11);
 
   // Verify historical_telemetry columns
   const histCols = db.prepare("PRAGMA table_info(historical_telemetry)").all().map(c => c.name);
@@ -516,4 +516,42 @@ test('Database Migrations: partial unique index permits multiple CLOSED events b
     'ACTIVE'
   );
   assert.ok(secondAssetInfo.changes > 0);
+});
+
+test('Database Migrations: migration 11 purges spurious muchelney_access and unverified monks_leaze_clyse events while preserving verified events', () => {
+  const db = new Database(':memory:');
+
+  // Run migrations 1..10
+  for (const m of MIGRATIONS.filter(m => m.version <= 10)) {
+    db.transaction(() => {
+      m.up(db);
+      db.pragma(`user_version = ${m.version}`);
+    })();
+  }
+  assert.equal(db.pragma('user_version', { simple: true }), 10);
+
+  const insertStmt = db.prepare(`
+    INSERT INTO telemetry_events (
+      asset_type, asset_id, from_state, to_state, severity_tier, start_time,
+      trigger_stage_mAOD, peak_stage_mAOD, narrative, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  // 1. Spurious muchelney_access IMPASSABLE event (driven by embanked River Yeo 52120)
+  insertStmt.run('road', 'muchelney_access', 'PASSABLE', 'IMPASSABLE', 4, '2026-11-29T09:30:00Z', 7.96, 7.96, 'Submerged', 'ACTIVE');
+  // 2. Unverified monks_leaze_clyse DIVERTING event (no Beer Wall 52157 verification)
+  insertStmt.run('sluice', 'monks_leaze_clyse', 'CLOSED', 'DIVERTING', 2, '2026-11-29T09:30:00Z', 8.00, 8.02, 'Penstock gates open: actively diverting excess floodwaters into Sowy Relief Channel.', 'ACTIVE');
+  // 3. Verified monks_leaze_clyse DIVERTING event (closed historical event with Beer Wall 52157 confirmation)
+  insertStmt.run('sluice', 'monks_leaze_clyse', 'CLOSED', 'DIVERTING', 2, '2026-11-20T06:00:00Z', 7.43, 7.44, 'Penstock gates open: actively diverting excess floodwaters into Sowy Relief Channel. Downstream 52234 stilling-well ponded/flatlined; active diversion wave verified at Beer Wall 52157 (+8cm/h).', 'CLOSED');
+  // 4. Legitimate cuts_road event must remain untouched
+  insertStmt.run('road', 'cuts_road', 'PASSABLE', 'ENCROACHING', 3, '2026-11-20T09:00:00Z', 7.10, 7.12, 'Margin water', 'CLOSED');
+
+  const finalVersion = runMigrations(db);
+  assert.equal(finalVersion, 11);
+
+  const remaining = db.prepare('SELECT asset_id, to_state, status FROM telemetry_events ORDER BY id').all();
+  assert.equal(remaining.length, 2);
+  assert.equal(remaining[0].asset_id, 'monks_leaze_clyse');
+  assert.equal(remaining[0].status, 'CLOSED');
+  assert.equal(remaining[1].asset_id, 'cuts_road');
 });
