@@ -445,7 +445,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
     <article class="moor-card rainfall-catchment-card" id="card-rainfall">
       <div class="card-header rainfall-card-header">
         <div>
-          <h2 class="card-title">🌧️ Two-Pillar Catchment Rainfall Model</h2>
+          <h2 class="card-title">🌧️ Somerset Basin Rainfall Summary</h2>
           <div class="river-tag">
             ${totalRegistered} EA ${renderJargonTerm('Tipping Bucket Raingauge', 'Tipping-Bucket Raingauges')} • Atmospheric Forcing (mm depth)
           </div>
@@ -488,10 +488,10 @@ export function renderCatchmentRainfallOverview(rainfallData) {
       </div>
 
       <div class="rainfall-pillars-grid">
-        <section class="rainfall-pillar-panel" aria-label="Pillar 1: Upland River Surge Drivers">
+        <section class="rainfall-pillar-panel" aria-label="Upland Headwaters (Hills and River Feeders)">
           <div class="rainfall-pillar-header">
             <div>
-              <h3 class="rainfall-pillar-title">⛰️ Pillar 1: Upland River Surge Drivers</h3>
+              <h3 class="rainfall-pillar-title">⛰️ Upland Headwaters (Hills &amp; River Feeders)</h3>
               <p class="rainfall-pillar-subtitle">Brendon, Blackdown, Quantock &amp; Dorset Hills — Focus: <strong>6h</strong> surge window &amp; <strong>24h</strong> totals</p>
             </div>
           </div>
@@ -511,10 +511,10 @@ export function renderCatchmentRainfallOverview(rainfallData) {
           </div>
         </section>
 
-        <section class="rainfall-pillar-panel" aria-label="Pillar 2: Lowland Basin Saturation">
+        <section class="rainfall-pillar-panel" aria-label="Lowland Moors and Somerset Levels">
           <div class="rainfall-pillar-header">
             <div>
-              <h3 class="rainfall-pillar-title">🌾 Pillar 2: Lowland Basin Saturation</h3>
+              <h3 class="rainfall-pillar-title">🌾 Lowland Moors &amp; Somerset Levels</h3>
               <p class="rainfall-pillar-subtitle">Curry Moor, Northmoor &amp; KSD — Focus: <strong>48h</strong> ${renderJargonTerm('Antecedent Rainfall', 'antecedent saturation')} &amp; <strong>1h</strong> intensity</p>
             </div>
           </div>

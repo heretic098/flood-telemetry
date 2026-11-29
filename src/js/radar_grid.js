@@ -252,12 +252,73 @@ export function buildRadarGridSvg(radar, stations, frame, activeZone = 'all', ac
   `;
 }
 
+function classifyCoverageLabel(wetPct) {
+  if (wetPct <= 0) return 'Dry';
+  if (wetPct < 25) return 'Isolated';
+  if (wetPct < 60) return 'Patchy';
+  if (wetPct < 85) return 'Widespread';
+  return 'Catchment-wide';
+}
+
+/**
+ * Derives per-catchment coverage % and intensity tier percentages from any 1 km
+ * replay frame (`frame.grid_tiers` + `gridMeta.zone_mask`) so the 2x2 Catchment
+ * Summary cards stay in lockstep with the 1 km map during hover/replay.
+ */
+function computeFrameCatchmentStats(gridMeta, frame) {
+  if (!gridMeta?.zone_mask || !frame || typeof frame.grid_tiers !== 'string') return null;
+  const mask = gridMeta.zone_mask;
+  const counts = {};
+  for (const z of ZONE_ORDER) counts[z] = { valid: 0, tiers: [0, 0, 0, 0, 0] };
+
+  let activeIdx = 0;
+  for (let i = 0; i < mask.length; i++) {
+    const code = mask[i];
+    if (code === '0') continue;
+    const ch = frame.grid_tiers[activeIdx++];
+    const z = MASK_CODE_TO_ZONE[code];
+    if (!z || !ch || ch === '.') continue;
+    const t = Number(ch);
+    if (t >= 0 && t <= 4) {
+      counts[z].valid++;
+      counts[z].tiers[t]++;
+    }
+  }
+
+  const out = {};
+  for (const z of ZONE_ORDER) {
+    const { valid, tiers } = counts[z];
+    const denom = Math.max(1, valid);
+    const wetCells = tiers[1] + tiers[2] + tiers[3] + tiers[4];
+    const wetPct = valid > 0 ? Number(((wetCells / valid) * 100).toFixed(1)) : 0;
+    const maxTier = tiers[4] > 0 ? 4 : tiers[3] > 0 ? 3 : tiers[2] > 0 ? 2 : tiers[1] > 0 ? 1 : 0;
+    out[z] = {
+      wet_pct: wetPct,
+      coverage_label: classifyCoverageLabel(wetPct),
+      max_tier_label: RADAR_RATE_PALETTE[maxTier].label,
+      tier_pcts: {
+        dry: Number(((tiers[0] / denom) * 100).toFixed(1)),
+        light: Number(((tiers[1] / denom) * 100).toFixed(1)),
+        moderate: Number(((tiers[2] / denom) * 100).toFixed(1)),
+        heavy: Number(((tiers[3] / denom) * 100).toFixed(1)),
+        torrential: Number(((tiers[4] / denom) * 100).toFixed(1))
+      }
+    };
+  }
+  return out;
+}
+
 /**
  * Renders the 2x2 Catchment Summary cards beside the 1 km Radar Grid.
+ * Syncs live radar coverage & intensity bars to `activeFrame` when hovering or replaying.
  */
-function buildCatchmentCardsHtml(payload, activeZone) {
+function buildCatchmentCardsHtml(payload, activeZone, activeFrame = null, isPast = false) {
   const radar = payload.radar;
   const radarLive = radar && !radar.is_stale;
+  const frameStats = (radarLive && isPast && activeFrame)
+    ? computeFrameCatchmentStats(radar.grid_meta, activeFrame)
+    : null;
+  const frameTimeLabel = activeFrame ? formatUtcHHMM(activeFrame.observed_at) : null;
 
   return ZONE_ORDER.map((zoneId) => {
     const def = RAINFALL_CATCHMENT_ZONES[zoneId];
@@ -268,12 +329,38 @@ function buildCatchmentCardsHtml(payload, activeZone) {
 
     const mean1h = eaCatchment ? Number(eaCatchment.mean_1h_mm || 0).toFixed(1) : '0.0';
     const mean24h = eaCatchment ? Number(eaCatchment.mean_24h_mm || 0).toFixed(1) : '0.0';
+    const mean48h = eaCatchment ? Number(eaCatchment.mean_48h_mm || 0).toFixed(1) : '0.0';
     const activeCount = eaCatchment ? eaCatchment.active_station_count : 0;
     const totalCount = eaCatchment ? eaCatchment.station_count : 0;
 
     let radarBarHtml = '';
     let coverageMeta = '';
-    if (radarCatchment) {
+    if (frameStats && frameStats[zoneId]) {
+      const fs = frameStats[zoneId];
+      const pcts = fs.tier_pcts;
+      const segs = [
+        { tier: 4, pct: pcts.torrential },
+        { tier: 3, pct: pcts.heavy },
+        { tier: 2, pct: pcts.moderate },
+        { tier: 1, pct: pcts.light },
+        { tier: 0, pct: pcts.dry }
+      ];
+      const barSegs = segs
+        .filter((s) => s.pct > 0)
+        .map((s) => `<span class="radar-seg-chunk" data-tier="${s.tier}" style="width:${s.pct}%;background:${RADAR_RATE_PALETTE[s.tier].hex};"></span>`)
+        .join('');
+      radarBarHtml = `
+        <div class="radar-card-bar-wrap" aria-label="Radar intensity mix at ${frameTimeLabel} UTC: ${fs.wet_pct}% wet">
+          <div class="radar-seg-bar">${barSegs}</div>
+        </div>
+      `;
+      coverageMeta = `
+        <div class="radar-card-coverage-row">
+          <span class="radar-cov-badge is-replay-sync">At ${frameTimeLabel}: ${escapeHtml(fs.coverage_label)} (${fs.wet_pct.toFixed(0)}%)</span>
+          <span class="radar-peak-rate">Up to ${escapeHtml(fs.max_tier_label)}</span>
+        </div>
+      `;
+    } else if (radarCatchment) {
       const pcts = radarCatchment.tier_pcts || { dry: 100, light: 0, moderate: 0, heavy: 0, torrential: 0 };
       const segs = [
         { tier: 4, pct: pcts.torrential },
@@ -287,6 +374,7 @@ function buildCatchmentCardsHtml(payload, activeZone) {
         .map((s) => `<span class="radar-seg-chunk" data-tier="${s.tier}" style="width:${s.pct}%;background:${RADAR_RATE_PALETTE[s.tier].hex};"></span>`)
         .join('');
       const trend = radarCatchment.trend_60m || { arrow: '→', label: 'Steady' };
+      const nowPrefix = frameTimeLabel ? `Now (${frameTimeLabel}): ` : 'Now: ';
       radarBarHtml = `
         <div class="radar-card-bar-wrap" aria-label="Radar intensity mix: ${radarCatchment.wet_pct}% wet">
           <div class="radar-seg-bar">${barSegs}</div>
@@ -294,7 +382,7 @@ function buildCatchmentCardsHtml(payload, activeZone) {
       `;
       coverageMeta = `
         <div class="radar-card-coverage-row">
-          <span class="radar-cov-badge">${escapeHtml(radarCatchment.coverage_label)} (${Number(radarCatchment.wet_pct || 0).toFixed(0)}%)</span>
+          <span class="radar-cov-badge">${nowPrefix}${escapeHtml(radarCatchment.coverage_label)} (${Number(radarCatchment.wet_pct || 0).toFixed(0)}%)</span>
           <span class="radar-trend-pill">${escapeHtml(trend.arrow)} ${escapeHtml(trend.label)}</span>
           <span class="radar-peak-rate">Peak ${Number(radarCatchment.peak_rate_mm_hr || 0).toFixed(1)} mm/h</span>
         </div>
@@ -320,8 +408,9 @@ function buildCatchmentCardsHtml(payload, activeZone) {
         ${coverageMeta}
         ${radarBarHtml}
         <div class="radar-card-ea-metrics">
-          <span><strong>${mean1h} mm</strong> <small>1h gauge avg</small></span>
-          <span><strong>${mean24h} mm</strong> <small>24h gauge avg</small></span>
+          <span><strong>${mean1h} mm</strong> <small>1h avg</small></span>
+          <span><strong>${mean24h} mm</strong> <small>24h avg</small></span>
+          <span><strong>${mean48h} mm</strong> <small>48h avg</small></span>
         </div>
       </button>
     `;
@@ -401,7 +490,7 @@ function buildRainfallTimelineHtml(payload, activeZone) {
         <div class="timeline-strip-row">
           <div class="timeline-strip-label">
             <span>Radar coverage (%)</span>
-            <small>Hover or scrub to replay 1 km grid</small>
+            <small>Hover or tap bars to replay map ↑</small>
           </div>
           <div class="timeline-bars-track" id="radar-timeline-track">
             ${bars}
@@ -418,18 +507,21 @@ function buildRainfallTimelineHtml(payload, activeZone) {
       const rateApprox = b.mean_mm * (60 / Math.max(15, payload.bucket_minutes || 15));
       const tier = classifyRateTier(rateApprox);
       const hex = RADAR_RATE_PALETTE[tier].hex;
-      return `<div class="timeline-bar-col is-ea" data-ts="${escapeHtml(b.timestamp)}" data-mm="${b.mean_mm.toFixed(2)}" title="${formatUtcHHMM(b.timestamp)} UTC: ${b.mean_mm.toFixed(2)} mm"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></div>`;
+      return `<button type="button" class="timeline-bar-col is-ea" data-ts="${escapeHtml(b.timestamp)}" data-mm="${b.mean_mm.toFixed(2)}" aria-label="${formatUtcHHMM(b.timestamp)} UTC: ${b.mean_mm.toFixed(2)} mm"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
     }).join('')
     : '<p class="timeline-empty-note">No recent EA gauge readings in this window.</p>';
 
   return `
     <section class="radar-panel-card radar-timeline-section" id="radar-timeline-section" aria-label="Rainfall over time">
-      <div class="radar-section-head">
+        <div class="radar-section-head">
         <div>
           <h2 class="radar-section-title">Rainfall over time — ${escapeHtml(scopeLabel)}</h2>
           <p class="radar-section-subtitle">Synchronised Met Office radar coverage and Environment Agency rain gauge averages.</p>
         </div>
-        <span class="timeline-now-chip">Observations up to Now</span>
+        <div class="timeline-head-chips">
+          ${radarLive ? '<span class="timeline-scrub-hint-pill" aria-hidden="true">↔ Hover or tap bars to replay map ↑</span>' : ''}
+          <span class="timeline-now-chip">Observations up to Now</span>
+        </div>
       </div>
       ${radarStripHtml}
       <div class="timeline-strip-row">
@@ -653,7 +745,7 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
           <span class="radar-pin-legend-item"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="#0b1120" fill-opacity="0.75" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="2.5 2" /></svg>Offline EA gauge</span>
         </div>
         <div class="radar-readout-bar" id="radar-grid-readout" role="status" aria-live="polite">
-          Hover or tap any 1 km square or rain gauge pin to compare live EA gauge depth against overhead radar.
+          Hover or tap any 1 km square, rain gauge pin, or the time bars below to step through past rainfall.
         </div>
       </div>
     `
@@ -683,7 +775,7 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
       <div class="radar-hero-split">
         ${gridLeftHtml}
         <div class="radar-catchments-2x2" id="radar-catchments-2x2">
-          ${buildCatchmentCardsHtml(payload, state.activeZone)}
+          ${buildCatchmentCardsHtml(payload, state.activeZone, activeFrame, isInspectingPast)}
         </div>
       </div>
     </section>
@@ -772,7 +864,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
       state.replayIndex = startIdx;
       replayBtn.textContent = '⏸ Pause';
       replayBtn.setAttribute('aria-pressed', 'true');
-      swapRadarGridFrameInPlace(root, payload, frames[startIdx], true);
+      swapRadarGridFrameInPlace(root, payload, frames[startIdx], true, onSelectZone);
 
       state.replayTimer = setInterval(() => {
         if (!state.lastPayload) {
@@ -789,7 +881,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
           ? minIdx
           : state.replayIndex + 1;
         const nextFrame = curFrames[state.replayIndex];
-        swapRadarGridFrameInPlace(root, state.lastPayload, nextFrame, state.replayIndex < curFrames.length - 1);
+        swapRadarGridFrameInPlace(root, state.lastPayload, nextFrame, state.replayIndex < curFrames.length - 1, onSelectZone);
       }, 650);
     });
   }
@@ -803,40 +895,117 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
     });
   }
 
-  // 8. Timeline hover -> readout + replay matching 1 km grid frame (with re-bound listeners)
+  // 8. Timeline hover & click on BOTH Radar and EA Gauge tracks -> synced highlight + live replay of 1 km grid & cards
   const timelineReadout = root.querySelector('#timeline-readout-bar');
-  root.querySelectorAll('#radar-timeline-track .timeline-bar-col').forEach((bar) => {
-    const inspectBar = () => {
-      if (timelineReadout) {
-        timelineReadout.textContent =
-          `${formatUtcHHMM(bar.dataset.ts)} UTC — Radar: ${bar.dataset.wet}% wet • Avg ${bar.dataset.rate} mm/h • Peak ${bar.dataset.peak} mm/h`;
-      }
-      if (frames.length > 0 && !state.replayTimer) {
-        const targetMs = Date.parse(bar.dataset.ts);
-        let bestIdx = frames.length - 1;
-        let bestDiff = Infinity;
-        for (let i = 0; i < frames.length; i++) {
-          const diff = Math.abs(Date.parse(frames[i].observed_at) - targetMs);
-          if (diff < bestDiff) {
-            bestDiff = diff;
-            bestIdx = i;
-          }
-        }
-        if (bestDiff <= 3600000 && bestIdx !== state.replayIndex && frames[bestIdx]) {
-          state.replayIndex = bestIdx;
-          swapRadarGridFrameInPlace(root, payload, frames[bestIdx], bestIdx < frames.length - 1);
-        }
-      }
-    };
-    bar.addEventListener('mouseenter', inspectBar);
-    bar.addEventListener('click', inspectBar);
+  const radarTrack = root.querySelector('#radar-timeline-track');
+  const eaTrack = root.querySelector('#ea-timeline-track');
+  const gridCard = root.querySelector('.radar-grid-card');
+
+  const radarBarsByTs = new Map();
+  root.querySelectorAll('#radar-timeline-track .timeline-bar-col').forEach((rBar) => {
+    if (rBar.dataset.ts) radarBarsByTs.set(rBar.dataset.ts, rBar);
   });
+  const eaBarsByTs = new Map();
+  root.querySelectorAll('#ea-timeline-track .timeline-bar-col').forEach((eaBar) => {
+    if (eaBar.dataset.ts) eaBarsByTs.set(eaBar.dataset.ts, eaBar);
+  });
+
+  let pinnedBarTs = null;
+  let activeRadarBarEl = null;
+  let activeEaBarEl = null;
+
+  const clearScrubHighlights = () => {
+    if (activeRadarBarEl) activeRadarBarEl.classList.remove('is-scrub-active');
+    if (activeEaBarEl) activeEaBarEl.classList.remove('is-scrub-active');
+    activeRadarBarEl = null;
+    activeEaBarEl = null;
+    if (gridCard) gridCard.classList.remove('is-timeline-scrubbing');
+  };
+
+  const inspectTimestamp = (ts, isClick) => {
+    if (!ts) return;
+    if (isClick) {
+      pinnedBarTs = pinnedBarTs === ts ? null : ts;
+      if (!pinnedBarTs) {
+        clearScrubHighlights();
+        if (frames.length > 0 && !state.replayTimer) {
+          state.replayIndex = null;
+          swapRadarGridFrameInPlace(root, payload, frames[frames.length - 1], false, onSelectZone);
+        }
+        if (timelineReadout) {
+          timelineReadout.textContent = 'Hover or tap any time bar above to inspect radar coverage and replay the 1 km grid.';
+        }
+        return;
+      }
+    }
+
+    clearScrubHighlights();
+    const matchingRadar = radarBarsByTs.get(ts);
+    const matchingEa = eaBarsByTs.get(ts);
+    if (matchingRadar) {
+      matchingRadar.classList.add('is-scrub-active');
+      activeRadarBarEl = matchingRadar;
+    }
+    if (matchingEa) {
+      matchingEa.classList.add('is-scrub-active');
+      activeEaBarEl = matchingEa;
+    }
+    if (gridCard) gridCard.classList.add('is-timeline-scrubbing');
+
+    if (timelineReadout) {
+      const radarPart = matchingRadar
+        ? `Radar: ${matchingRadar.dataset.wet}% wet • Avg ${matchingRadar.dataset.rate} mm/h • Peak ${matchingRadar.dataset.peak} mm/h`
+        : 'Radar: —';
+      const eaPart = matchingEa ? ` • EA Gauge Avg: ${matchingEa.dataset.mm} mm` : '';
+      const pinHint = pinnedBarTs === ts ? ' [Pinned — click again to return to latest]' : '';
+      timelineReadout.textContent = `${formatUtcHHMM(ts)} UTC — ${radarPart}${eaPart}${pinHint}`;
+    }
+
+    if (frames.length > 0 && !state.replayTimer) {
+      const targetMs = Date.parse(ts);
+      let bestIdx = frames.length - 1;
+      let bestDiff = Infinity;
+      for (let i = 0; i < frames.length; i++) {
+        const diff = Math.abs(Date.parse(frames[i].observed_at) - targetMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = i;
+        }
+      }
+      if (bestDiff <= 3600000 && bestIdx !== state.replayIndex && frames[bestIdx]) {
+        state.replayIndex = bestIdx;
+        swapRadarGridFrameInPlace(root, payload, frames[bestIdx], bestIdx < frames.length - 1, onSelectZone);
+      }
+    }
+  };
+
+  const bindTrackBars = (trackEl) => {
+    if (!trackEl) return;
+    trackEl.querySelectorAll('.timeline-bar-col').forEach((bar) => {
+      bar.addEventListener('mouseenter', () => {
+        if (!pinnedBarTs) inspectTimestamp(bar.dataset.ts, false);
+      });
+      bar.addEventListener('click', () => inspectTimestamp(bar.dataset.ts, true));
+    });
+    trackEl.addEventListener('mouseleave', () => {
+      if (pinnedBarTs || state.replayTimer) return;
+      clearScrubHighlights();
+      if (frames.length > 0 && state.replayIndex !== null) {
+        state.replayIndex = null;
+        swapRadarGridFrameInPlace(root, payload, frames[frames.length - 1], false, onSelectZone);
+      }
+    });
+  };
+
+  bindTrackBars(radarTrack);
+  bindTrackBars(eaTrack);
 }
 
-function swapRadarGridFrameInPlace(root, payload, frame, isPast) {
+function swapRadarGridFrameInPlace(root, payload, frame, isPast, onSelectZone = null) {
   if (!root || !frame || !payload?.radar) return;
   const wrap = root.querySelector('#radar-grid-svg-wrap');
   const badge = root.querySelector('#radar-grid-status-badge');
+  const cardsContainer = root.querySelector('#radar-catchments-2x2');
   if (wrap) {
     wrap.innerHTML = buildRadarGridSvg(
       payload.radar,
@@ -846,6 +1015,16 @@ function swapRadarGridFrameInPlace(root, payload, frame, isPast) {
       state.pinnedRateTier
     );
     bindGridAndGaugeInteractions(root, payload, frame);
+  }
+  if (cardsContainer) {
+    cardsContainer.innerHTML = buildCatchmentCardsHtml(payload, state.activeZone, frame, isPast);
+    cardsContainer.querySelectorAll('.radar-catchment-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const z = card.dataset.zone;
+        const nextZone = state.activeZone === z ? 'all' : z;
+        if (typeof onSelectZone === 'function') onSelectZone(nextZone);
+      });
+    });
   }
   if (badge) {
     badge.textContent = isPast

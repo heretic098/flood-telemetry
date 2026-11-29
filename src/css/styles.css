@@ -7431,3 +7431,63 @@ a.basin-rain-pill:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Tactile Timeline -> 1 km Grid Scrubber Affordances */
+.timeline-head-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.timeline-scrub-hint-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #e0e7ff;
+  background: rgba(99, 102, 241, 0.22);
+  border: 1px solid rgba(165, 180, 252, 0.55);
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+}
+
+#radar-timeline-track,
+#ea-timeline-track {
+  cursor: ew-resize;
+}
+
+.timeline-bar-col {
+  position: relative;
+  border-radius: 2px;
+  transition: background 0.1s ease;
+}
+
+.timeline-bar-col:hover,
+.timeline-bar-col.is-scrub-active {
+  background: rgba(165, 180, 252, 0.22);
+}
+
+.timeline-bar-col.is-scrub-active::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -2px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #f8fafc;
+  border-radius: 1px;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+.radar-grid-card.is-timeline-scrubbing {
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 1px rgba(165, 180, 252, 0.45);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.radar-cov-badge.is-replay-sync {
+  background: #312e81;
+  border: 1px solid #a5b4fc;
+  color: #f8fafc;
+}

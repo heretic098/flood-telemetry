@@ -208,9 +208,9 @@ test('Dedicated Rainfall Tab (rainfall.html): renderCatchmentRainfallOverview re
   assert.match(html, /10 stale/);
   assert.match(html, /14 EA /);
   assert.match(html, /Maundown \(Clatworthy \/ Brendon Hills\)/);
-  // Two-pillar structure
-  assert.match(html, /Pillar 1: Upland River Surge Drivers/);
-  assert.match(html, /Pillar 2: Lowland Basin Saturation/);
+  // Upland vs. Lowland breakdown
+  assert.match(html, /Upland Headwaters \(Hills &amp; River Feeders\)/);
+  assert.match(html, /Lowland Moors &amp; Somerset Levels/);
   // Discrete bar hyetograph sparklines + orthogonal palette
   assert.ok(html.includes('class="hyetograph-svg"'));
   assert.ok(html.includes('class="hyetograph-bar"'));
