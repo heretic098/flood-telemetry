@@ -133,6 +133,13 @@ Sparklines must NEVER be rendered as inert, dead SVG paths:
    - Any function rendering a sparkline (in Main Dashboard or Topology Drawer) MUST immediately bind scrubbing event listeners (`pointermove`, `touchmove`, `pointerleave`) and keyboard events (`ArrowLeft`, `ArrowRight`, `Home`, `End`, `Escape`).
 3. **Sticky Inspector Timeout:**
    - On cursor/touch departure, active crosshairs MUST persist gracefully for $1.2\text{s}$ to $1.5\text{s}$ before auto-fading, avoiding flickering when users glance between graph and stats.
+4. **Interactive Discoverability & Paired-Track Symmetry (`[UI-INT-02]`):**
+   - Any chart or timeline that drives another view (e.g. updating a map or summary cards) MUST display a visible plain-English affordance cue (e.g. `↔ Hover or tap bars to replay map ↑`) and an interactive cursor (`ew-resize` / `pointer`).
+   - Stacked or paired data tracks (e.g. radar coverage + EA rain gauges) MUST share **100% symmetrical hover, click-to-pin, and crosshair behavior** and update the exact same linked views (both map and summary cards) in lockstep.
+   - Summary cards paired with historical timelines MUST include a recent-storm window (e.g. `48h`) alongside live/24h values so recent rainfall does not appear "dry", and MUST update to show the selected timestamp's values during hover/replay.
+5. **Plain-English Resident Copy & Dead-Label Hygiene (`[UI-COPY-01]`):**
+   - Visible UI labels, cues, headings, and tooltips MUST use plain British English clear to non-technical residents. Avoid technical or internal jargon (`scrub`, `hyetograph`, `pillar`, `Two-Pillar`, `ingested`) in user-facing copy; prefer everyday terms (`hover or tap`, `replay`, `rainfall over time`).
+   - When retiring an internal concept or label during a refactor, grep `src/` and `tests/` to remove all lingering references.
 
 ---
 
@@ -154,10 +161,28 @@ Static source assertions cannot detect mismatched CSS selectors, unstyled pills,
    - Global status banner and counter pill text/color match 100% across `index.html` and `topology.html`.
    - Hero stage metrics (`.stage-num`), status pills (`.status-pill`), and clearance pills render with proper typography and semantic borders.
    - On-canvas SVG infrastructure badges (`Hookbridge Spillway 7.45m`, `Athelney Spillway 7.35m (Cuts Rd)`, `Baltmoor Wall 7.80m`, `Monk's Leaze Clyse 4.20m`) do not collide with or obscure station node rings or labels.
+   - For views with interactive timelines, paired tracks, or replay controls, verify against seeded multi-day data (not fallback-only states) that hovering/tapping *each* paired track triggers symmetrical crosshairs and updates linked views (map + summary cards) without losing keyboard focus.
 
 ---
 
-## 9. Verification Command
+## 9. Penpot Pre-Implementation Prototyping & Token Parity (`[UI-PEN-01]`)
+
+For new UI views, cross-screen widgets, interactive charts, or status badge additions, design and visual review occur in Penpot (via the `penpot` MCP server) **before** writing production HTML/CSS/JS:
+
+1. **Orthogonal Atmospheric / Precipitation Palette:**
+   - Rainfall gauges, hyetographs, and radar reflectivity overlays MUST use the dedicated indigo/violet/magenta precipitation spectrum (`--precip-0` `#64748b` dry, `--precip-1` `#818cf8` light, `--precip-2` `#a5b4fc` moderate, `--precip-3` `#c084fc` heavy, `--precip-4` `#f0abfc` torrential, `--precip-sum` `#e0e7ff` mass curve) from `semantic.precipitation` / `src/css/styles.css`, keeping zero semantic overlap with Zone 1/2/3 river safety colors (`[UI-COL-01]`).
+2. **Synchronized Design System & Prototype State Matrix:**
+   - Reuse shared shell, badge, and token primitives from `01_Design_System_&_Tokens` (synchronized 1:1 with `:root` tokens in `src/css/styles.css`).
+   - Prototype new work on dedicated prototype pages (`02_*`), covering a **4-State Matrix**: Nominal, Active/Elevated, Degraded/Offline (`[ARCH-RESI-01]`), and Responsive Breakpoints (`1440px` desktop + `375px` mobile).
+   - Cross-screen widgets (e.g. Main Dashboard strips or Topology headwater badges) may be prototyped as isolated component boards before being split into target templates during implementation.
+3. **Programmatic Canvas Verification & Visual Parity:**
+   - Run `penpotUtils.analyzeDescendants()` via `execute_code` to confirm zero containment/overflow violations and `>= 44x44px` interactive hit targets (`§6.4`).
+   - Export candidate boards via `export_shape(..., format="png")` and inspect via `read_file` for Gate 3 Panel/Operator sign-off.
+   - After Gate 4 implementation, verify Headless Chrome `npm run snapshot` PNGs visually match the approved Penpot exports.
+
+---
+
+## 10. Verification Command
 
 Always verify all UI/UX rules via the automated test suite AND Headless Chrome screenshot inspection before finishing:
 ```bash

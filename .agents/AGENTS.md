@@ -95,6 +95,9 @@ The platform is a community-driven flood telemetry tool coded by autonomous AI a
     - **Targeted Tests During Iteration:** During active development, run only the relevant test file(s) (`node --test tests/<file>.test.js`). Reserve full clean-room verification for pre-commit sign-off, and use `npm run test:clean:quiet` (`--test-reporter=dot`) so passing test logs do not bloat the context window with ~46KB of checkmarks.
     - **Avoid Unnecessary Subagents:** Do not spawn subagents or swarm workers for single-file or straightforward edits that the coordinator can complete directly in 1–2 turns.
 
+16. **[RULE-FLOW-01] Mandatory Engineering Process Execution (`docs/ENGINEERING_PROCESS.md`):**
+    - Before starting any multi-step feature, new third-party dataset integration, UI change, or production release, agents MUST read and follow [docs/ENGINEERING_PROCESS.md](docs/ENGINEERING_PROCESS.md) (Gates 1–5): shift-left licensing at Gate 1, backfill/seed real multi-day telemetry before UI verification at Gate 4, batch independent reviews into a single pass at Gate 5, and run pre-flight CLI auth checks (`gh auth status`, `flyctl auth whoami`) before any ship/deploy sequence.
+
 ---
 
 ### Team Roles & On-Demand Skills Directory
