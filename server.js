@@ -62,6 +62,10 @@ import {
   syncRainfallMeasure,
   getRainfallTelemetrySnapshot
 } from './src/js/api/rainfall_ingest.js';
+import {
+  pollLatestMetOfficeRadar,
+  getRadarTelemetrySnapshot
+} from './src/js/api/radar_ingest.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -582,6 +586,17 @@ if (isMainModule) {
   }, 10 * 60 * 1000); // 10-minute warning sync loop
   if (warningSyncTimer && warningSyncTimer.unref) warningSyncTimer.unref();
 
+  // Fault-isolated Met Office 1 km composite radar ingestion worker (CC BY-SA 4.0, 15-min UTC cadence)
+  pollLatestMetOfficeRadar(db).catch(err => {
+    console.warn('[Radar Poller Warning]', err.message);
+  });
+  const radarSyncTimer = setInterval(() => {
+    pollLatestMetOfficeRadar(db).catch(err => {
+      console.warn('[Radar Poller Warning]', err.message);
+    });
+  }, 15 * 60 * 1000);
+  if (radarSyncTimer && radarSyncTimer.unref) radarSyncTimer.unref();
+
   if (shouldTriggerBackfill()) {
     console.log('[SQLite Ingest] BACKFILL_TELEMETRY flag active. Triggering non-blocking background worker...');
     setImmediate(() => {
@@ -960,6 +975,7 @@ const server = http.createServer(async (req, res) => {
       const nowMs = Date.now();
       const requestedPeriod = urlObj.searchParams.get('period');
       const snapshot = getRainfallTelemetrySnapshot(db, { nowMs, period: requestedPeriod });
+      const radarSnapshot = getRadarTelemetrySnapshot(db, { nowMs, period: snapshot.period });
 
       const rainfallPayload = {
         status: 'ok',
@@ -975,7 +991,12 @@ const server = http.createServer(async (req, res) => {
         provenance: RAINGAUGE_PROVENANCE,
         rainfall_summary: snapshot.rainfall_summary,
         catchments: snapshot.catchments,
-        stations: snapshot.stations
+        stations: snapshot.stations,
+        gauge_history_30d: snapshot.gauge_history_30d,
+        gauge_history_90d_weekly: snapshot.gauge_history_90d_weekly,
+        gauge_period_totals: snapshot.gauge_period_totals,
+        radar: radarSnapshot,
+        forecast: null
       };
 
       const rainfallValidation = validateApiRainfallPayload(rainfallPayload);

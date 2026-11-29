@@ -90,6 +90,7 @@ Deploy updates using `flyctl`:
 This application uses public open data provided by UK government bodies under the **Open Government Licence v3.0**:
 * **Environment Agency (EA):** Real-time flood monitoring telemetry & hydrology APIs.
 * **Crown Copyright:** *Contains Environment Agency data © Crown copyright and database right 2026, licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).*
+* **UK Met Office Rain Radar:** *Contains Met Office data © British Crown copyright 2026, the Met Office, made available via the [Registry of Open Data on AWS](https://registry.opendata.aws/met-office-uk-radar-observations/), licensed under [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/).* Adapted: clipped to Somerset and classified into intensity tiers. The adapted radar outputs served in `/api/rainfall` (`radar` block) and rendered on `/rainfall.html` are themselves licensed under CC BY-SA 4.0, strictly segregated from OGL v3.0 EA telemetry and the Apache-2.0 source repository.
 
 ---
 

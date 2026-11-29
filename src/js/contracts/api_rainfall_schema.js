@@ -35,8 +35,10 @@ export const RAINFALL_RATE_CATEGORIES = Object.freeze([
 
 export const RAINFALL_PERIODS = Object.freeze([
   '24h',
+  '72h',
   '7d',
-  '30d'
+  '30d',
+  '90d'
 ]);
 
 export const CANONICAL_RAINFALL_CATCHMENT_IDS = Object.freeze([
@@ -179,6 +181,42 @@ export const rainfallSummarySchema = object({
   rate_category: enumValues(RAINFALL_RATE_CATEGORIES)
 });
 
+export const radarProvenanceSchema = object({
+  authority: string({ minLength: 1 }),
+  source_url: optional(string({ pattern: /^https:\/\// })),
+  licence: string({ pattern: /CC BY-SA 4\.0/ }),
+  licence_url: string({ pattern: /^https:\/\// }),
+  attribution: string({ minLength: 1 }),
+  adapted_output_licence: optional(string({ pattern: /CC BY-SA 4\.0/ })),
+  adaptation_notice: optional(string({ minLength: 1 })),
+  sensor_type: optional(string({ minLength: 1 })),
+  sensor_classification: optional(string({ minLength: 1 })),
+  is_civil_state_machine_entity: optional(boolean()),
+  spatial_resolution_km: optional(number({ min: 0.1 })),
+  projection: optional(string({ minLength: 1 })),
+  cadence_minutes: optional(number({ min: 1, integer: true })),
+  typical_lag_minutes: optional(number({ min: 0, integer: true })),
+  unit: optional(string({ minLength: 1 })),
+  physical_caveats: optional(array(string({ minLength: 1 })))
+});
+
+export const radarBlockSchema = object({
+  status: enumValues(['live', 'stale']),
+  provenance: radarProvenanceSchema,
+  latest_observed_at: isoDate({ allowSqlite: true }),
+  earliest_observed_at: optional(nullable(isoDate({ allowSqlite: true }))),
+  age_minutes: nullable(number({ min: 0, integer: true })),
+  is_stale: boolean(),
+  basin_summary: object({
+    wet_pct: number({ min: 0, max: 100 }),
+    coverage_code: string({ minLength: 1 }),
+    coverage_label: string({ minLength: 1 }),
+    mean_rate_mm_hr: number({ min: 0 }),
+    peak_rate_mm_hr: number({ min: 0 })
+  }),
+  forecast: optional(nullable(object({})))
+});
+
 export const apiRainfallSchema = object({
   status: string({ pattern: /^ok$/ }),
   source: optional(string({ minLength: 1 })),
@@ -198,7 +236,9 @@ export const apiRainfallSchema = object({
     isle_upland: rainfallCatchmentSchema,
     moors_lowland: rainfallCatchmentSchema
   }),
-  stations: array(rainfallStationSchema)
+  stations: array(rainfallStationSchema),
+  radar: optional(nullable(radarBlockSchema)),
+  forecast: optional(nullable(object({})))
 });
 
 /**

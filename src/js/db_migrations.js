@@ -320,6 +320,55 @@ export const MIGRATIONS = [
           ON historical_rainfall(measure_id, date_time DESC);
       `);
     }
+  },
+  {
+    version: 10,
+    name: 'provision_historical_radar_tables',
+    up: (db) => {
+      // Dedicated Met Office 1 km radar zonal tables (CC BY-SA 4.0),
+      // strictly isolated from OGL v3.0 `historical_rainfall` ([RULE-PROV-01])
+      // and civil `telemetry_events` ([RULE-ENT-01]).
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS historical_radar_catchment (
+          catchment_id TEXT NOT NULL CHECK(catchment_id IN (
+            'tone_upland',
+            'parrett_upland',
+            'isle_upland',
+            'moors_lowland'
+          )),
+          observed_at TEXT NOT NULL,
+          valid_cells INTEGER NOT NULL,
+          total_cells INTEGER NOT NULL,
+          wet_cells INTEGER NOT NULL,
+          wet_pct REAL NOT NULL,
+          dry_cells INTEGER NOT NULL,
+          light_cells INTEGER NOT NULL,
+          moderate_cells INTEGER NOT NULL,
+          heavy_cells INTEGER NOT NULL,
+          torrential_cells INTEGER NOT NULL,
+          mean_rate_mm_hr REAL NOT NULL,
+          peak_rate_mm_hr REAL NOT NULL,
+          ingested_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (catchment_id, observed_at)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_historical_radar_catchment_zone_dt
+          ON historical_radar_catchment(catchment_id, observed_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_historical_radar_catchment_dt
+          ON historical_radar_catchment(observed_at DESC);
+
+        CREATE TABLE IF NOT EXISTS historical_radar_frames (
+          observed_at TEXT PRIMARY KEY,
+          grid_tiers TEXT NOT NULL,
+          gauge_rates_json TEXT NOT NULL,
+          ingested_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_historical_radar_frames_dt
+          ON historical_radar_frames(observed_at DESC);
+      `);
+    }
   }
 ];
 

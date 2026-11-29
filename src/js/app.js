@@ -2888,11 +2888,15 @@ export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null
 
   const meta = getRainfallBadgeMeta(rainfallData, fallbackSummary);
   banner.className = `rainfall-summary-banner ${meta.pillClass}`;
+  const radarLive = rainfallData?.radar && !rainfallData.radar.is_stale && rainfallData.radar.basin_summary;
+  const radarCue = radarLive
+    ? ` • Radar: ${escapeHTML(radarLive.coverage_label)} (${Math.round(radarLive.wet_pct)}%)`
+    : '';
   if (meta.isAllStale) {
-    textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR`;
+    textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}`;
     return;
   }
-  textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)`;
+  textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}`;
 }
 
 if (typeof document !== 'undefined') {

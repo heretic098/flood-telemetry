@@ -35,6 +35,20 @@
   --precip-3: #c084fc;
   --precip-4: #f0abfc;
   --precip-sum: #e0e7ff;
+
+  /* Live 1 km Radar & Rain Rate Palette (WCAG 2.1 AA uniform luminance steps) */
+  --radar-0: #334155;
+  --radar-1: #6366f1;
+  --radar-2: #a78bfa;
+  --radar-3: #f0abfc;
+  --radar-4: #fdf4ff;
+
+  /* 30d/90d Rainfall History Soak Palette (rainfall.html only) */
+  --soak-0: #334155;
+  --soak-1: #0284c7;
+  --soak-2: #0ea5e9;
+  --soak-3: #7dd3fc;
+  --soak-4: #f0f9ff;
 }
 
 /* Screen reader only utility class for WCAG accessibility */
@@ -6793,5 +6807,627 @@ a.basin-rain-pill:focus-visible {
   }
   .basin-rain-pill {
     white-space: normal;
+  }
+}
+
+/* ============================================================================
+ * Somerset 1 km Catchment Radar Grid, Synced Timeline & 30d/90d History (#75)
+ * ============================================================================ */
+
+#rainfall-sticky-filter-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid #1e293b;
+  padding: 0.65rem 0.75rem;
+  margin-bottom: 1.25rem;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+#rainfall-sticky-filter-bar .rainfall-filter-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+#rainfall-sticky-filter-bar .rainfall-filter-btn.active {
+  background: #312e81;
+  border-color: #a5b4fc;
+  color: #f8fafc;
+}
+
+.radar-spatial-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.radar-panel-card {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  padding: 1.15rem 1.25rem;
+}
+
+.radar-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.radar-section-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0;
+  letter-spacing: 0.01em;
+}
+
+.radar-section-subtitle {
+  font-size: 0.82rem;
+  color: #94a3b8;
+  margin: 0.2rem 0 0;
+}
+
+.radar-key-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+}
+
+.radar-key-prefix {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+  margin-right: 0.2rem;
+}
+
+.radar-key-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.radar-key-chip small {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.radar-key-chip:hover,
+.radar-key-chip.is-pinned {
+  border-color: #a5b4fc;
+  background: #312e81;
+  color: #ffffff;
+}
+
+.radar-key-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.radar-hero-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.radar-grid-card {
+  background: #0b1120;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.radar-grid-card.is-degraded {
+  justify-content: center;
+  align-items: center;
+  min-height: 220px;
+  text-align: center;
+}
+
+.radar-degraded-notice {
+  max-width: 420px;
+  color: #cbd5e1;
+  font-size: 0.88rem;
+}
+
+.radar-degraded-notice strong {
+  display: block;
+  color: #f8fafc;
+  margin-bottom: 0.35rem;
+}
+
+.radar-grid-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.radar-grid-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 0.22rem 0.65rem;
+}
+
+.radar-grid-badge.is-replay {
+  background: #312e81;
+  border-color: #a5b4fc;
+  color: #f8fafc;
+}
+
+.radar-replay-controls {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.radar-replay-btn,
+.radar-live-reset-btn {
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 6px;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #f8fafc;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.radar-replay-btn:hover,
+.radar-live-reset-btn:hover {
+  border-color: #a5b4fc;
+  background: #312e81;
+}
+
+.radar-grid-svg-wrap {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.radar-grid-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.radar-zone-group.is-dimmed,
+.radar-gauge-pin.is-dimmed {
+  opacity: 0.32;
+}
+
+.radar-tier-path.is-tier-dimmed,
+.soak-tile.is-tier-dimmed {
+  opacity: 0.18;
+}
+
+.radar-gauge-pin {
+  cursor: pointer;
+}
+
+.radar-pin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+
+.radar-pin-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.radar-gauge-pin:hover .radar-gauge-halo,
+.radar-gauge-pin:focus .radar-gauge-halo {
+  stroke-opacity: 0.95;
+}
+
+.radar-readout-bar {
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  padding: 0.48rem 0.7rem;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.radar-catchments-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.radar-catchment-card {
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 0.85rem;
+  text-align: left;
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.55rem;
+  transition: border-color 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.radar-catchment-card:hover {
+  border-color: #6366f1;
+}
+
+.radar-catchment-card.is-selected {
+  border-color: #a5b4fc;
+  background: rgba(49, 46, 129, 0.32);
+}
+
+.radar-catchment-card.is-dimmed {
+  opacity: 0.42;
+}
+
+.radar-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.4rem;
+  min-height: 2.2rem; /* keeps rows aligned when a catchment title wraps to 2 lines */
+}
+
+.radar-card-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.radar-card-gauge-count {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.radar-card-coverage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+}
+
+.radar-cov-badge {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-weight: 600;
+}
+
+.radar-cov-badge.is-offline {
+  color: #94a3b8;
+}
+
+.radar-trend-pill {
+  color: #a5b4fc;
+  font-weight: 600;
+}
+
+.radar-peak-rate {
+  color: #cbd5e1;
+  flex-basis: 100%;
+}
+
+.radar-seg-bar {
+  display: flex;
+  height: 10px;
+  width: 100%;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #1e293b;
+}
+
+.radar-seg-chunk {
+  height: 100%;
+  display: block;
+}
+
+.radar-card-ea-metrics {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid #1e293b;
+  font-size: 0.82rem;
+}
+
+.radar-card-ea-metrics small {
+  display: block;
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+/* Section 2: Rainfall Over Time Dual-Strip */
+.timeline-now-chip {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+}
+
+.timeline-strip-row {
+  display: grid;
+  grid-template-columns: 165px minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 0.65rem;
+}
+
+.timeline-strip-label span {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.timeline-strip-label small {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.timeline-bars-track {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 62px;
+  background: #0b1120;
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  padding: 6px 26px 4px 6px;
+}
+
+.timeline-bar-col {
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.timeline-bar-fill {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  display: block;
+  min-height: 2px;
+}
+
+.timeline-now-marker {
+  position: absolute;
+  right: 4px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #6366f1;
+  padding-left: 3px;
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.timeline-now-marker span {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  margin-top: 2px;
+}
+
+.timeline-empty-note {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  margin: auto;
+}
+
+/* Section 3: 30d / 90d Paired 2-Track Rainfall History */
+.history-mode-toggle {
+  display: inline-flex;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.history-mode-btn {
+  min-height: 44px;
+  padding: 0.25rem 0.85rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.history-mode-btn.active {
+  background: #312e81;
+  color: #ffffff;
+}
+
+.history-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+
+.history-kpi-card {
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.history-kpi-card small {
+  display: block;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.history-kpi-card strong {
+  font-size: 1rem;
+  color: #f8fafc;
+}
+
+.history-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.history-catchment-row {
+  display: grid;
+  grid-template-columns: 155px minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+}
+
+.history-catchment-row.is-dimmed {
+  opacity: 0.35;
+}
+
+.history-row-label strong {
+  display: block;
+  font-size: 0.82rem;
+  color: #f8fafc;
+}
+
+.history-row-label small {
+  font-size: 0.74rem;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.history-tracks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-track-line {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.history-track-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.history-tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.history-tiles-grid.is-90d {
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.soak-tile {
+  height: 13px;
+  border-radius: 2px;
+  display: block;
+  cursor: pointer;
+}
+
+.soak-tile.is-nodata {
+  border: 1px dashed #334155;
+}
+
+@media (max-width: 1024px) {
+  .radar-hero-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .radar-catchments-2x2 {
+    grid-template-columns: 1fr;
+  }
+  /* 9px town pills scale to ~4px at 375px wide; hide rather than render unreadable specks */
+  .radar-landmarks-layer {
+    display: none;
+  }
+  .radar-key-prefix {
+    flex-basis: 100%;
+  }
+  .radar-key-chip {
+    flex: 1 1 calc(50% - 0.25rem);
+  }
+  .timeline-strip-row,
+  .history-catchment-row {
+    grid-template-columns: 1fr;
+    gap: 0.4rem;
+  }
+  .history-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

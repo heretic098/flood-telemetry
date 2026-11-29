@@ -282,6 +282,9 @@ export function getRainfallTelemetrySnapshot(dbInstance, options = {}) {
     : 0.0;
   const isPartialArchive = archiveCoverageHours < (periodCfg.window_hours * 0.9);
 
+  // Build 30-day daily & 90-day weekly catchment mean history from EA gauges (`historical_rainfall`)
+  const gaugeHistory = buildGaugeSoakHistory(dbInstance, registry, nowMs);
+
   return {
     ...aggregated,
     period,
@@ -291,6 +294,146 @@ export function getRainfallTelemetrySnapshot(dbInstance, options = {}) {
     is_partial_archive: isPartialArchive,
     earliest_rainfall_reading_at: earliestRainfallReadingAt,
     latest_rainfall_reading_at: latestRainfallReadingAt,
+    gauge_history_30d: gaugeHistory.daily30d,
+    gauge_history_90d_weekly: gaugeHistory.weekly90d,
+    gauge_period_totals: gaugeHistory.totalsByZone,
     updated_at: new Date(nowMs).toISOString()
   };
+}
+
+function classifyDailySoak(mm) {
+  if (typeof mm !== 'number' || !Number.isFinite(mm) || mm < 1.0) return 0;
+  if (mm < 10.0) return 1;
+  if (mm < 25.0) return 2;
+  if (mm < 50.0) return 3;
+  return 4;
+}
+
+function classifyWeeklySoak(mm) {
+  if (typeof mm !== 'number' || !Number.isFinite(mm) || mm < 5.0) return 0;
+  if (mm < 25.0) return 1;
+  if (mm < 50.0) return 2;
+  if (mm < 100.0) return 3;
+  return 4;
+}
+
+function buildGaugeSoakHistory(dbInstance, registry, nowMs) {
+  const zoneIds = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
+  const todayUtcMs = Date.UTC(
+    new Date(nowMs).getUTCFullYear(),
+    new Date(nowMs).getUTCMonth(),
+    new Date(nowMs).getUTCDate()
+  );
+
+  const dates30d = [];
+  for (let i = 29; i >= 0; i--) {
+    dates30d.push(new Date(todayUtcMs - i * 86400000).toISOString().slice(0, 10));
+  }
+  const dates7dSet = new Set(dates30d.slice(-7));
+
+  const weeks90d = [];
+  for (let w = 12; w >= 0; w--) {
+    const endMs = todayUtcMs - w * 7 * 86400000;
+    const startMs = endMs - 6 * 86400000;
+    const days = [];
+    for (let d = 0; d < 7; d++) {
+      days.push(new Date(startMs + d * 86400000).toISOString().slice(0, 10));
+    }
+    weeks90d.push({ week_start: days[0], week_end: days[6], days });
+  }
+
+  const measureToZone = {};
+  for (const st of Object.values(registry || {})) {
+    if (st && typeof st.measure_id === 'string' && typeof st.catchment === 'string') {
+      measureToZone[st.measure_id] = st.catchment;
+    }
+  }
+
+  // Per zone -> per day -> array of station daily totals
+  const zoneDayStationTotals = {};
+  for (const z of zoneIds) zoneDayStationTotals[z] = {};
+
+  if (dbInstance && typeof dbInstance.prepare === 'function') {
+    const since91dIso = new Date(todayUtcMs - 91 * 86400000).toISOString();
+    const rows = dbInstance.prepare(`
+      SELECT measure_id, substr(date_time, 1, 10) AS day_utc, SUM(rainfall_mm) AS day_mm
+      FROM historical_rainfall
+      WHERE date_time >= ?
+      GROUP BY measure_id, substr(date_time, 1, 10)
+    `).all(since91dIso);
+
+    for (const r of rows) {
+      const z = measureToZone[r.measure_id];
+      if (!z || !zoneDayStationTotals[z]) continue;
+      if (!zoneDayStationTotals[z][r.day_utc]) zoneDayStationTotals[z][r.day_utc] = [];
+      zoneDayStationTotals[z][r.day_utc].push(Number(r.day_mm) || 0);
+    }
+  }
+
+  const daily30d = {};
+  const weekly90d = {};
+  const totalsByZone = {};
+
+  for (const z of zoneIds) {
+    let total7d = 0;
+    let total30d = 0;
+    let total90d = 0;
+    let wetDays30d = 0;
+    let wetDays90d = 0;
+
+    daily30d[z] = dates30d.map((day) => {
+      const vals = zoneDayStationTotals[z][day];
+      if (!vals || vals.length === 0) {
+        return { date: day, mean_mm: null, soak_tier: null, reporting_gauges: 0 };
+      }
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const rounded = Number(mean.toFixed(1));
+      total30d += rounded;
+      if (rounded >= 1.0) wetDays30d++;
+      if (dates7dSet.has(day)) total7d += rounded;
+      return {
+        date: day,
+        mean_mm: rounded,
+        soak_tier: classifyDailySoak(rounded),
+        reporting_gauges: vals.length
+      };
+    });
+
+    weekly90d[z] = weeks90d.map((wk) => {
+      let sum = 0;
+      let hasAny = false;
+      let wkWetDays = 0;
+      for (const day of wk.days) {
+        const vals = zoneDayStationTotals[z][day];
+        if (vals && vals.length > 0) {
+          hasAny = true;
+          const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+          sum += mean;
+          if (mean >= 1.0) {
+            wkWetDays++;
+            wetDays90d++;
+          }
+        }
+      }
+      if (hasAny) total90d += sum;
+      const rounded = hasAny ? Number(sum.toFixed(1)) : null;
+      return {
+        week_start: wk.week_start,
+        week_end: wk.week_end,
+        mean_mm: rounded,
+        soak_tier: rounded === null ? null : classifyWeeklySoak(rounded),
+        wet_days: wkWetDays
+      };
+    });
+
+    totalsByZone[z] = {
+      mean_7d_mm: Number(total7d.toFixed(1)),
+      mean_30d_mm: Number(total30d.toFixed(1)),
+      mean_90d_mm: Number(total90d.toFixed(1)),
+      wet_days_30d: wetDays30d,
+      wet_days_90d: wetDays90d
+    };
+  }
+
+  return { daily30d, weekly90d, totalsByZone };
 }

@@ -30,6 +30,7 @@ import {
   evaluateStationFreshness,
   TOPOLOGY_NETWORK_CONFIG,
   PRECIPITATION_PALETTE,
+  RADAR_RATE_PALETTE,
   classifyRainfallIntensity,
   RAINGAUGE_REGISTRY,
   RAINGAUGE_PROVENANCE
@@ -1953,13 +1954,24 @@ function inspectNode(nodeId, restoreFocus = false) {
           const r1h = typeof tbr.last_1h_mm === 'number' ? tbr.last_1h_mm.toFixed(1) : '0.0';
           const r6h = typeof tbr.last_6h_mm === 'number' ? tbr.last_6h_mm.toFixed(1) : '0.0';
           const r24h = typeof tbr.last_24h_mm === 'number' ? tbr.last_24h_mm.toFixed(1) : '0.0';
+          const radarZone = (rainfallData?.radar && !rainfallData.radar.is_stale)
+            ? rainfallData.radar.catchments?.[tbr.catchment]
+            : null;
+          const radarPillHtml = radarZone
+            ? `<span class="hyetograph-stat-pill">Radar: ${escapeHTML(radarZone.coverage_label)} (${Math.round(radarZone.wet_pct)}%)</span>`
+            : '';
           hyetoSummary.innerHTML = `
             <span class="hyetograph-stat-pill">1h: ${escapeHTML(r1h)} mm</span>
             <span class="hyetograph-stat-pill">6h: ${escapeHTML(r6h)} mm</span>
             <span class="hyetograph-stat-pill">24h: ${escapeHTML(r24h)} mm</span>
             <span class="hyetograph-stat-pill">${escapeHTML(tbr.rate_label || 'Dry (0.0 mm/h)')}</span>
+            ${radarPillHtml}
           `;
         }
+      }
+      const hyetoLink = hyetoSection.querySelector('a[href^="rainfall.html"]');
+      if (hyetoLink && tbr.catchment) {
+        hyetoLink.setAttribute('href', `rainfall.html?catchment=${encodeURIComponent(tbr.catchment)}`);
       }
       hyetoBox.innerHTML = renderInspectorHyetograph(tbr);
       bindInspectorHyetographEvents(hyetoBox, { refreshController });
@@ -2406,6 +2418,35 @@ function renderUplandRainfallLayer(uplandOrigins) {
 
     const hitY = Math.min(y, y - (44 - h) / 2);
     const hitH = Math.max(44, h + 6);
+
+    // Optional slim 3.5px segmented Met Office 1 km radar coverage bar inside upland pill (Issue #76)
+    let radarBarSvg = '';
+    const radarZone = (rainfallData?.radar && !rainfallData.radar.is_stale)
+      ? rainfallData.radar.catchments?.[origin.id]
+      : null;
+    if (radarZone && radarZone.tier_pcts) {
+      const barX = x + 10;
+      const barY = y + h - 5.5;
+      const barW = Math.max(20, w - 20);
+      const segs = [
+        { tier: 4, pct: radarZone.tier_pcts.torrential || 0 },
+        { tier: 3, pct: radarZone.tier_pcts.heavy || 0 },
+        { tier: 2, pct: radarZone.tier_pcts.moderate || 0 },
+        { tier: 1, pct: radarZone.tier_pcts.light || 0 },
+        { tier: 0, pct: radarZone.tier_pcts.dry || 0 }
+      ];
+      let curX = barX;
+      radarBarSvg += `<g class="upland-radar-strip" aria-hidden="true" pointer-events="none">`;
+      for (const seg of segs) {
+        if (seg.pct <= 0) continue;
+        const segW = Number(((seg.pct / 100) * barW).toFixed(1));
+        if (segW <= 0) continue;
+        radarBarSvg += `<rect x="${curX.toFixed(1)}" y="${barY.toFixed(1)}" width="${segW}" height="3.5" fill="${RADAR_RATE_PALETTE[seg.tier].hex}" />`;
+        curX += segW;
+      }
+      radarBarSvg += '</g>';
+    }
+
     layerHTML += `
       <g class="upland-rainfall-badge ${dimmed ? 'dimmed' : ''}"
          data-origin-id="${escapeAttr(origin.id)}"
@@ -2420,19 +2461,20 @@ function renderUplandRainfallLayer(uplandOrigins) {
               fill="rgba(30, 27, 75, 0.7)"
               stroke="rgba(99, 102, 241, 0.4)"
               stroke-width="1.4" />
-        <text x="${x + w / 2}" y="${y + 16}"
+        <text x="${x + w / 2}" y="${y + 15}"
               text-anchor="middle"
               fill="#f8fafc"
               font-size="9.5"
               font-weight="700"
               letter-spacing="0.01em"
               pointer-events="none">${escapeHTML(model.primaryText)}</text>
-        <text x="${x + w / 2}" y="${y + 31}"
+        <text x="${x + w / 2}" y="${y + 29}"
               text-anchor="middle"
               fill="#c7d2fe"
               font-size="7.8"
               font-weight="500"
               pointer-events="none">${escapeHTML(model.subText)}</text>
+        ${radarBarSvg}
       </g>
     `;
   }

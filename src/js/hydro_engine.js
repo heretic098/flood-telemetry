@@ -5091,6 +5091,30 @@ export const PRECIPITATION_PALETTE = Object.freeze({
 });
 
 /**
+ * WCAG 2.1 AA / Luminance-Verified Live 1 km Radar & Rain Rate Palette (--radar-0..4).
+ * Indigo -> Violet -> Orchid -> White, monotonically increasing luminance on #0f172a.
+ */
+export const RADAR_RATE_PALETTE = Object.freeze([
+  Object.freeze({ tier: 0, code: 'DRY', token: '--radar-0', hex: '#334155', label: 'Dry', range: '<0.1' }),
+  Object.freeze({ tier: 1, code: 'LIGHT', token: '--radar-1', hex: '#6366f1', label: 'Light', range: '0.1–2' }),
+  Object.freeze({ tier: 2, code: 'MODERATE', token: '--radar-2', hex: '#a78bfa', label: 'Steady', range: '2–5' }),
+  Object.freeze({ tier: 3, code: 'HEAVY', token: '--radar-3', hex: '#f0abfc', label: 'Heavy', range: '5–10' }),
+  Object.freeze({ tier: 4, code: 'TORRENTIAL', token: '--radar-4', hex: '#fdf4ff', label: 'Intense', range: '10+' })
+]);
+
+/**
+ * WCAG 2.1 AA / Luminance-Verified Multi-Day Soak Palette (--soak-0..4) for 30d/90d Rainfall History.
+ * Sky Blue -> Ice Blue -> White, strictly scoped to rainfall.html history heatmaps.
+ */
+export const DAILY_SOAK_PALETTE = Object.freeze([
+  Object.freeze({ tier: 0, code: 'DRY', token: '--soak-0', hex: '#334155', label: 'Dry', daily_range: '<1', weekly_range: '<5' }),
+  Object.freeze({ tier: 1, code: 'DAMP', token: '--soak-1', hex: '#0284c7', label: 'Damp', daily_range: '1–10', weekly_range: '5–25' }),
+  Object.freeze({ tier: 2, code: 'WET', token: '--soak-2', hex: '#0ea5e9', label: 'Wet', daily_range: '10–25', weekly_range: '25–50' }),
+  Object.freeze({ tier: 3, code: 'VERY_WET', token: '--soak-3', hex: '#7dd3fc', label: 'Very wet', daily_range: '25–50', weekly_range: '50–100' }),
+  Object.freeze({ tier: 4, code: 'EXTREME', token: '--soak-4', hex: '#f0f9ff', label: 'Extreme', daily_range: '50+', weekly_range: '100+' })
+]);
+
+/**
  * Canonical Somerset Catchment Zones for Spatial Precipitation Aggregation.
  */
 export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
@@ -5098,6 +5122,8 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     id: 'tone_upland',
     label: 'River Tone Headwaters (Brendon & Blackdown Hills)',
     short_label: 'Blackdowns',
+    pill_label: 'Tone & Blackdowns',
+    display_label: 'River Tone & Blackdowns',
     topology_badge_prefix: 'Blackdowns',
     pillar: 'upland',
     river: 'River Tone',
@@ -5107,6 +5133,8 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     id: 'parrett_upland',
     label: 'Upper Parrett & Yeo Headwaters (Dorset Hills)',
     short_label: 'Dorset Hills',
+    pill_label: 'Parrett & Yeo',
+    display_label: 'Parrett & Yeo (Dorset Hills)',
     topology_badge_prefix: 'Dorset Hills',
     pillar: 'upland',
     river: 'River Parrett & River Yeo',
@@ -5116,6 +5144,8 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     id: 'isle_upland',
     label: 'Upper River Isle Headwaters (Chard & Blackdown East)',
     short_label: 'Isle Headwaters',
+    pill_label: 'River Isle',
+    display_label: 'River Isle Headwaters',
     topology_badge_prefix: 'Isle Headwaters',
     pillar: 'upland',
     river: 'River Isle',
@@ -5126,6 +5156,8 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     alias_ids: Object.freeze(['lowland_levels']),
     label: 'Central Lowland Moors & King\'s Sedgemoor Drain',
     short_label: 'Lowland Moors & KSD',
+    pill_label: 'Moors & Sowy/KSD',
+    display_label: 'Lowland Moors & Sowy / KSD',
     topology_badge_prefix: 'Lowland Moors',
     pillar: 'lowland',
     river: 'Curry Moor, Northmoor & King\'s Sedgemoor Drain',
@@ -5466,6 +5498,15 @@ export const RAINFALL_PERIOD_CONFIG = Object.freeze({
     expected_bars: 96,
     label: '24h'
   }),
+  '72h': Object.freeze({
+    period: '72h',
+    window_hours: 72,
+    lookback_hours: 74,
+    bucket_minutes: 60,
+    bucket_label: '1h',
+    expected_bars: 72,
+    label: '72h'
+  }),
   '7d': Object.freeze({
     period: '7d',
     window_hours: 168,
@@ -5483,6 +5524,15 @@ export const RAINFALL_PERIOD_CONFIG = Object.freeze({
     bucket_label: 'day',
     expected_bars: 30,
     label: '30d'
+  }),
+  '90d': Object.freeze({
+    period: '90d',
+    window_hours: 2160,
+    lookback_hours: 2162,
+    bucket_minutes: 10080,
+    bucket_label: 'week',
+    expected_bars: 13,
+    label: '90d'
   })
 });
 

@@ -36,7 +36,7 @@ test('Migration v9: provisions historical_rainfall table & index cleanly from v8
   freshDb.pragma('journal_mode = WAL');
   const finalVersion = runMigrations(freshDb);
 
-  assert.equal(finalVersion, 9);
+  assert.ok(finalVersion >= 9);
   assert.equal(freshDb.pragma('journal_mode', { simple: true }), 'wal');
 
   const cols = freshDb.prepare('PRAGMA table_info(historical_rainfall)').all();
@@ -62,8 +62,8 @@ test('Migration v9: provisions historical_rainfall table & index cleanly from v8
     MIGRATIONS[i].up(upgradeDb);
   }
   upgradeDb.pragma('user_version = 8');
-  assert.equal(runMigrations(upgradeDb), 9);
-  assert.equal(runMigrations(upgradeDb), 9, 're-running migrations is idempotent');
+  assert.ok(runMigrations(upgradeDb) >= 9);
+  assert.equal(runMigrations(upgradeDb), MIGRATIONS[MIGRATIONS.length - 1].version, 're-running migrations is idempotent');
   const upgradedTables = upgradeDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
   assert.ok(upgradedTables.includes('historical_rainfall'));
   upgradeDb.close();

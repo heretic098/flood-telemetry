@@ -29,6 +29,7 @@ import { createRefreshController } from './modules/refresh_controller.js';
 import { setupOfflineBanner as setupResilienceBanner } from './modules/network_resilience.js';
 import { escapeHTML, escapeAttr, applyFreshnessPill } from './modules/dom_utils.js';
 import { renderHyetographSparkline, bindHyetographEvents } from './sparkline.js';
+import { renderSpatialRadarSections } from './radar_grid.js';
 
 const RAINFALL_ZONE_ORDER = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
 
@@ -686,6 +687,8 @@ function renderRainfallPageDom(rainfallData) {
     activeHyetographTeardowns.push(...overviewTeardowns);
   }
 
+  renderSpatialRadarSections(rainfallData, currentZoneFilter, setCatchmentZoneFilter);
+
   const stationsEl = document.getElementById('rainfall-stations-container');
   if (stationsEl) {
     stationsEl.innerHTML = renderAllRaingaugesInline(rainfallData, currentZoneFilter);
@@ -718,21 +721,62 @@ function renderRainfallPageDom(rainfallData) {
   }
 }
 
+export function setCatchmentZoneFilter(zoneId) {
+  const validZones = ['all', ...RAINFALL_ZONE_ORDER];
+  const normalized = validZones.includes(zoneId) ? zoneId : 'all';
+  currentZoneFilter = normalized;
+
+  if (typeof document !== 'undefined') {
+    const buttons = document.querySelectorAll('.rainfall-filter-btn');
+    buttons.forEach((b) => {
+      const isActive = (b.dataset.zone || 'all') === normalized;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+  }
+
+  if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
+    try {
+      const url = new URL(window.location.href);
+      if (normalized === 'all') url.searchParams.delete('catchment');
+      else url.searchParams.set('catchment', normalized);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore URL sync failure in non-standard contexts
+    }
+  }
+
+  if (latestRainfallData) {
+    renderRainfallPageDom(latestRainfallData);
+  }
+}
+
 function bindFilterControls() {
   if (typeof document === 'undefined') return;
   const buttons = document.querySelectorAll('.rainfall-filter-btn');
   buttons.forEach((btn) => {
     btn.addEventListener('click', () => {
       const zone = btn.dataset.zone || 'all';
-      currentZoneFilter = zone;
-      buttons.forEach((b) => {
-        const isActive = b === btn;
-        b.classList.toggle('active', isActive);
-        b.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      });
-      renderRainfallPageDom(latestRainfallData);
+      setCatchmentZoneFilter(zone);
     });
   });
+
+  // Read optional ?catchment= deep link on load (e.g., from topology.html upland origin pills)
+  if (typeof window !== 'undefined' && window.location && window.location.search) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qCatchment = params.get('catchment');
+      if (qCatchment && RAINFALL_ZONE_ORDER.includes(qCatchment)) {
+        setCatchmentZoneFilter(qCatchment);
+      }
+      const qRange = params.get('range');
+      if (qRange) {
+        currentPeriod = normalizeRainfallPeriod(qRange);
+      }
+    } catch {
+      // Ignore malformed query string
+    }
+  }
 }
 
 export async function setRainfallPeriod(period) {

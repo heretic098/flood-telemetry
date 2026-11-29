@@ -548,6 +548,18 @@
           <li><strong>No Volumetric Runoff or Catchment Discharge Calculations:</strong> Point rainfall depth (<code>mm</code>) does not measure soil moisture deficit, infiltration capacity, evapotranspiration, or open-channel rating curves. Inferring, integrating, or asserting volumetric runoff or catchment discharge quantities (cubic metres per second) from millimetre rainfall accumulations is strictly prohibited.</li>
         </ul>
       </div>
+
+      <div class="equation-card" id="radar-methodology">
+        <h4>🛰️ E. UK Met Office 1 km Composite Rain Radar (CC BY-SA 4.0)</h4>
+        <p>
+          Alongside the 14 Environment Agency ground rain gauges, the rainfall view ingests UK Met Office 1 km composite rain-rate rasters (<code>ODIM_H5 v2.2</code>, <code>EPSG:27700</code> OSGB36 National Grid, 15-minute UTC cadence) from the anonymous AWS Open Data bucket (<code>s3://met-office-radar-obs-data/</code>).
+        </p>
+        <ul class="doc-list">
+          <li><strong>Strict Licence Segregation &amp; Adapted Output Licence:</strong> Contains Met Office data &copy; British Crown copyright 2026, the Met Office, made available via the <a href="https://registry.opendata.aws/met-office-uk-radar-observations/" target="_blank" rel="noopener noreferrer" class="table-link">Registry of Open Data on AWS ↗</a>, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="table-link">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0) ↗</a>. Adapted: clipped to Somerset and classified into intensity tiers; the adapted radar outputs in the <code>/api/rainfall</code> <code>radar</code> block and rendered radar grid are themselves licensed under CC BY-SA 4.0. Radar aggregates are stored in isolated SQLite tables, kept strictly separate from OGL v3.0 Environment Agency gauges and the Apache-2.0 source repository.</li>
+          <li><strong>Met Office&ndash;Processed Aloft Estimate:</strong> Met Office composite rasters are processed and quality-controlled by the Met Office before publication; we display catchment coverage percentages, intensity-tier distributions, and 1 km Somerset squares directly without applying further correction multipliers.</li>
+          <li><strong>Physical Radar Limits:</strong> Because radar measures reflectivity aloft (~1 km pixels), individual squares can differ from ground rain gauges due to wind drift, sub-cloud evaporation, beam elevation, or sleet/snow bright-banding. Radar frames are strictly ambient weather observations of past rainfall — not a forecast or flood warning — and never trigger civil flood asset alerts.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Section 5: Dynamic Spillway Crest Tracking & Future Innovations -->

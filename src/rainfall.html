@@ -22,10 +22,13 @@
       {
         "@type": "Dataset",
         "@id": "https://floodtelemetry.uk/rainfall.html#dataset",
-        "name": "Somerset Levels 15-Minute Tipping-Bucket Raingauge Telemetry",
-        "description": "Rolling 1h, 6h, 24h, and 48h liquid rainfall depth accumulations (mm) across 14 UK Environment Agency tipping-bucket raingauges in the River Tone, Parrett, Yeo, Isle, and Lowland Moors catchments.",
+        "name": "Somerset Levels Catchment Rainfall Telemetry & 1 km Radar Context",
+        "description": "Rolling 1h, 6h, 24h, and 48h liquid rainfall depth accumulations (mm) across 14 UK Environment Agency tipping-bucket raingauges (OGL v3.0) alongside segregated UK Met Office 1 km composite radar catchment summaries (CC BY-SA 4.0) for the River Tone, Parrett, Yeo, Isle, and Lowland Moors catchments.",
         "url": "https://floodtelemetry.uk/rainfall.html",
-        "license": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        "license": [
+          "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "https://creativecommons.org/licenses/by-sa/4.0/"
+        ],
         "distribution": [
           {
             "@type": "DataDownload",
@@ -56,7 +59,7 @@
     </div>
     <div class="print-situation-meta">
       <span><strong>Audit &amp; Freshness:</strong> <span id="print-time-stamp">Loading...</span></span>
-      <span><strong>Authority:</strong> UK Environment Agency Telemetry (OGL v3.0)</span>
+      <span><strong>Authority:</strong> UK Environment Agency Telemetry (OGL v3.0) • Rain radar: UK Met Office (CC BY-SA 4.0)</span>
       <span><strong>Classification:</strong> Ambient Environmental Context</span>
     </div>
   </div>
@@ -87,6 +90,7 @@
     <div class="rainfall-period-bar" role="toolbar" aria-label="Select rainfall time window">
       <span class="filter-label">Period:</span>
       <button type="button" class="rainfall-period-btn active" data-period="24h" aria-pressed="true">24h</button>
+      <button type="button" class="rainfall-period-btn" data-period="72h" aria-pressed="false">72h</button>
       <button type="button" class="rainfall-period-btn" data-period="7d" aria-pressed="false">7d</button>
       <button type="button" class="rainfall-period-btn" data-period="30d" aria-pressed="false">30d Archive</button>
       <span class="rainfall-period-hint" id="rainfall-period-hint">15-minute bars • Live rolling totals</span>
@@ -94,6 +98,16 @@
   </header>
 
   <main class="rainfall-page-container" role="main" aria-label="Somerset Levels Catchment Rainfall and Tipping-Bucket Raingauges">
+
+    <!-- Sticky Catchment Filter Bar (Option A+ Global Scope Filter) -->
+    <div class="rainfall-filter-bar" id="rainfall-sticky-filter-bar" role="toolbar" aria-label="Filter catchment radar and tipping-bucket raingauges">
+      <span class="filter-label">Catchment:</span>
+      <button type="button" class="rainfall-filter-btn active" data-zone="all" aria-pressed="true">All Somerset (14)</button>
+      <button type="button" class="rainfall-filter-btn" data-zone="tone_upland" aria-pressed="false">Tone &amp; Blackdowns (6)</button>
+      <button type="button" class="rainfall-filter-btn" data-zone="parrett_upland" aria-pressed="false">Parrett &amp; Yeo (3)</button>
+      <button type="button" class="rainfall-filter-btn" data-zone="isle_upland" aria-pressed="false">River Isle (1)</button>
+      <button type="button" class="rainfall-filter-btn" data-zone="moors_lowland" aria-pressed="false">Moors &amp; Sowy/KSD (4)</button>
+    </div>
 
     <!-- Honest Partial Archive Coverage Notice [RULE-HUM-01] -->
     <div id="rainfall-archive-notice" class="rainfall-archive-notice" role="note" aria-live="polite" style="display: none;"></div>
@@ -113,20 +127,15 @@
       </div>
     </noscript>
 
+    <!-- 1 km Catchment Radar Grid, Rainfall Over Time & 30d/90d History -->
+    <section id="radar-spatial-root" class="radar-spatial-root" aria-label="Somerset 1 km Catchment Radar Coverage and History">
+      <!-- Populated dynamically by radar_grid.js -->
+    </section>
+
     <!-- Two-Pillar Spatial Model Overview & Basin KPIs -->
     <section id="rainfall-overview-container" class="rainfall-overview-section" aria-label="Basin Rainfall Overview and Two-Pillar Spatial Model">
       <!-- Populated dynamically by rainfall.js -->
     </section>
-
-    <!-- Catchment Zone Filter Bar for Inline 14-Gauge Directory -->
-    <div class="rainfall-filter-bar" role="toolbar" aria-label="Filter tipping-bucket raingauges by catchment zone">
-      <span class="filter-label">Filter Raingauges:</span>
-      <button type="button" class="rainfall-filter-btn active" data-zone="all" aria-pressed="true">All (14)</button>
-      <button type="button" class="rainfall-filter-btn" data-zone="tone_upland" aria-pressed="false">Blackdowns / Tone (6)</button>
-      <button type="button" class="rainfall-filter-btn" data-zone="parrett_upland" aria-pressed="false">Dorset Hills / Yeo (3)</button>
-      <button type="button" class="rainfall-filter-btn" data-zone="isle_upland" aria-pressed="false">Isle Headwaters (1)</button>
-      <button type="button" class="rainfall-filter-btn" data-zone="moors_lowland" aria-pressed="false">Lowland Moors &amp; KSD (4)</button>
-    </div>
 
     <!-- All 14 EA Tipping-Bucket Raingauges Rendered Directly Inline -->
     <section class="rainfall-inline-section" aria-label="All 14 Environment Agency Tipping-Bucket Raingauges">
@@ -157,9 +166,15 @@
             Environment Agency <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Tipping Bucket Raingauge">tipping-bucket raingauges <span class="jargon-help-icon" aria-hidden="true">?</span></span> report raw liquid rainfall depth (mm) in 0.20 mm increments. They are ambient environmental sensors — they do not measure river flow rates, sluice gate positions, or pump run-states. Unheated funnels can also lag during freezing weather or snow.
           </p>
         </div>
+        <div class="rainfall-explainer-card">
+          <h4>🛰️ UK Met Office 1 km Rain Radar (CC BY-SA 4.0)</h4>
+          <p>
+            Contains Met Office data &copy; British Crown copyright 2026, the Met Office, made available via the <a href="https://registry.opendata.aws/met-office-uk-radar-observations/" target="_blank" rel="noopener noreferrer">Registry of Open Data on AWS ↗</a>, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0 ↗</a>. Adapted: clipped to Somerset and classified into intensity tiers; adapted radar outputs are themselves licensed under CC BY-SA 4.0. Radar estimates past rain aloft on a 1 km grid (not a forecast or flood warning) and can differ from ground gauges due to wind drift, evaporation, or sleet/snow bright-banding.
+          </p>
+        </div>
       </div>
       <p class="rainfall-explainer-attribution">
-        Contains public sector information licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer">Open Government Licence v3.0 ↗</a> (UK Environment Agency Flood Monitoring API). See <a href="methodology.html">Methodology &amp; Sensor Physics →</a> for full provenance details.
+        EA rain gauges: Contains Environment Agency data &copy; Crown copyright and database right 2026, <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer">Open Government Licence v3.0 ↗</a>. Rain radar: Contains Met Office data &copy; British Crown copyright 2026, the Met Office, via <a href="https://registry.opendata.aws/met-office-uk-radar-observations/" target="_blank" rel="noopener noreferrer">AWS Open Data ↗</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0 ↗</a> (adapted outputs under CC BY-SA 4.0). See <a href="methodology.html">Methodology &amp; Sensor Physics →</a> for full provenance details.
       </p>
     </section>
 
