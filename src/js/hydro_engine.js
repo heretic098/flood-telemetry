@@ -2880,37 +2880,91 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
   '112WAFYPL': Object.freeze({
     notation: '112WAFYPL',
     type: 'FLOOD_ALERT_AREA',
-    name: 'Somerset Levels and Moors (The Levels)',
-    description: 'Somerset Levels and Moors agricultural moors and drainage rhynes.',
+    name: 'River Yeo and Parrett, The Levels',
+    description: "River Yeo, River Parrett, King's Sedgemoor Drain, and River Sowy across the Somerset Levels and Moors.",
     catchment: 'levels_general',
-    primary_gauges: Object.freeze(['52127', '52159', 'E9531']),
-    associated_roads: Object.freeze(['cuts_road', 'new_road_curry'])
+    primary_gauges: Object.freeze(['52127', '52159', '52233', '52157', 'E9531']),
+    associated_roads: Object.freeze(['cuts_road', 'new_road_curry', 'beer_wall_a372'])
   }),
   '112WAFYPY': Object.freeze({
     notation: '112WAFYPY',
     type: 'FLOOD_ALERT_AREA',
-    name: 'River Yeo from Yeovilton to Huish Episcopi',
-    description: 'River Yeo valley corridor from Yeovilton downstream to Huish Episcopi.',
+    name: 'River Yeo and Parrett, Yeovilton to Huish Episcopi',
+    description: 'River Yeo and River Parrett valley corridor from Yeovilton downstream to Huish Episcopi.',
     catchment: 'yeo',
     primary_gauges: Object.freeze(['52120']),
     associated_roads: Object.freeze(['muchelney_access'])
   }),
+  '112WAFYPU': Object.freeze({
+    notation: '112WAFYPU',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'River Yeo and Parrett, Upper Reaches',
+    description: 'Upper reaches of the River Yeo, River Parrett, and River Cary feeding into the Somerset Levels.',
+    catchment: 'yeo_parrett',
+    primary_gauges: Object.freeze(['52116', '52119', '52120']),
+    associated_roads: Object.freeze([])
+  }),
+  '112WAFTSSR': Object.freeze({
+    notation: '112WAFTSSR',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'South Somerset Rivers, Upper Reaches',
+    description: 'Upper River Parrett and River Isle including Chiselborough, Isle Brewers, Fivehead, and Ilford Bridges.',
+    catchment: 'parrett_isle',
+    primary_gauges: Object.freeze(['52116', '52153', '52119']),
+    associated_roads: Object.freeze([])
+  }),
+  '112WAFTSES': Object.freeze({
+    notation: '112WAFTSES',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'South East Somerset Rivers, Upper Reaches',
+    description: 'Upper River Yeo, River Cam, River Wriggle, Barwick Stream, and West Coker Stream feeding into Huish Episcopi.',
+    catchment: 'yeo',
+    primary_gauges: Object.freeze(['52120']),
+    associated_roads: Object.freeze([])
+  }),
+  '112WAFRTC': Object.freeze({
+    notation: '112WAFRTC',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'River Tone catchment',
+    description: 'River Tone, Hillfarrance Brook, and Halsewater Stream through Taunton downstream toward Hookbridge.',
+    catchment: 'tone',
+    primary_gauges: Object.freeze(['52111', '52162', '52118']),
+    associated_roads: Object.freeze([])
+  }),
   '112WAFTESR': Object.freeze({
     notation: '112WAFTESR',
     type: 'FLOOD_ALERT_AREA',
-    name: "East Somerset Rivers (River Sowy and King's Sedgemoor Drain)",
-    description: "East Somerset Rivers including the Sowy Relief Channel and King's Sedgemoor Drain from Monk's Leaze Clyse to Dunball.",
-    catchment: 'sowy_ksd',
-    primary_gauges: Object.freeze(['52233', '52234', '52157', 'E9531', 'E9094']),
-    associated_roads: Object.freeze(['beer_wall_a372'])
+    name: 'East Somerset Rivers (River Brue & River Sheppey)',
+    description: 'River Brue, River Sheppey, North Drain, and South Drain (Glastonbury, Meare, Westhay, Bruton) adjacent to the East Levels.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze([]),
+    associated_roads: Object.freeze([])
+  }),
+  '112WAFYPB': Object.freeze({
+    notation: '112WAFYPB',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'River Yeo and Parrett, Bridgwater to the Coast',
+    description: "Lower River Parrett and King's Sedgemoor Drain from Bridgwater to Dunball and the Bristol Channel coast.",
+    catchment: 'parrett_estuary',
+    primary_gauges: Object.freeze(['52124', '52163', 'E9094']),
+    associated_roads: Object.freeze([])
   }),
   '112WAFBCR': Object.freeze({
     notation: '112WAFBCR',
     type: 'FLOOD_ALERT_AREA',
-    name: 'Bridgwater, Somerset Coast at Dunball and Combwich',
-    description: 'Coastal and estuarine areas along the Parrett Estuary at Dunball and Combwich.',
+    name: 'Bridgwater, Cannington and Combwich rivers',
+    description: 'Huntworth Business Park Rhyne, Stockmoor Rhyne, Hamp Brook, Durleigh Brook, Cannington Brook, and Combwich Brook.',
     catchment: 'parrett_estuary',
     primary_gauges: Object.freeze(['52124', '52163']),
+    associated_roads: Object.freeze([])
+  }),
+  '112WATSOM3': Object.freeze({
+    notation: '112WATSOM3',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'Somerset coast at Minehead, Bridgwater, Burnham-on-Sea and Uphill to Kingston Seymour',
+    description: 'Bristol Channel coastal flood alert covering Bridgwater Bay, Dunball, and the Parrett Estuary coast.',
+    catchment: 'parrett_estuary',
+    primary_gauges: Object.freeze(['52163', '52124']),
     associated_roads: Object.freeze([])
   }),
 
@@ -3073,8 +3127,8 @@ export const ASSET_DEFINITIONS = Object.freeze({
     deadband_caution: HYDRO_DEADBANDS.road_caution,
     corridor_type: 'Engineered Culvert Crossing',
     driving_station_label: 'River Sowy @ Beerwall (52157)',
-    ea_warning_target_area: '112WAFTESR',
-    ea_target_area_name: "East Somerset Rivers (River Sowy & KSD)",
+    ea_warning_target_area: '112WAFYPL',
+    ea_target_area_name: "River Yeo and Parrett, The Levels (incl. River Sowy & KSD)",
     survey_tier: 'TIER_1_WEIR_PENDING_SURVEY_CROWN',
     survey_label: '⚠️ PENDING AS-BUILT SURVEY',
     survey_tooltip: 'Weir surveyed 7.30m; Carriageway Crown Pending As-Built Survey (>8.00m AOD).',
@@ -3218,8 +3272,8 @@ export const ASSET_DEFINITIONS = Object.freeze({
     proxy_trigger_mAOD: 7.50,
     curtails_tributary_pumps: true,
     driving_station_label: "River Parrett @ Monk's Leaze (52233)",
-    ea_warning_target_area: '112WAFTESR',
-    ea_target_area_name: 'East Somerset Rivers (River Sowy & KSD)',
+    ea_warning_target_area: '112WAFYPL',
+    ea_target_area_name: 'River Yeo and Parrett, The Levels (incl. River Sowy & KSD)',
     survey_tier: 'UNSURVEYED',
     survey_label: '⚠️ Pending EA Asset Survey (Beasley\'s ~7.50m AOD Proxy)',
     survey_tooltip: '⚠️ Pending EA Asset Survey: Allermoor\'s own crest level is not published in primary public records. EA Somerset Levels guidance notes it operates at approximately the same Parrett stage as Beasley\'s Spillway (~7.50m AOD proxy), closing Monk\'s Leaze Clyse and curtailing upstream tributary pumps. Automated OVERTOPPING event triggers are disabled.',

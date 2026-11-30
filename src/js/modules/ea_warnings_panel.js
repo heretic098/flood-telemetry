@@ -8,7 +8,7 @@ import { escapeHTML, escapeAttr } from './dom_utils.js';
 export const DASHBOARD_CARD_EA_AREAS = Object.freeze({
   'card-52118': Object.freeze({
     title: 'Curry Moor System',
-    targetAreas: Object.freeze(['112FWFCUR10A', '112FWFTON30A', '112WAFTPM'])
+    targetAreas: Object.freeze(['112FWFCUR10A', '112FWFTON30A', '112WAFTPM', '112WAFRTC'])
   }),
   'card-52127': Object.freeze({
     title: 'Athelney Spillway (Inter-Moor Relief)',
@@ -20,15 +20,15 @@ export const DASHBOARD_CARD_EA_AREAS = Object.freeze({
   }),
   'card-52233': Object.freeze({
     title: 'Sowy Relief Channel',
-    targetAreas: Object.freeze(['112WAFTESR'])
+    targetAreas: Object.freeze(['112WAFYPL', '112WAFTESR'])
   }),
   'card-52163': Object.freeze({
     title: 'Dunball Sea Outfall',
-    targetAreas: Object.freeze(['112FWTCOM02', '112WAFBCR'])
+    targetAreas: Object.freeze(['112FWTCOM02', '112WAFYPB', '112WAFBCR', '112WATSOM3'])
   }),
   'card-52120': Object.freeze({
     title: 'Langport Confluence & Tributaries',
-    targetAreas: Object.freeze(['112FWFMTM10A', '112FWFPAR20A', '112FWFPAR30A', '112WAFYPM', '112WAFYPY'])
+    targetAreas: Object.freeze(['112FWFMTM10A', '112FWFPAR20A', '112FWFPAR30A', '112WAFYPM', '112WAFYPY', '112WAFYPU', '112WAFTSSR', '112WAFTSES'])
   })
 });
 

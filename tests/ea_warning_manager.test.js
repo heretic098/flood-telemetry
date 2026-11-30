@@ -408,3 +408,62 @@ test('Contract Compliance [RULE-CALC-01]: Data contracts reject forbidden volume
   assert.equal(v4.valid, false);
   assert.ok(v4.errors.some(e => e.includes('discharge_m3s')));
 });
+
+test('Upstream catchment alerts ingest cleanly, out-of-catchment alerts stay excluded, and active metadata self-heals', async () => {
+  const db = createTestDb();
+  resetWarningManagerState();
+
+  // Seed a stale active 112WAFTESR row with legacy mislabelled name and wrong road association
+  const originalSnapshot = JSON.stringify({ captured_at: '2026-11-30T19:54:23.572Z', stations: {} });
+  db.prepare(`
+    INSERT INTO ea_warning_events (
+      warning_id, target_area_notation, area_name, severity_level, severity_label,
+      time_raised, narrative, trigger_snapshot_json, associated_roads_json, status
+    ) VALUES (
+      'http://environment.data.gov.uk/flood-monitoring/id/floods/112WAFTESR',
+      '112WAFTESR',
+      'East Somerset Rivers (River Sowy and King''s Sedgemoor Drain)',
+      3, 'Flood Alert', '2026-11-30T19:33:55', 'Brue/Sheppey alert.',
+      ?, '["beer_wall_a372"]', 'ACTIVE'
+    )
+  `).run(originalSnapshot);
+
+  const mockFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      items: [
+        { '@id': 'W-ESR', floodAreaID: '112WAFTESR', severityLevel: 3, message: 'Brue/Sheppey alert.', timeRaised: '2026-11-30T19:33:55' },
+        { '@id': 'W-SSR', floodAreaID: '112WAFTSSR', severityLevel: 3, message: 'Upper Parrett & Isle alert.', timeRaised: '2026-11-30T19:09:54' },
+        { '@id': 'W-SES', floodAreaID: '112WAFTSES', severityLevel: 3, message: 'Upper Yeo alert.', timeRaised: '2026-11-30T19:45:40' },
+        { '@id': 'W-RTC', floodAreaID: '112WAFRTC', severityLevel: 3, message: 'River Tone alert.', timeRaised: '2026-11-30T19:50:00' },
+        { '@id': 'W-YPU', floodAreaID: '112WAFYPU', severityLevel: 3, message: 'Upper Yeo & Parrett alert.', timeRaised: '2026-11-30T19:51:00' },
+        { '@id': 'W-YPB', floodAreaID: '112WAFYPB', severityLevel: 3, message: 'Bridgwater to Coast alert.', timeRaised: '2026-11-30T19:52:00' },
+        { '@id': 'W-SOM3', floodAreaID: '112WATSOM3', severityLevel: 3, message: 'Somerset coast alert.', timeRaised: '2026-11-30T19:53:00' },
+        // Out-of-catchment alerts in county=Somerset feed that must remain excluded
+        { '@id': 'W-NSA', floodAreaID: '112WAFTNSA', severityLevel: 3, message: 'North Somerset.', timeRaised: '2026-11-30T19:56:00' },
+        { '@id': 'W-MBA', floodAreaID: '112WAFTMBA', severityLevel: 3, message: 'Mid Bristol Avon.', timeRaised: '2026-11-30T18:05:46' },
+        { '@id': 'W-AXE', floodAreaID: '113WABTW09', severityLevel: 3, message: 'River Axe.', timeRaised: '2026-11-30T16:10:38' }
+      ]
+    })
+  });
+
+  await pollAndProcessEAWarnings(db, mockFetch, new Date('2026-11-30T21:35:00Z').getTime(), { measures: {} });
+
+  const active = getEAWarnings(db, { status: 'ACTIVE' });
+  const activeCodes = active.map(w => w.target_area_notation).sort();
+  assert.deepEqual(activeCodes, [
+    '112WAFRTC',
+    '112WAFTESR',
+    '112WAFTSES',
+    '112WAFTSSR',
+    '112WAFYPB',
+    '112WAFYPU',
+    '112WATSOM3'
+  ]);
+
+  // Verify 112WAFTESR self-healed name + associated_roads while keeping trigger_snapshot immutable
+  const esrRow = db.prepare(`SELECT area_name, associated_roads_json, trigger_snapshot_json FROM ea_warning_events WHERE target_area_notation = '112WAFTESR'`).get();
+  assert.equal(esrRow.area_name, 'East Somerset Rivers (River Brue & River Sheppey)');
+  assert.deepEqual(JSON.parse(esrRow.associated_roads_json), []);
+  assert.equal(esrRow.trigger_snapshot_json, originalSnapshot);
+});

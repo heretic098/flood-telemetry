@@ -291,13 +291,17 @@ export async function pollAndProcessEAWarnings(
           processedCount++;
         } else {
           // UPDATE existing active event: trigger_snapshot_json remains untouched!
+          const catalogName = EA_FLOOD_AREA_CATALOG[notation].name;
           const isSeverityChanged = activeDb.severity_level !== severityLevel;
           const isNarrativeChanged = activeDb.narrative !== narrative;
+          const isMetadataChanged = activeDb.area_name !== catalogName || activeDb.associated_roads_json !== associatedRoads;
 
-          if (isSeverityChanged || isNarrativeChanged) {
+          if (isSeverityChanged || isNarrativeChanged || isMetadataChanged) {
             db.prepare(`
               UPDATE ea_warning_events
-              SET severity_level = ?,
+              SET area_name = ?,
+                  associated_roads_json = ?,
+                  severity_level = ?,
                   severity_label = ?,
                   time_severity_changed = COALESCE(?, time_severity_changed),
                   time_message_changed = COALESCE(?, time_message_changed),
@@ -305,6 +309,8 @@ export async function pollAndProcessEAWarnings(
                   latest_snapshot_json = CASE WHEN ? THEN ? ELSE latest_snapshot_json END
               WHERE id = ?
             `).run(
+              catalogName,
+              associatedRoads,
               severityLevel,
               severityLabel,
               eaSeverityChanged,
