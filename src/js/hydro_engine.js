@@ -478,8 +478,21 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
   }
 }
 
-export function evaluateAthelneySpillway(h_tone, Z_crest = 7.35) {
-  const delta = h_tone - Z_crest;
+/**
+ * Evaluates Athelney Spillway overflow state against the Curry Moor flood storage basin stage
+ * (EA station 52127), per Somerset Rivers Authority cascade mechanics: River Tone (52118) spills
+ * at Hookbridge (7.45m AOD) into Curry Moor (52127), which in turn spills over Athelney Spillway
+ * (7.35m AOD) across Cuts Road toward Northmoor / Saltmoor (52159).
+ *
+ * @param {number} h_curry_moor - Curry Moor flood storage basin stage in mAOD (EA station 52127)
+ * @param {number} [Z_crest=7.35] - Active Athelney Spillway crest elevation in mAOD
+ * @returns {{ statusText: string }}
+ */
+export function evaluateAthelneySpillway(h_curry_moor, Z_crest = 7.35) {
+  if (typeof h_curry_moor !== 'number' || !Number.isFinite(h_curry_moor) || !Number.isFinite(Z_crest)) {
+    return { statusText: '⚪ UNKNOWN (No stage data)' };
+  }
+  const delta = h_curry_moor - Z_crest;
   if (delta < -0.15) {
     return { statusText: `🟢 SECURE (+${Math.abs(delta).toFixed(2)}m)` };
   } else if (delta < 0) {
@@ -715,7 +728,7 @@ export const PROVENANCE_TIERS = {
 };
 
 /**
- * Canonical 19-Station Hydrological Network Registry
+ * Canonical 21-Station Hydrological Network Registry
  * Authoritative single source of truth for all network assets, geodetic datums,
  * structural taxonomy classes, alert thresholds, and calm baseflow fallbacks.
  */
@@ -1155,6 +1168,46 @@ export const STATION_REGISTRY = {
       invert: { tier: 1, label: 'Inland Apron Invert', authority: 'EA KSD Outfall Apron Survey' },
       alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale.typicalRangeHigh' }
     }
+  },
+  '52152': {
+    id: '52152',
+    name: 'Huish Episcopi PS (Longload Main Drain)',
+    river: 'Longload Main Drain',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52152-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 5.000,
+    baseline_invert_mAOD: 5.81,
+    typical_low_mAOD: 5.94,
+    alert_level_mAOD: 6.90,
+    max_on_record_mAOD: 8.88,
+    fallback_stage_mAOD: 6.28,
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3379',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Flood Monitoring stageScale.datum / datumOffset (+5.00m ODN)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3379 alertThreshold (6.90m AOD) & EA Warning 112WAFYPM (Langport–Muchelney 7.30m AOD)' }
+    }
+  },
+  '52155': {
+    id: '52155',
+    name: 'West Sedgemoor PS (Drain Sump)',
+    river: 'West Sedgemoor Drain',
+    catchment: 'parrett',
+    node_type: 'gauge',
+    measure_id: '52155-level-sump_level-i-15_min-mAOD',
+    datum_offset_mAOD: 0.000,
+    baseline_invert_mAOD: 3.60,
+    typical_low_mAOD: 4.06,
+    alert_level_mAOD: 5.17,
+    max_on_record_mAOD: 6.675,
+    fallback_stage_mAOD: 4.64,
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3066',
+    provenance: {
+      datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Flood Monitoring Direct Ordnance Datum Measure (station 52155)' },
+      alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3066 (5.17m AOD; low-lying land flooding possible)' }
+    }
   }
 };
 
@@ -1232,11 +1285,15 @@ export function getValidStageOrFallback(readings, fallbackValue) {
   if (Array.isArray(readings) && readings.length > 0) {
     const item = readings[0];
     const val = (typeof item === 'object' && item !== null) ? item.value : item;
-    if (typeof val === 'number' && Number.isFinite(val)) {
-      return val;
+    const clean = sanitizeStageValue(val);
+    if (clean !== null) {
+      return clean;
     }
-  } else if (readings && typeof readings === 'object' && typeof readings.value === 'number' && Number.isFinite(readings.value)) {
-    return readings.value;
+  } else if (readings && typeof readings === 'object') {
+    const clean = sanitizeStageValue(readings.value);
+    if (clean !== null) {
+      return clean;
+    }
   }
   return fallbackValue;
 }
@@ -1446,6 +1503,7 @@ export const GAUGE_DATUMS = {
   '52116': 20.70,
   '52119': 10.00,
   '52120': 5.000,
+  '52152': 5.000,
   '52153': 5.185
 };
 
@@ -1473,7 +1531,7 @@ export const STATION_BASELINES = {
  * Single Authoritative Hydrological Threshold Registry (mAOD)
  */
 export const HYDRO_THRESHOLDS = {
-  // Canonical 19-station threshold records
+  // Canonical 21-station threshold records
   '52108': { ALERT_MAOD: 76.99, DATUM_MAOD: 75.69, BASELINE_MAOD: 75.72, TYPICAL_LOW_MAOD: 75.84, MAX_ON_RECORD_MAOD: 77.89 },
   '52109': { ALERT_MAOD: 17.48, DATUM_MAOD: 16.58, BASELINE_MAOD: 16.60, TYPICAL_LOW_MAOD: 16.67, MAX_ON_RECORD_MAOD: 19.17 },
   '52111': { ALERT_MAOD: 14.24, DATUM_MAOD: 12.47, BASELINE_MAOD: 12.67, TYPICAL_LOW_MAOD: 13.29, MAX_ON_RECORD_MAOD: 14.31 },
@@ -1490,7 +1548,6 @@ export const HYDRO_THRESHOLDS = {
     DUTY_PUMP_WINTER: null,
     LEAD_PUMP_SUMMER: null,
     DUTY_PUMP_SUMMER: null,
-    MUCHELNEY_ROAD_MAOD: 7.30,
     RIVER_CUTOFF_MAOD: 8.20,
     ALERT_MAOD: 8.48,
     EMBANKMENT_CREST_MAOD: 8.80,
@@ -1529,6 +1586,8 @@ export const HYDRO_THRESHOLDS = {
   '52157': { CREST_MAOD: 7.30, PRE_SPILL_MAOD: 7.15, KSD_CONVEYANCE_MAOD: 6.00, A372_CROWN_MAOD: 8.00, ALERT_MAOD: 4.20, DATUM_MAOD: 0.00, BASELINE_MAOD: 2.30, TYPICAL_LOW_MAOD: 2.33, MAX_ON_RECORD_MAOD: 5.07 },
   'E9531': { ALERT_MAOD: 3.50, DATUM_MAOD: 0.00, BASELINE_MAOD: 1.00, TYPICAL_LOW_MAOD: 1.00, MAX_ON_RECORD_MAOD: 4.44 },
   'E9094': { INLAND_ALERT_MAOD: 3.50, ALERT_MAOD: 3.50, DATUM_MAOD: 0.00, BASELINE_MAOD: 0.50, TYPICAL_LOW_MAOD: 1.00, MAX_ON_RECORD_MAOD: 4.07 },
+  '52152': { DATUM_MAOD: 5.000, BASELINE_MAOD: 5.81, TYPICAL_LOW_MAOD: 5.94, ALERT_MAOD: 6.90, TYPICAL_HIGH_MAOD: 7.06, LANGPORT_MUCHELNEY_ROAD_MAOD: 7.30, LONGLOAD_ROAD_MAOD: 7.86, THORNEY_ROAD_MAOD: 7.93, PROPERTY_WARNING_MAOD: 8.35, DRAYTON_LAW_LANE_MAOD: 8.80, MAX_ON_RECORD_MAOD: 8.88 },
+  '52155': { DATUM_MAOD: 0.000, BASELINE_MAOD: 3.60, TYPICAL_LOW_MAOD: 4.06, ALERT_MAOD: 5.17, MAX_ON_RECORD_MAOD: 6.675 },
 
   // Named aliases for backward compatibility
   HOOKBRIDGE: {
@@ -1595,7 +1654,6 @@ export const HYDRO_THRESHOLDS = {
     DUTY_PUMP_WINTER: null,
     LEAD_PUMP_SUMMER: null,
     DUTY_PUMP_SUMMER: null,
-    MUCHELNEY_ROAD_MAOD: 7.30,
     RIVER_CUTOFF_MAOD: 8.20,
     ALERT_MAOD: 8.48,
     EMBANKMENT_CREST_MAOD: 8.80
@@ -2256,7 +2314,7 @@ export const TOPOLOGY_NETWORK_CONFIG = {
 };
 
 /**
- * Resolves a dotted threshold reference (e.g. "HOOKBRIDGE.CREST_MAOD" or "52120.MUCHELNEY_ROAD_MAOD")
+ * Resolves a dotted threshold reference (e.g. "HOOKBRIDGE.CREST_MAOD" or "52120.RIVER_CUTOFF_MAOD")
  * against the canonical HYDRO_THRESHOLDS registry.
  */
 export function resolveThresholdRef(ref, thresholds = HYDRO_THRESHOLDS) {
@@ -2688,11 +2746,9 @@ export function evaluateHuishEpiscopi(stage_mAOD, _isSummer = false) {
   }
 
   const t = HYDRO_THRESHOLDS.HUISH_EPISCOPI;
-  const muchelneyRoad = t.MUCHELNEY_ROAD_MAOD;
   const riverCutoff = t.RIVER_CUTOFF_MAOD;
   const alertLevel = t.ALERT_MAOD;
 
-  const roadMargin = Number((muchelneyRoad - cleanStage).toFixed(2));
   const cutoffClearance = Number((riverCutoff - cleanStage).toFixed(2));
 
   let pumpStatus = "STANDBY";
@@ -2734,10 +2790,8 @@ export function evaluateHuishEpiscopi(stage_mAOD, _isSummer = false) {
     stage_mAOD: cleanStage,
     pumpStatus,
     pumpLabel,
-    muchelneyRoadMargin: roadMargin,
     cutoffClearance: cutoffClearance,
     clearanceText: cutoffClearance >= 0 ? `+${cutoffClearance.toFixed(2)}m to Cut-off` : `${Math.abs(cutoffClearance).toFixed(2)}m above Cut-off`,
-    isRoadFlooded: cleanStage >= muchelneyRoad,
     isPumpsCutoff: cleanStage >= riverCutoff,
     narrative
   };
@@ -2985,27 +3039,28 @@ export const ASSET_DEFINITIONS = Object.freeze({
   muchelney_access: Object.freeze({
     asset_type: 'road',
     asset_id: 'muchelney_access',
-    name: 'Muchelney Spine Road (Huish Episcopi ↔ Muchelney)',
-    primary_station: '52120',
-    // [RULE-THRESH-01] EA road flooding thresholds (7.30m / 7.86m AOD) apply to Longload Main Drain
-    // at Huish Episcopi PS (EA 52152, RLOI 3379, typicalRange 5.94m–7.06m AOD), NOT the embanked
-    // River Yeo channel gauge (52120, RLOI 3071, typicalRange 6.44m–8.48m AOD). Automated stage
-    // triggers on 52120 are disabled until Longload Main Drain (52152) telemetry is ingested.
-    crown_elevation_mAOD: null,
-    caution_elevation_mAOD: null,
+    name: 'Muchelney Spine Road (Langport / Huish Episcopi ↔ Muchelney)',
+    primary_station: '52152',
+    // [RULE-THRESH-01] EA Flood Warning 112WAFYPM ties road flooding around Muchelney
+    // (Langport–Muchelney >7.30m, Long Load >7.86m, Thorney >7.93m, Drayton Law Lane >8.80m AOD)
+    // to Longload Main Drain at Huish Episcopi PS (EA 52152, RLOI 3379, datum +5.00m ODN,
+    // typicalRange 5.94m–7.06m AOD, GOV.UK alertThreshold 6.90m AOD), verified against Jan–Feb 2026
+    // Storm Chandra closures (52152 rose to 7.99–8.63m AOD while Law Lane 8.80m stayed open).
+    crown_elevation_mAOD: 7.30,
+    caution_elevation_mAOD: 6.90,
     deadband_crown: HYDRO_DEADBANDS.road_crown,
     deadband_caution: HYDRO_DEADBANDS.road_caution,
     corridor_type: 'Community Lifeline Spine',
-    driving_station_label: 'River Yeo @ Huish (52120) — Pending Drain 52152',
+    driving_station_label: 'Longload Main Drain @ Huish PS (52152)',
     ea_warning_target_area: '112FWFMTM10A',
     ea_target_area_name: 'Muchelney, Thorney and surrounding properties',
-    survey_tier: 'UNSURVEYED',
-    survey_label: '⚠️ Pending Drain Gauge (EA 52152)',
-    survey_tooltip: 'EA road flood thresholds (7.30m/7.86m AOD) apply to Longload Main Drain (EA 52152, typicalRange 5.94m–7.06m AOD), not the embanked River Yeo (52120, typicalRange 6.44m–8.48m AOD). Automated stage triggers are disabled until 52152 is ingested.',
+    survey_tier: 'TIER_2_TRIGGER_PLAN',
+    survey_label: '⚠️ TRIGGER PROTOCOL (PENDING SURVEY)',
+    survey_tooltip: 'EA Flood Warning 112WAFYPM sets Langport–Muchelney flooding at 7.30m AOD on Longload Main Drain (52152, RLOI 3379); 6.90m caution matches GOV.UK Station 3379 Alert level. Other 52152 approaches: Long Load 7.86m, Thorney 7.93m, raised Drayton Law Lane 8.80m.',
     camera_id: 'huish_episcopi',
     cam_url: 'https://thecfh.org/parretttonewsom.php#huish',
-    cam_label: 'Check Live Camera (River Level & Approaches) ↗',
-    station_url: 'https://check-for-flooding.service.gov.uk/station/3071'
+    cam_label: 'Check Live Camera (Huish PS Intake) ↗',
+    station_url: 'https://check-for-flooding.service.gov.uk/station/3379'
   }),
   beer_wall_a372: Object.freeze({
     asset_type: 'road',
@@ -3078,7 +3133,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
     survey_tier: 'UNSURVEYED',
     survey_label: '⚠️ Pending Topographic Survey',
     survey_tooltip: '⚠️ Pending Topographic Survey: Approach road elevations at Bicknell\'s Bridge are not published in primary engineering surveys; unverified empirical thresholds (7.00m/7.30m AOD) sat inside normal River Yeo winter flow (52120 typicalRange 6.44m–8.48m AOD) and automated stage triggers are disabled.',
-    station_url: 'https://check-for-flooding.service.gov.uk/station/3063'
+    station_url: 'https://check-for-flooding.service.gov.uk/station/3071'
   }),
   moorland_new_cut_road: Object.freeze({
     asset_type: 'road',
@@ -3170,7 +3225,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
     survey_tooltip: '⚠️ Pending EA Asset Survey: Allermoor\'s own crest level is not published in primary public records. EA Somerset Levels guidance notes it operates at approximately the same Parrett stage as Beasley\'s Spillway (~7.50m AOD proxy), closing Monk\'s Leaze Clyse and curtailing upstream tributary pumps. Automated OVERTOPPING event triggers are disabled.',
     deadband_crest: HYDRO_DEADBANDS.weir_crest,
     deadband_pre_spill: HYDRO_DEADBANDS.pre_spill,
-    station_url: 'https://check-for-flooding.service.gov.uk/station/3066'
+    station_url: 'https://environment.data.gov.uk/flood-monitoring/id/stations/52233.html'
   }),
 
   // --- 3. POLDERS ---
@@ -3238,6 +3293,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
     primary_station: null,
     secondary_station: null,
     sump_measure_id: '52155-level-sump_level-i-15_min-mAOD',
+    sump_station_id: '52155',
     receiving_river_station: '52233',
     floor_elevation_mAOD: HYDRO_THRESHOLDS.WEST_SEDGEMOOR.GROUND_MAOD,
     lead_pump_winter_mAOD: null,
@@ -3249,8 +3305,8 @@ export const ASSET_DEFINITIONS = Object.freeze({
     critical_mAOD: null,
     rapid_inrush_threshold_mh: null,
     survey_tier: 'UNSURVEYED',
-    survey_label: '⚠️ Pending EA Asset Survey (Sump 52155 Ingest-Only)',
-    survey_tooltip: 'West Sedgemoor PS sump telemetry (52155-level-sump_level-i-15_min-mAOD) is ingest-only; polder pump trigger elevations are pending EA Trigger Point Plan verification and decoupled from River Parrett (52233).',
+    survey_label: '⚠️ Pending EA Asset Survey (Sump 52155)',
+    survey_tooltip: 'West Sedgemoor PS drain sump (EA 52155, RLOI 3066) and intake camera board are monitored, but polder pump trigger elevations remain pending EA Trigger Point Plan verification and decoupled from River Parrett (52233).',
     deadband_pump: HYDRO_DEADBANDS.polder_pump
   }),
   stanmoor: Object.freeze({
@@ -4673,46 +4729,59 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
   let readings = [];
   let secReadings = [];
 
+  const resolveStationReadings = (id) => {
+    if (!id) return [];
+    const stReg = STATION_REGISTRY[id];
+    let list = readingsSource[id];
+    if (!list && stReg?.measure_id) {
+      list = readingsSource[stReg.measure_id];
+    }
+    if (!list && Array.isArray(stReg?.alt_measure_ids)) {
+      for (const altId of stReg.alt_measure_ids) {
+        if (readingsSource[altId]) {
+          list = readingsSource[altId];
+          break;
+        }
+      }
+    }
+    if (!list) {
+      list = readingsSource[`${id}-level-stage-i-15_min-mAOD`]
+        || readingsSource[`${id}-level-stage-i-15_min-mASD`]
+        || [];
+    }
+    if (typeof list === 'number') {
+      return Number.isFinite(list) ? [{ value: list, dateTime: options.timestamp || new Date().toISOString() }] : [];
+    }
+    return Array.isArray(list) ? list : [];
+  };
+
   // Extract readings for primary station
   if (Array.isArray(readingsSource)) {
     readings = readingsSource;
   } else if (readingsSource && typeof readingsSource === 'object') {
-    // Try multiple lookup keys
-    readings = readingsSource[stationId]
-      || readingsSource[`${stationId}-level-stage-i-15_min-mAOD`]
-      || readingsSource[`${stationId}-level-stage-i-15_min-mASD`]
-      || [];
-    if (typeof readings === 'number') {
-      readings = [{ value: readings, dateTime: options.timestamp || new Date().toISOString() }];
-    }
-
+    readings = resolveStationReadings(stationId);
     if (assetDef.secondary_station) {
-      const secId = assetDef.secondary_station;
-      secReadings = readingsSource[secId]
-        || readingsSource[`${secId}-level-stage-i-15_min-mAOD`]
-        || readingsSource[`${secId}-level-stage-i-15_min-mASD`]
-        || [];
-      if (typeof secReadings === 'number') {
-        secReadings = [{ value: secReadings, dateTime: options.timestamp || new Date().toISOString() }];
-      }
+      secReadings = resolveStationReadings(assetDef.secondary_station);
     }
   }
 
-  // Datum offset correction if readings are mASD (Huish 52120: +5.000m)
+  // Datum offset correction if readings are mASD (e.g. Huish 52120 / Longload Drain 52152: +5.000m)
   const reg = STATION_REGISTRY[stationId];
   const datumOffset = reg?.datum_offset_mAOD || 0;
 
   const latestItem = readings[0];
   let rawStage = (typeof latestItem === 'object' && latestItem !== null) ? latestItem.value : latestItem;
-  if (rawStage !== null && rawStage !== undefined && !isNaN(rawStage) && datumOffset > 0) {
-    if (rawStage < datumOffset) {
-      rawStage = Number((rawStage + datumOffset).toFixed(3));
-    }
+  if (typeof rawStage === 'number' && Number.isFinite(rawStage) && datumOffset > 0 && rawStage < datumOffset) {
+    rawStage = Number((rawStage + datumOffset).toFixed(3));
   }
   const stage = sanitizeStageValue(rawStage);
-  const readingTime = (typeof latestItem === 'object' && latestItem?.dateTime)
+  const rawReadingTime = (typeof latestItem === 'object' && latestItem?.dateTime)
     ? latestItem.dateTime
-    : (options.timestamp || new Date().toISOString());
+    : options.timestamp;
+  const parsedReadingMs = rawReadingTime ? Date.parse(rawReadingTime) : NaN;
+  const readingTime = Number.isFinite(parsedReadingMs)
+    ? new Date(parsedReadingMs).toISOString()
+    : new Date().toISOString();
 
   const rateOfRise = computeRateOfChange3h(readings);
   const trendVector = computeTrendVector(readings);
@@ -4813,8 +4882,11 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
     Z_crown === null || Z_crown === undefined || !Number.isFinite(Z_crown) ||
     Z_caution === null || Z_caution === undefined || !Number.isFinite(Z_caution)
   );
+  const isTriggerOnly = assetDef.asset_id === 'muchelney_access';
   const clearanceM = isUnsurveyed ? null : Number((Z_crown - stage).toFixed(3));
-  const clearanceText = isUnsurveyed ? 'Pending Topographic Survey' : formatClearanceText(clearanceM, 'road crown');
+  const clearanceText = isUnsurveyed
+    ? 'Pending Topographic Survey'
+    : formatClearanceText(clearanceM, isTriggerOnly ? 'EA road trigger' : 'road crown');
 
   let status = 'PASSABLE';
   let severityTier = 1;
@@ -4841,9 +4913,7 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
     badgeSymbol = '🟢';
     badgeLabel = 'PASSABLE';
     badgeClass = 'badge-passable';
-    narrative = assetDef.asset_id === 'muchelney_access'
-      ? `⚠️ Automated river-stage triggers disabled: Muchelney road flood thresholds (7.30m/7.86m AOD) apply to Longload Main Drain (EA 52152), not the embanked River Yeo (52120). Check official Travel Somerset highways notices during flood warnings.`
-      : `⚠️ Approach road elevations pending topographic survey; automated river-stage triggers disabled. Check official Travel Somerset highways notices during flood warnings.`;
+    narrative = `⚠️ Approach road elevations pending topographic survey; automated river-stage triggers disabled. Check official Travel Somerset highways notices during flood warnings.`;
   } else if (prevSessionState === 'IMPASSABLE' || options.forceClearing) {
     // Road was submerged / closed
     if (stage >= Z_crown - dbCrown && !options.forceClearing) {
@@ -4857,11 +4927,12 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
       narrative = `Carriageway submerged or Somerset Council emergency gates locked shut. Impassable to all vehicles. Follow official highways diversion.`;
     } else {
       // Receded below crown: Enter CLEARING_INSPECTION_PENDING
-      if (!submergedEndTime) {
+      const parsedSubmergedEndMs = submergedEndTime ? Date.parse(submergedEndTime) : NaN;
+      if (!Number.isFinite(parsedSubmergedEndMs)) {
         submergedEndTime = readingTime;
       }
       const nowMs = options.nowMs || Date.now();
-      dryDurationHours = Math.max(0, Number(((nowMs - new Date(submergedEndTime).getTime()) / (3600 * 1000)).toFixed(2)));
+      dryDurationHours = Math.max(0, Number(((nowMs - Date.parse(submergedEndTime)) / (3600 * 1000)).toFixed(2)));
       daylightDryHours = calculateDaylightDryHours(submergedEndTime, nowMs);
       daylightProgressPercent = Math.min(100, Math.round((daylightDryHours / 6.0) * 100));
 
@@ -4965,7 +5036,9 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
       badgeSymbol = '🟢';
       badgeLabel = 'PASSABLE';
       badgeClass = 'badge-passable';
-      narrative = `Road crown is clear and dry. Standard vehicular transit open. (If council gates remain shut for local maintenance, report to Somerset Highways).`;
+      narrative = isTriggerOnly
+        ? `Water stage below published EA flood trigger threshold (${Z_crown.toFixed(2)}m AOD on ${stationId}). Standard vehicular transit open. (If council gates remain shut for local maintenance, report to Somerset Highways).`
+        : `Road crown is clear and dry. Standard vehicular transit open. (If council gates remain shut for local maintenance, report to Somerset Highways).`;
     }
   }
 

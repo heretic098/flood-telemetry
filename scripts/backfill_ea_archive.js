@@ -37,6 +37,7 @@ const CANONICAL_MEASURES = [
   'E9531-level-stage-i-15_min-mAOD',
   'E9094-level-stage-i-15_min-mAOD',
   '52120-level-stage-i-15_min-mASD',
+  '52152-level-stage-i-15_min-mASD',
   '52153-level-stage-i-15_min-mASD',
   '52155-level-sump_level-i-15_min-mAOD',
   '52106-level-tidal_level-i-15_min-mAOD'

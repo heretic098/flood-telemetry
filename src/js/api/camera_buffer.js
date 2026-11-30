@@ -275,10 +275,10 @@ export const CAMERA_CATALOG = Object.freeze([
   {
     id: 'west_sedgemoor_ps',
     name: 'West Sedgemoor Pumping Station Intake & Staff Gauge',
-    siteKey: 'currymoor',
+    siteKey: 'west_sedgemoor',
     campath: 'sites/west_sedgemoor/cam1/',
     camName: 'West Sedgemoor Screen',
-    chokePoint: 'curry_moor',
+    chokePoint: 'west_sedgemoor',
     assetType: 'polder',
     description: 'Overhead view of the West Sedgemoor pumping station drain intake: angled steel weed screen on the right of the shot, with a vertical metric staff gauge board on the concrete wall.',
     lookFor: 'Drain water level against the vertical metric staff gauge board and debris build-up on the intake trash rack.'

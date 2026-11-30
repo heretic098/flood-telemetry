@@ -177,12 +177,13 @@ test('new infrastructure pill evaluation functions return expected status string
   assert.ok(evaluateDunballEmergencyPumping(2.40, false, 2.80).statusText.includes('GRAVITY OK'));
 });
 
-test('evaluateHuishEpiscopi enforces hydraulic operating cut-off and alert stages', () => {
+test('evaluateHuishEpiscopi enforces hydraulic operating cut-off and alert stages (decoupled from Muchelney road)', () => {
   // Baseflow / normal stage (< 8.20m AOD) -> SECURE & STANDBY (never DUTY_PUMPING / LEAD_PUMPING)
   const baseflowSummer = evaluateHuishEpiscopi(6.68, true);
   assert.equal(baseflowSummer.code, 'SECURE');
   assert.equal(baseflowSummer.pumpStatus, 'STANDBY');
-  assert.equal(baseflowSummer.isRoadFlooded, false);
+  assert.equal(baseflowSummer.isRoadFlooded, undefined);
+  assert.equal(baseflowSummer.muchelneyRoadMargin, undefined);
   assert.equal(baseflowSummer.isPumpsCutoff, false);
   assert.ok(baseflowSummer.clearanceText.includes('to Cut-off'));
 
@@ -191,11 +192,11 @@ test('evaluateHuishEpiscopi enforces hydraulic operating cut-off and alert stage
   assert.equal(baseflowWinter.pumpStatus, 'STANDBY');
   assert.equal(baseflowWinter.isPumpsCutoff, false);
 
-  // Stage between 7.30m and 8.20m is SECURE hydraulically (muchelneyRoadMargin tracks road elevation helper)
+  // Stage at 7.35m on River Yeo (52120) remains SECURE hydraulically and does not assert Muchelney road flooding
   const stage735 = evaluateHuishEpiscopi(7.35, true);
   assert.equal(stage735.code, 'SECURE');
   assert.equal(stage735.pumpStatus, 'STANDBY');
-  assert.equal(stage735.isRoadFlooded, true);
+  assert.equal(stage735.isRoadFlooded, undefined);
   assert.equal(stage735.isPumpsCutoff, false);
   assert.ok(stage735.clearanceText.includes('to Cut-off'));
 
@@ -257,3 +258,81 @@ test('evaluateSowyChannel guards NaN and non-finite inputs so it never emits NaN
 });
 
 
+
+
+test('Issue #70: evaluateAthelneySpillway compares Curry Moor stage (52127) against 7.35m crest, never Tone stage (52118)', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { extractStationStage, STATION_REGISTRY } = await import('../src/js/hydro_engine.js');
+
+  assert.equal(STATION_REGISTRY['52127'].name, 'Curry Moor Basin');
+
+  // Even when River Tone (52118) is overspilling Hookbridge at 7.50m AOD, Athelney Spillway
+  // evaluates Curry Moor basin stage (52127) against 7.35m AOD: at 7.00m it is SECURE.
+  const measuresToneHighCurryCalm = {
+    '52118-level-stage-i-15_min-mAOD': [{ value: 7.50, dateTime: '2026-11-15T12:00:00Z' }],
+    '52127-level-stage-i-15_min-mAOD': [{ value: 7.00, dateTime: '2026-11-15T12:00:00Z' }]
+  };
+  const curryMoorStage = extractStationStage(measuresToneHighCurryCalm, '52127');
+  assert.equal(curryMoorStage, 7.00);
+  assert.ok(evaluateAthelneySpillway(curryMoorStage, 7.35).statusText.includes('SECURE'));
+
+  // When Curry Moor (52127) reaches 7.40m AOD, Athelney Spillway evaluates to OVERTOPPING.
+  const measuresCurryOver = {
+    '52118-level-stage-i-15_min-mAOD': [{ value: 7.20, dateTime: '2026-11-15T12:00:00Z' }],
+    '52127-level-stage-i-15_min-mAOD': [{ value: 7.40, dateTime: '2026-11-15T12:00:00Z' }]
+  };
+  assert.ok(evaluateAthelneySpillway(extractStationStage(measuresCurryOver, '52127'), 7.35).statusText.includes('OVERTOPPING'));
+
+  // Non-finite inputs degrade safely without emitting NaNcm
+  assert.equal(evaluateAthelneySpillway(NaN, 7.35).statusText, '⚪ UNKNOWN (No stage data)');
+  assert.equal(evaluateAthelneySpillway(null, 7.35).statusText, '⚪ UNKNOWN (No stage data)');
+
+  // Parameter signature uses h_curry_moor and app.js passes cmMoorLevel (52127)
+  const hydroJs = fs.readFileSync(path.resolve('src/js/hydro_engine.js'), 'utf8');
+  const appJs = fs.readFileSync(path.resolve('src/js/app.js'), 'utf8');
+  assert.match(hydroJs, /export function evaluateAthelneySpillway\(h_curry_moor, Z_crest = 7\.35\)/);
+  assert.ok(appJs.includes('evaluateAthelneySpillway(cmMoorLevel, athelneyCrest)'));
+});
+
+test('Gate 5 hardening: evaluateRoadCorridor rejects empty/boolean/string coercion, getValidStageOrFallback rejects outliers, and provenance/camera links match SSOT', async () => {
+  const {
+    ASSET_DEFINITIONS,
+    evaluateRoadCorridor,
+    getValidStageOrFallback
+  } = await import('../src/js/hydro_engine.js');
+  const { resolveCandidateCamerasForAsset } = await import('../src/js/event_camera_correlator.js');
+
+  for (const badVal of ['', false, '1.5', NaN, null, undefined]) {
+    const res = evaluateRoadCorridor(
+      ASSET_DEFINITIONS.muchelney_access,
+      { '52152-level-stage-i-15_min-mASD': [{ value: badVal, dateTime: '2026-11-29T12:00:00Z' }] }
+    );
+    assert.equal(res.clearance_text, 'Sensor offline', `Bad stage ${String(badVal)} must report Sensor offline`);
+    assert.equal(res.clearance_m, null, `Bad stage ${String(badVal)} must report null clearance`);
+    assert.equal(res.stage_mAOD, null, `Bad stage ${String(badVal)} must not coerce to 5.000m AOD`);
+  }
+
+  const nominal52152 = evaluateRoadCorridor(
+    ASSET_DEFINITIONS.muchelney_access,
+    { '52152-level-stage-i-15_min-mASD': [{ value: 1.28, dateTime: '2026-11-29T12:00:00Z' }] }
+  );
+  assert.equal(nominal52152.status, 'PASSABLE');
+  assert.equal(nominal52152.stage_mAOD, 6.28);
+  assert.ok(nominal52152.clearance_text.includes('EA road trigger'));
+  assert.ok(nominal52152.narrative.includes('EA flood trigger threshold'));
+
+  // getValidStageOrFallback rejects EA fault sentinels while accepting valid negative tide levels
+  assert.equal(getValidStageOrFallback([{ value: -99 }], 4.50), 4.50);
+  assert.equal(getValidStageOrFallback([{ value: 9999 }], 4.50), 4.50);
+  assert.equal(getValidStageOrFallback([{ value: -1.50 }], 2.00), -1.50);
+
+  // SSOT provenance URLs and [RULE-CAM-01] decoupling
+  assert.equal(ASSET_DEFINITIONS.allermoor_spillway.station_url, 'https://environment.data.gov.uk/flood-monitoring/id/stations/52233.html');
+  assert.equal(ASSET_DEFINITIONS.bicknells_bridge_access.station_url, 'https://check-for-flooding.service.gov.uk/station/3071');
+  assert.equal(ASSET_DEFINITIONS.muchelney_access.cam_label, 'Check Live Camera (Huish PS Intake) ↗');
+  assert.ok(!resolveCandidateCamerasForAsset('curry_moor').includes('west_sedgemoor_ps'));
+  assert.ok(!resolveCandidateCamerasForAsset('52127').includes('west_sedgemoor_ps'));
+  assert.ok(resolveCandidateCamerasForAsset('west_sedgemoor').includes('west_sedgemoor_ps'));
+  assert.ok(resolveCandidateCamerasForAsset('52155').includes('west_sedgemoor_ps'));
+});

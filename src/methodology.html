@@ -37,14 +37,14 @@
         <div class="info-card">
           <h4>📡 EA Flood Monitoring API</h4>
           <p>
-            Fetches live stage elevations in meters above Ordnance Datum Newlyn (<strong>mAOD</strong>) across 19 critical gauging stations.
+            Fetches live stage elevations in meters above Ordnance Datum Newlyn (<strong>mAOD</strong>) across 21 EA gauging stations (19 topological river/spillway nodes plus 2 pumped drain/sump stations).
           </p>
           <code class="code-block">https://environment.data.gov.uk/flood-monitoring/id/measures/{id}/readings</code>
         </div>
         <div class="info-card">
           <h4>⚡ SQLite Embedded WAL Cache</h4>
           <p>
-            A background process (<code>server.js</code>) syncs all 19 station measures every 5 minutes into a local SQLite database (<code>telemetry.db</code> in WAL mode). The frontend fetches <code>/api/status</code> for instant <strong>&lt; 20ms page loads</strong> without waiting for external API calls.
+            A background process (<code>server.js</code>) syncs all 21 station measures (19 topological stations plus pumped drain/sump stations <code>52152</code> and <code>52155</code>) every 5 minutes into a local SQLite database (<code>telemetry.db</code> in WAL mode). The frontend fetches <code>/api/status</code> for instant <strong>&lt; 20ms page loads</strong> without waiting for external API calls.
           </p>
         </div>
       </div>
@@ -321,7 +321,7 @@
     <section class="doc-section">
       <h3 class="section-heading"><span class="heading-icon">📊</span> 4. Environment Agency Station Registry</h3>
       <p>
-        Full listing of the 19 telemetry stations ingested across the Somerset Levels &amp; Moors topological network:
+        Full listing of the 19 telemetry stations ingested across the Somerset Levels &amp; Moors topological network, plus 2 dedicated internal pumping-station drain/sump stations (<code>52152</code> and <code>52155</code>) — 21 EA stations total:
       </p>
 
       <table class="data-table">
@@ -494,6 +494,24 @@
             <td>Parrett Estuary</td>
             <td>mAOD (Direct)</td>
             <td><a href="https://check-for-flooding.service.gov.uk/station/9129" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 9129 ↗</a></td>
+          </tr>
+
+          <!-- Dedicated Internal Pumped Drain & Sump Gauges (Non-Gravity-Chain) -->
+          <tr>
+            <td><code>52152</code></td>
+            <td>Huish Episcopi PS (Longload Main Drain)</td>
+            <td><code>gauge</code> (Alert 6.90m AOD; Langport–Muchelney 7.30m)</td>
+            <td>Longload Main Drain</td>
+            <td>mASD (+5.000m AOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3379" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3379 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52155</code></td>
+            <td>West Sedgemoor PS (Drain Sump)</td>
+            <td><code>gauge</code> (Sump Intake; Typ. High 5.17m AOD)</td>
+            <td>West Sedgemoor Drain</td>
+            <td>mAOD (Direct)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3066" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3066 ↗</a></td>
           </tr>
         </tbody>
       </table>
@@ -668,12 +686,12 @@
               <td><span class="prov-pill prov-tier-1">📐 TIER 1: SURVEYED</span><br><small>Concrete spillway relief crest 7.35m AOD</small></td>
             </tr>
             <tr>
-              <td><strong>Muchelney Spine Road</strong><br><small style="color: #94a3b8;">Huish ↔ Muchelney (muchelney_access)</small></td>
-              <td>River Yeo @ Huish (<code>52120</code>)</td>
-              <td>7.30m AOD (2.30m)</td>
-              <td>7.86m AOD (2.86m)</td>
-              <td><code>112FWFMTM10A</code><br><small>Muchelney Properties</small></td>
-              <td><span class="prov-pill prov-tier-1">📐 TIER 1: SURVEYED</span><br><small>SRA raised road crown 7.86m AOD; low breach 7.30m</small></td>
+              <td><strong>Muchelney Spine Road</strong><br><small style="color: #94a3b8;">Langport / Huish ↔ Muchelney (muchelney_access)</small></td>
+              <td>Longload Main Drain @ Huish PS (<code>52152</code>)</td>
+              <td>6.90m AOD (EA Alert)</td>
+              <td>7.30m AOD (EA Road Trigger)</td>
+              <td><code>112FWFMTM10A</code> / <code>112WAFYPM</code><br><small>Muchelney &amp; Thorney</small></td>
+              <td><span class="prov-pill prov-tier-2">📋 TIER 2: TRIGGER PLAN</span><br><small>EA 112WAFYPM on <code>52152</code>: Langport–Muchelney 7.30m, Long Load 7.86m, Thorney 7.93m, Drayton Law Lane 8.80m</small></td>
             </tr>
             <tr>
               <td><strong>A361 Corridor</strong><br><small style="color: #94a3b8;">East Lyng ↔ Burrowbridge (a361_burrowbridge)</small></td>

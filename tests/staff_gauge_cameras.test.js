@@ -29,6 +29,11 @@ test('mapped and unmapped sets are disjoint and cover all 7 issue #54 cameras', 
     'athelney_gauge', 'beer_wall_sluice_gb', 'huish_episcopi_ps', 'midelney_ps',
     'monks_leaze_clyse', 'west_sedgemoor_ps', 'westonzoyland_ps'
   ]);
+  assert.ok(!('west_sedgemoor_ps' in UNMAPPED_STAFF_GAUGE_CAMERAS));
+  const ws = STAFF_GAUGE_CAMERA_MAP.west_sedgemoor_ps;
+  assert.equal(ws.station_id, '52155');
+  assert.equal(ws.board_type, 'water_stage');
+  assert.equal(ws.confidence, 'high');
 });
 
 test('Monk\'s Leaze maps to downstream 52234 via its right water-level board; left board is gate height', () => {
@@ -46,5 +51,6 @@ test('Monk\'s Leaze maps to downstream 52234 via its right water-level board; le
 
 test('station lookup', () => {
   assert.equal(getStaffGaugeCameraForStation('52120').camera_id, 'huish_episcopi_ps');
+  assert.equal(getStaffGaugeCameraForStation('52155').camera_id, 'west_sedgemoor_ps');
   assert.equal(getStaffGaugeCameraForStation('99999'), null);
 });

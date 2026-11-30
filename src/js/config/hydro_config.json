@@ -249,7 +249,7 @@
       "name": "West Sedgemoor Polder Basin (SSSI)",
       "catchment": "River Parrett Flank (SSSI)",
       "river_tag": "Catchment: River Parrett Flank",
-      "subtitle": "SSSI wet grassland polder basin (sump telemetry 52155 ingest-only; pump thresholds pending EA Trigger Point Plan verification)",
+      "subtitle": "SSSI wet grassland polder basin (52155 sump stage & intake board camera monitored; pump thresholds pending EA Trigger Point Plan verification)",
       "survey_status": "UNSURVEYED",
       "measures": {
         "sump": "52155-level-sump_level-i-15_min-mAOD",

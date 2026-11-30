@@ -198,6 +198,7 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
   let crownLabel = 'Road Crown:';
   if (corridor.asset_id === 'cuts_road') crownLabel = 'Spillway Crown:';
   else if (corridor.asset_id === 'beer_wall_a372') crownLabel = 'Culvert Relief:';
+  else if (corridor.asset_id === 'muchelney_access') crownLabel = 'EA Road Trigger:';
 
   let eaStateText = 'Inactive';
   if (corridor.ea_warning_state === 'RED_WARNING') eaStateText = '⚠️ Active Warning';
