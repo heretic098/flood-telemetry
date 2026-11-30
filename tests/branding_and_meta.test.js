@@ -35,16 +35,19 @@ test('Branding: favicon.svg, og-image.svg, and site.webmanifest exist with valid
 
   const manifestStr = fs.readFileSync(path.join(ROOT_DIR, 'src/site.webmanifest'), 'utf8');
   const manifest = JSON.parse(manifestStr);
-  assert.equal(manifest.display, 'standalone');
+  // Keep display in 'browser' mode so browsers do not invite users to install a misleading standalone "app" without offline/push support
+  assert.equal(manifest.display, 'browser');
   assert.equal(manifest.theme_color, '#0f172a');
-  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+  assert.ok(manifest.icons.some(icon => icon.src === 'icon-192.png' && icon.sizes === '192x192'));
+  assert.ok(manifest.icons.some(icon => icon.src === 'icon-512.png' && icon.sizes === '512x512'));
 });
 
 test('Branding: All 4 HTML templates contain favicon, apple-touch-icon, manifest, and Open Graph tags', () => {
   for (const page of htmlPages) {
     assert.ok(page.html.includes('rel="icon"'), `${page.name} must have rel="icon"`);
     assert.ok(page.html.includes('href="favicon.svg"'), `${page.name} favicon link must point to favicon.svg`);
-    assert.ok(page.html.includes('rel="apple-touch-icon"'), `${page.name} must have rel="apple-touch-icon"`);
+    assert.ok(page.html.includes('rel="apple-touch-icon" href="apple-touch-icon.png"'), `${page.name} must link apple-touch-icon.png`);
     assert.ok(page.html.includes('rel="manifest"'), `${page.name} must have rel="manifest"`);
     assert.ok(page.html.includes('name="theme-color"'), `${page.name} must have meta theme-color`);
     assert.ok(page.html.includes('property="og:title"'), `${page.name} must have og:title`);
