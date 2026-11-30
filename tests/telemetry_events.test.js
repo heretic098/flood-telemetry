@@ -22,8 +22,8 @@ test('Telemetry Events: ASSET_DEFINITIONS covers all 6 canonical asset types', (
 
   // Verify key surveyed assets
   assert.equal(ASSET_DEFINITIONS.cuts_road.crown_elevation_mAOD, 7.35);
-  assert.equal(ASSET_DEFINITIONS.muchelney_access.crown_elevation_mAOD, null);
-  assert.equal(ASSET_DEFINITIONS.muchelney_access.survey_tier, 'UNSURVEYED');
+  assert.equal(ASSET_DEFINITIONS.muchelney_access.crown_elevation_mAOD, 7.30);
+  assert.equal(ASSET_DEFINITIONS.muchelney_access.survey_tier, 'TIER_2_TRIGGER_PLAN');
   assert.equal(ASSET_DEFINITIONS.hookbridge.crest_elevation_mAOD, 7.45);
   assert.equal(ASSET_DEFINITIONS.baltmoor_wall.crest_elevation_mAOD, 7.80);
   assert.equal(ASSET_DEFINITIONS.beer_wall.crest_elevation_mAOD, 7.30);
@@ -550,6 +550,9 @@ test('Telemetry Events: all evaluated states belong strictly to the 19 closed ca
     { asset: ASSET_DEFINITIONS.cuts_road, readings: [{ value: 7.40 }] },
     { asset: ASSET_DEFINITIONS.cuts_road, readings: [{ value: 7.10 }] },
     { asset: ASSET_DEFINITIONS.cuts_road, readings: [{ value: 6.50 }] },
+    { asset: ASSET_DEFINITIONS.muchelney_access, readings: [{ value: 7.35 }] },
+    { asset: ASSET_DEFINITIONS.muchelney_access, readings: [{ value: 6.95 }] },
+    { asset: ASSET_DEFINITIONS.muchelney_access, readings: [{ value: 6.28 }] },
     { asset: ASSET_DEFINITIONS.curry_moor, readings: [{ value: 6.60 }] },
     { asset: ASSET_DEFINITIONS.curry_moor, readings: [{ value: 6.20 }] },
     { asset: ASSET_DEFINITIONS.curry_moor, readings: [{ value: 5.90 }] },

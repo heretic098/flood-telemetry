@@ -55,6 +55,12 @@ export const STAFF_GAUGE_CAMERA_MAP = Object.freeze({
     // so a flatline here is expected, not a fault. Only auto-show the camera for offline/stale.
     flatline_is_expected: true,
     note: 'Right board = downstream water level (52234 Monk\'s Leaze Clyse Downstream), per repo owner. Left board = sluice gate height, not water level.'
+  }),
+  west_sedgemoor_ps: Object.freeze({
+    station_id: '52155',
+    board_type: 'water_stage',
+    confidence: 'high',
+    note: 'Shows the West Sedgemoor Pumping Station intake weed screen (right of frame) and water-level staff gauge board inside the West Sedgemoor Drain sump intake (EA station 52155, RLOI 3066). Board markings use an unsurveyed local zero and cannot verify internal pump run-states.'
   })
 });
 
@@ -62,10 +68,6 @@ export const UNMAPPED_STAFF_GAUGE_CAMERAS = Object.freeze({
   athelney_gauge: Object.freeze({
     board_type: 'water_stage',
     reason: 'No EA station of its own. Board stands in dry grass and only meets water in extreme floods; marks are decimetres from an unsurveyed local zero (not mAOD). Post appears to be on the downslope side of the embankment (unconfirmed), so it is not tied to the Tone (52118) or Curry Moor (52127) gauges.'
-  }),
-  west_sedgemoor_ps: Object.freeze({
-    board_type: 'water_stage',
-    reason: 'Camera shows the pumping station drain intake (weed screen on the right of the shot) with a board reading the intake drain level. Catalog says curry_moor (52127), topology says 52233; neither is the pump intake drain, so no station is assigned. Awaiting a gauge on that drain.'
   })
 });
 

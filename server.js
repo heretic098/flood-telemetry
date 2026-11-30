@@ -304,9 +304,10 @@ const MEASURE_IDS = [
   'E9531-level-stage-i-15_min-mAOD',
   'E9094-level-stage-i-15_min-mAOD',
   '52120-level-stage-i-15_min-mASD',
+  '52152-level-stage-i-15_min-mASD',
   '52153-level-stage-i-15_min-mASD',
-  // West Sedgemoor PS, West Sedgemoor Drain (Issue #54 / #69). Ingest only for now: this is a
-  // pump *sump* level measure, not yet a STATION_REGISTRY / topology station.
+  // West Sedgemoor PS, West Sedgemoor Drain (Issue #54 / #69): promoted to STATION_REGISTRY
+  // for drain sump monitoring & west_sedgemoor_ps staff-gauge camera mapping (polder pump triggers remain null).
   '52155-level-sump_level-i-15_min-mAOD',
   // Hinkley Point Tide Gauge (Issue #25). Ingest only for now: coastal tide gauge measure
   // polled/backfilled into historical_telemetry, not yet a STATION_REGISTRY / topology station.
@@ -1363,7 +1364,7 @@ const server = http.createServer(async (req, res) => {
     const regime = getSeasonalRegime(new Date());
 
     const hookbridgeOverspill = { ...evaluateSpillway(hookbridgeStage, curryMoorStage, HYDRO_THRESHOLDS.HOOKBRIDGE.CREST_MAOD), name: "Curry Moor System" };
-    const athelneyOverspill = { ...evaluateSpillway(curryMoorStage, northMoorStage, 7.35), name: "Athelney Spillway & Cuts Road" };
+    const athelneyOverspill = { ...evaluateSpillway(curryMoorStage, northMoorStage, ASSET_DEFINITIONS.cuts_road.crown_elevation_mAOD), name: "Athelney Spillway & Cuts Road" };
     const baltmoorOverspill = { ...evaluateSpillway(baltmoorStage, northMoorStage, HYDRO_THRESHOLDS.BALTMOOR.CREST_MAOD), name: "Northmoor & Saltmoor" };
     const huishEval = evaluateHuishEpiscopi(huishStage, regime.isSummer);
     const midelneyEval = evaluateMidelney(midelneyStage, monksUpStage);

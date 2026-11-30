@@ -47,9 +47,14 @@ test('West Sedgemoor PS sump level (52155) is ingested and stored like other mea
   assert.equal(hist.n, 2, 'readings must be written to historical_telemetry for later fallback/threshold work');
 });
 
-test('52155 is ingest-only: not yet a registry station, so no stage is derived from it', () => {
-  assert.equal(STATION_REGISTRY['52155'], undefined);
-  assert.equal(extractStationStage({ [SUMP_MEASURE]: [{ value: 4.631 }] }, '52155'), null);
+test('52155 is registered in STATION_REGISTRY for sump stage & west_sedgemoor_ps camera (while pump triggers stay null)', async () => {
+  const { ASSET_DEFINITIONS } = await import('../src/js/hydro_engine.js');
+  assert.ok(STATION_REGISTRY['52155'], '52155 must be registered in STATION_REGISTRY');
+  assert.equal(STATION_REGISTRY['52155'].measure_id, SUMP_MEASURE);
+  assert.equal(STATION_REGISTRY['52155'].alert_level_mAOD, 5.17);
+  assert.equal(STATION_REGISTRY['52155'].fallback_stage_mAOD, 4.64);
+  assert.equal(extractStationStage({ [SUMP_MEASURE]: [{ value: 4.631 }] }, '52155'), 4.63);
+  assert.equal(ASSET_DEFINITIONS.west_sedgemoor.primary_station, null);
 });
 
 test.after(() => {

@@ -19,7 +19,7 @@ During initial prototyping, road passability indicators (such as the Cuts Road c
 However:
 1. **Separation of Concerns:** A highway is a civil transportation corridor, not an open-channel hydraulic weir or SCADA pumping station. Blending road closures into river spillway cards created cognitive clutter and metric confusion for residents.
 2. **Distinct Failure Modes:** River spillways overtop by deliberate hydraulic design to relieve fluvial channels into agricultural polders; road inundation is a civil emergency requiring physical gate closures, traffic diversions, and structural safety inspections.
-3. **Rigorous Empirical Provenance:** While surveyed civil elevations exist for engineered road-weir crossings like Cuts Road (Athelney Spillway at $7.35\text{m AOD}$) and the SRA-raised Muchelney Spine Road ($7.86\text{m AOD}$ crown / $7.30\text{m AOD}$ low spot), other critical community access arteries operate on multi-agency flood trigger protocols where exact lowest road crown spot heights are unconfirmed in open data. In accordance with `[RULE-HUM-01]` and `[RULE-SUB-01]`, this platform explicitly differentiates between **Surveyed Civil Geometry (Tier 1)** and **Unsurveyed / Pending Survey** corridors.
+3. **Rigorous Empirical Provenance:** While surveyed civil elevations exist for engineered road-weir crossings like Cuts Road (Athelney Spillway at $7.35\text{m AOD}$), other critical community access arteries operate on multi-agency flood trigger protocols (such as EA `112WAFYPM` linking Langport–Muchelney to $7.30\text{m AOD}$ on Longload Main Drain `52152`) where exact lowest road crown spot heights are unconfirmed in open data. In accordance with `[RULE-HUM-01]` and `[RULE-SUB-01]`, this platform explicitly differentiates between **Surveyed Civil Geometry (Tier 1)**, **EA Trigger Protocols (Tier 2)**, and **Unsurveyed / Pending Survey** corridors.
 4. **Physical Gate Reality & Reopening Protocol:** Road closures are enforced by physical heavy-duty steel gates closed by Somerset Council Highways crews during daylight hours. Reopening is **never instantaneous** the second water recedes below asphalt. In accordance with `[RULE-HUM-01]`, because our platform ingests river and moor stage telemetry rather than council lock telemetry, gates must be assumed closed pending physical daylight safety inspection by highways crews. As Somerset Council protocol explicitly states: *"Once water levels have reduced, we will return to inspect the road and reopen the gates as soon as it is safe to do so."* The platform models this operational inspection window and debris clearance delay rather than falsely asserting immediate reopening or pretending to have live lock telemetry.
 
 ---
@@ -112,23 +112,22 @@ Lowland polders (Curry Moor, Northmoor) exceed 1,000 hectares in surface area. A
 * **Asset ID:** `muchelney_access`
 * **Asset Type:** `road`
 * **Highway:** Langport Road / Muchelney Spine Road connecting the A372 at Huish Episcopi south to Muchelney village.
-* **Driving EA Telemetry Station:** `52120` (River Yeo at Huish Episcopi Pumping Station).
+* **Driving EA Telemetry Station:** `52152` (Longload Main Drain at Huish Episcopi Pumping Station, RLOI `3379`). River Yeo at Huish Episcopi PS (`52120`, RLOI `3071`) provides adjacent river context.
 * **Station Geodetic Datum:** $+5.000\text{m AOD}$ Newlyn (Stage in $\text{mASD} + 5.000 = \text{mAOD}$).
 * **Statutory EA Warning Target Area:** `112WAFYPM` (River Yeo and River Parrett Moors around Muchelney and Thorney).
-* **Survey Status:** **Surveyed Civil Geometry (Tier 1)**.
+* **Survey Status:** **EA Trigger Plan (`TIER_2_TRIGGER_PLAN`)**.
 * **Correlated Optical Camera:** `huish_episcopi` (`#huish`).
-* **Council Emergency Closure Gates:** Physical gates located near Lawyers Mill (north) and Muchelney entrance (south).
+* **Council Emergency Closure Gates:** Physical gates on the Langport–Muchelney corridor.
 
-| Operational Condition | River Yeo Stage ($h_{\text{yeo}}$) | Normalized Status | Practical / Physical Impact |
+| Operational Condition | Longload Main Drain Stage ($h_{52152}$) | Normalized Status | Practical / Physical Impact |
 | :--- | :---: | :---: | :--- |
-| **Normal Access** | $< 7.30\text{m AOD}$ ($< 2.30\text{m}$ depth) | `PASSABLE` | Normal vehicular transit open to Muchelney village. |
-| **Low-Spot Encroachment** | $\ge 7.30\text{m AOD}$ ($\ge 2.30\text{m}$ depth) | `ENCROACHING` | River Yeo backwater spills into field hollows near Lawyers Mill. Road Liable to Flooding signs deployed; tractor shuttle standby. |
-| **Historic Road Submergence** | $\ge 7.70\text{m AOD}$ ($\ge 2.70\text{m}$ depth) | `ENCROACHING` (Severe) | Pre-2014 unraised carriageway elevation submerged. Modern raised section remains dry. |
-| **Raised Crown Overtopping** | $\ge 7.86\text{m AOD}$ ($\ge 2.86\text{m}$ depth) | `IMPASSABLE` | Overtopping of the raised carriageway crown constructed by SRA/SCC in 2014–2015. Emergency gates locked shut; boat/tractor shuttle mobilized. |
+| **Normal Access** | $< 6.90\text{m AOD}$ ($< 1.90\text{m}$ above datum) | `PASSABLE` | Normal vehicular transit open to Muchelney village. |
+| **EA Flood Alert / Road Margin Caution** | $\ge 6.90\text{m AOD}$ ($\ge 1.90\text{m}$ above datum) | `ENCROACHING` | EA Flood Alert threshold (GOV.UK `3379` `alertThreshold`; typical range upper bound $7.06\text{m AOD}$) reached on Longload Main Drain. Road margins and low field hollows at risk; monitor EA `112WAFYPM`. |
+| **Langport–Muchelney Corridor Flooding** | $\ge 7.30\text{m AOD}$ ($\ge 2.30\text{m}$ above datum) | `IMPASSABLE` | EA `112WAFYPM` published threshold for Langport to Muchelney Road flooding on gauge `52152`. Emergency gates closed; boat/tractor shuttle mobilized. |
 
 #### Empirical Engineering Provenance & Citations:
-- **Low-Spot Breach ($7.30\text{m AOD}$):** Surveyed field hollow invert near Lawyers Mill where Yeo backwaters first spill onto road flanks.
-- **SRA Road Raising ($7.86\text{m AOD}$):** 500-metre section raised by up to $1.2\text{m}–1.3\text{m}$ to $7.86\text{m AOD}$ following 2013/2014 floods.
+- **Caution Threshold ($6.90\text{m AOD}$):** Published EA Check for Flooding `alertThreshold` ($1.90\text{mASD} + 5.000\text{m}$ datum) for RLOI `3379` (`52152`, Longload Main Drain at Huish Episcopi PS).
+- **Road Closure Triggers on `52152` (EA `112WAFYPM`):** EA Somerset Levels Trigger Point Plan maps four Muchelney access thresholds to `52152`: **Langport–Muchelney ($7.30\text{m AOD}$)**, **Muchelney–Long Load ($7.86\text{m AOD}$)**, **Muchelney–Thorney ($7.93\text{m AOD}$)**, and **Muchelney–Drayton Law Lane ($8.80\text{m AOD}$)** (the corridor raised by ~1.2–1.3m in 2014–2015). Note: an earlier draft misattributed `7.86m AOD` as a raised crown near Lawyers Mill; `7.86m AOD` is the EA `112WAFYPM` trigger for the Muchelney–Long Load road, whereas Drayton Road (Law Lane) is the 2014–2015 raised emergency route (`8.80m AOD`).
 
 ---
 
@@ -358,11 +357,11 @@ This matrix establishes the strict single source of truth for `ASSET_DEFINITIONS
 | Asset ID | Primary Station | Secondary Station | Gauge Datum | Caution Elevation ($Z_{\text{caution}}$) | Crown / Closure Elevation ($Z_{\text{crown}}$) | EA Target Area Code | EA Target Area Name | Correlated Camera | Survey Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: | :---: |
 | **`cuts_road`** | `52127` | — | $+0.00\text{m}$ | $7.00\text{m AOD}$ | $7.35\text{m AOD}$ | `112FWFCUR10A` | Curry Moor and Hay Moor | `athelney_cuts_rd` | `📐 Surveyed` |
-| **`muchelney_access`** | `52120` | — | $+5.00\text{m}$ | $7.30\text{m AOD}$ ($2.30\text{m}$) | $7.86\text{m AOD}$ ($2.86\text{m}$) | `112WAFYPM` | River Yeo & Parrett Moors | `huish_episcopi` | `📐 Surveyed` |
+| **`muchelney_access`** | `52152` | `52120` | $+5.00\text{m}$ | $6.90\text{m AOD}$ (Alert) | $7.30\text{m AOD}$ (Trigger) | `112WAFYPM` | River Yeo & Parrett Moors | `huish_episcopi` | `⚠️ TRIGGER PROTOCOL (PENDING SURVEY)` |
 | **`beer_wall_a372`** | `52157` | — | $+0.00\text{m}$ | $7.30\text{m AOD}$ (Culverts) | $> 8.00\text{m AOD}$ (Pending Survey) | `SOWY_KSD` | River Sowy / KSD Catchment | — | `⚠️ PENDING AS-BUILT HIGHWAYS SURVEY` |
 | **`new_road_curry`** | `52127` | — | $+0.00\text{m}$ | $6.20\text{m AOD}$ | $7.10\text{m AOD}$ (Gate) | `112FWFCUR10A` | Curry Moor and Hay Moor | — | `⚠️ PENDING SURVEY` |
 | **`a361_burrowbridge`** | `52158` | `52127` | $+0.00\text{m}$ | $7.35\text{m}$ (Cascade) | $7.80\text{m AOD}$ (Levee) | `112FWFEAS10A` | A361 East Lyng to Burrowbridge | — | `⚠️ PENDING SURVEY` |
-| **`bicknells_bridge_access`** | `52120` | — | $+5.00\text{m}$ | $7.00\text{m AOD}$ ($2.00\text{m}$) | $7.30\text{m AOD}$ ($2.30\text{m}$) | `112WAFYPM` | River Yeo & Parrett Moors | `huish_episcopi` | `⚠️ PENDING SURVEY` |
+| **`bicknells_bridge_access`** | `52120` | — | $+5.00\text{m}$ | Pending Survey (`null`) | Pending Survey (`null`) | `112FWFMTM10A` | Muchelney, Thorney & properties | `huish_episcopi` | `⚠️ PENDING TOPOGRAPHIC SURVEY` |
 | **`moorland_new_cut_road`** | `52159` | — | $+0.00\text{m}$ | $3.80\text{m AOD}$ | $4.80\text{m AOD}$ (Pumps) | `112FWFSAL10A` | Salt Moor & North Moor | — | `⚠️ PENDING SURVEY` |
 | **`stan_moor_road`** | `52118` | `52127` | $+0.00\text{m}$ | $7.15\text{m AOD}$ | $7.30\text{m AOD}$ (Tone) | `112FWFSTA10A` | Stan Moor (Athelney & Curload) | — | `⚠️ PENDING SURVEY` |
 

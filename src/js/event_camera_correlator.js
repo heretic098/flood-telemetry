@@ -49,8 +49,8 @@ export const ASSET_CAMERA_MAP = Object.freeze({
   // River Tone & Curry Moor System
   hookbridge: Object.freeze(['hookbridge_crest', 'stanmoor_ps']),
   '52118': Object.freeze(['hookbridge_crest', 'stanmoor_ps']),
-  curry_moor: Object.freeze(['currymoor_ps', 'stanmoor_ps', 'west_sedgemoor_ps']),
-  '52127': Object.freeze(['currymoor_ps', 'stanmoor_ps', 'west_sedgemoor_ps']),
+  curry_moor: Object.freeze(['currymoor_ps', 'stanmoor_ps']),
+  '52127': Object.freeze(['currymoor_ps', 'stanmoor_ps']),
   cuts_road: Object.freeze(['athelney_spillway', 'athelney_gauge']),
   new_road_curry: Object.freeze(['currymoor_ps', 'athelney_spillway']),
   stan_moor_road: Object.freeze(['stanmoor_ps', 'hookbridge_crest']),
@@ -84,6 +84,7 @@ export const ASSET_CAMERA_MAP = Object.freeze({
   wet_moor: Object.freeze(['huish_episcopi_ps', 'midelney_ps']),
   stanmoor: Object.freeze(['stanmoor_ps', 'currymoor_ps']),
   west_sedgemoor: Object.freeze(['west_sedgemoor_ps']),
+  '52155': Object.freeze(['west_sedgemoor_ps']),
   westonzoyland: Object.freeze(['westonzoyland_ps'])
 });
 

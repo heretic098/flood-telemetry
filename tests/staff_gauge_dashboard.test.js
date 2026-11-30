@@ -240,8 +240,8 @@ test('Issue #54 Dashboard: mapped non-low-confidence gauge rows get button; unma
     assert.doesNotMatch(html, /staff-gauge-load/, `Station ${excludedId} must NOT get a camera button`);
   }
 
-  // Langport card: 52120 and 52153 both get buttons
-  for (const [id, camId] of [['52120', 'huish_episcopi_ps'], ['52153', 'midelney_ps']]) {
+  // Langport card: 52120 and 52153 get buttons; 52152 (Longload Main Drain) stays unmapped; Sowy card 52155 gets west_sedgemoor_ps
+  for (const [id, camId] of [['52120', 'huish_episcopi_ps'], ['52153', 'midelney_ps'], ['52155', 'west_sedgemoor_ps']]) {
     const html = renderSubStationGaugeRow({
       name: `Station ${id}`,
       id,
@@ -252,6 +252,15 @@ test('Issue #54 Dashboard: mapped non-low-confidence gauge rows get button; unma
     });
     assert.match(html, new RegExp(`data-staff-gauge-camera="${camId}"`));
   }
+  const row52152 = renderSubStationGaugeRow({
+    name: 'Longload Main Drain',
+    id: '52152',
+    value: '6.28m AOD',
+    history: [6.28],
+    color: '#38bdf8',
+    link: 'https://example.com/52152'
+  });
+  assert.doesNotMatch(row52152, /staff-gauge-load/, '52152 drain gauge has no camera mapping (huish_episcopi_ps is tied to 52120)');
 });
 
 test('Issue #54 Dashboard: HTML escaping prevents injection in gauge rows', () => {

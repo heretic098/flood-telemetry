@@ -14,7 +14,7 @@ Somerset Flood Telemetry (https://floodtelemetry.uk/) is an independent, communi
 ## Monitored Assets Summary
 - **Highway Corridors (8 Monitored Routes):**
   - Cuts Road (East Lyng ↔ Athelney): Surveyed crown 7.35m AOD (Curry Moor Polder overflow crossing).
-  - Muchelney Spine Road (Huish Episcopi ↔ Muchelney): Surveyed crown 7.86m AOD (Community lifeline route).
+  - Muchelney Spine Road (Langport / Huish Episcopi ↔ Muchelney): Langport–Muchelney drain threshold 7.30m AOD on Longload Main Drain (52152) (Community lifeline route; Long Load 7.86m, Thorney 7.93m, Drayton Law Lane 8.80m).
   - New Road (West Lyng ↔ North Curry): Road crown 7.10m AOD (Emergency council flood gates).
   - A361 Corridor (East Lyng ↔ Burrowbridge): Strategic road crown 7.80m AOD (Baltmoor Wall levee defence).
   - Bicknell's Bridge & Huish Level: `UNSURVEYED` — ⚠️ Pending Topographic Survey (River Yeo / Langport confluence; automated stage triggers disabled).
@@ -62,4 +62,4 @@ Somerset Flood Telemetry (https://floodtelemetry.uk/) is an independent, communi
 - [/api/summary.md](https://floodtelemetry.uk/api/summary.md): Real-time plain-text Markdown situation report formatted for LLMs, autonomous agents, and CLI.
 
 ## Full Context Documentation
-- [/llms-full.txt](https://floodtelemetry.uk/llms-full.txt): Complete technical reference documentation, including all 19 station datums, full road corridor geometry, operational trigger thresholds, and legal disclaimers.
+- [/llms-full.txt](https://floodtelemetry.uk/llms-full.txt): Complete technical reference documentation, including all 21 station datums, full road corridor geometry, operational trigger thresholds, and legal disclaimers.

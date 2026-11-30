@@ -55,7 +55,9 @@ const EA_STATION_CALIBRATIONS = {
   'E9531': { name: 'Bradney', datum: 0.00, minOnRecord: 1.14, typLow: 1.00, typHigh: 3.50, maxOnRecord: 4.44 },
   'E9094': { name: 'Dunball Inland KSD', datum: 0.00, minOnRecord: 0.42, typLow: 1.00, typHigh: 3.50, maxOnRecord: 4.07 },
   '52120': { name: 'Huish Episcopi PS', datum: 5.00, minOnRecord: 5.80, typLow: 6.44, typHigh: 8.48, maxOnRecord: 9.92 },
-  '52153': { name: 'Midelney', datum: 5.185, minOnRecord: 5.50, typLow: 6.10, typHigh: 8.20, maxOnRecord: 9.12 }
+  '52152': { name: 'Huish Episcopi PS (Longload Main Drain)', datum: 5.00, minOnRecord: 5.81, typLow: 5.94, typHigh: 7.06, maxOnRecord: 8.88 },
+  '52153': { name: 'Midelney', datum: 5.185, minOnRecord: 5.50, typLow: 6.10, typHigh: 8.20, maxOnRecord: 9.12 },
+  '52155': { name: 'West Sedgemoor PS (Drain Sump)', datum: 0.00, minOnRecord: 3.60, typLow: 4.06, typHigh: 5.17, maxOnRecord: 6.675 }
 };
 
 // ---------------------------------------------------------------------------
@@ -391,14 +393,14 @@ test('HYDRO-13: Penning regimes and calm baseflow never trigger false mobile pum
   assert.equal(midelneyHighWaterHeadlock.severity, 4);
 });
 
-test('HYDRO-14: All 19 network stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
+test('HYDRO-14: All 21 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
   const { STATION_REGISTRY, PROVENANCE_TIERS } = await import('../src/js/hydro_engine.js');
   const res = await httpGet('/api/topology');
   assert.equal(res.status, 200);
   const topology = JSON.parse(res.body);
 
   const registeredStationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(registeredStationIds.length, 19, 'Must register exactly 19 canonical stations');
+  assert.equal(registeredStationIds.length, 21, 'Must register exactly 21 canonical stations');
 
   for (const stId of registeredStationIds) {
     const station = STATION_REGISTRY[stId];
@@ -439,10 +441,11 @@ test('HYDRO-14: All 19 network stations define structured 4-tier threshold prove
 test('HYDRO-15: Road passability model strictly applies surveyed geodetic datum offsets (mAOD Newlyn) to raw gauge telemetry', async () => {
   const { evaluateRoadNetwork } = await import('../src/js/hydro_engine.js');
 
-  // Huish Episcopi (52120) raw stage in mASD: 1.68m
-  // Surveyed datum offset: +5.000m ODN -> Expected stage: 6.68m AOD
+  // Huish Episcopi River Yeo (52120) calm stage: 1.68m mASD (+5.00m = 6.68m AOD)
+  // Longload Main Drain (52152) calm stage: 1.28m mASD (+5.00m = 6.28m AOD)
   const mockMeasuresBaseflow = {
     '52120-level-stage-i-15_min-mASD': [{ value: 1.68, dateTime: new Date().toISOString() }],
+    '52152-level-stage-i-15_min-mASD': [{ value: 1.28, dateTime: new Date().toISOString() }],
     '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
   };
 
@@ -450,10 +453,10 @@ test('HYDRO-15: Road passability model strictly applies surveyed geodetic datum 
   const muchelney = resBaseflow.corridors.muchelney_access;
   const bicknells = resBaseflow.corridors.bicknells_bridge_access;
 
-  assert.equal(muchelney.stage_mAOD, 6.68, 'Muchelney stage must convert 1.68m mASD to 6.68m AOD');
-  assert.equal(muchelney.crown_elevation_mAOD, null, '[RULE-THRESH-01] Muchelney road must decouple from embanked River Yeo 52120 thresholds until Longload Main Drain 52152 is ingested');
-  assert.equal(muchelney.caution_elevation_mAOD, null);
-  assert.equal(muchelney.clearance_m, null);
+  assert.equal(muchelney.stage_mAOD, 6.28, 'Muchelney stage must convert 52152 1.28m mASD to 6.28m AOD');
+  assert.equal(muchelney.crown_elevation_mAOD, 7.30, '[RULE-THRESH-01] Muchelney road must use 7.30m AOD EA 112WAFYPM threshold on Longload Main Drain 52152');
+  assert.equal(muchelney.caution_elevation_mAOD, 6.90);
+  assert.equal(muchelney.clearance_m, 1.02);
   assert.equal(muchelney.status, 'PASSABLE');
 
   assert.equal(bicknells.stage_mAOD, 6.68, 'Bicknells bridge stage must convert 1.68m mASD to 6.68m AOD');
@@ -462,32 +465,40 @@ test('HYDRO-15: Road passability model strictly applies surveyed geodetic datum 
   assert.equal(bicknells.clearance_m, null, '[RULE-THRESH-01] Unsurveyed Bicknells bridge must report clearance_m: null');
   assert.equal(bicknells.status, 'PASSABLE');
 
-  // Routine winter flow on 52120 (2.12m mASD = 7.12m AOD) must NOT trigger ENCROACHING on decoupled corridors
+  // Routine winter flow on 52120 (2.12m mASD = 7.12m AOD) must NOT trigger ENCROACHING on bicknells_bridge_access
   const mockMeasuresRoutineWinter = {
     '52120-level-stage-i-15_min-mASD': [{ value: 2.12, dateTime: new Date().toISOString() }],
+    '52152-level-stage-i-15_min-mASD': [{ value: 1.28, dateTime: new Date().toISOString() }],
     '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
   };
   const resRoutineWinter = evaluateRoadNetwork(mockMeasuresRoutineWinter);
   assert.equal(resRoutineWinter.corridors.bicknells_bridge_access.stage_mAOD, 7.12);
   assert.equal(resRoutineWinter.corridors.bicknells_bridge_access.status, 'PASSABLE', '[RULE-THRESH-01] Unsurveyed bicknells_bridge_access must not trigger ENCROACHING at 7.12m AOD routine winter flow');
 
-  // Elevated River Yeo winter flow (2.35m mASD = 7.35m AOD and 2.96m mASD = 7.96m AOD, still well below 52120 typHigh 8.48m):
-  // Muchelney Spine Road must remain PASSABLE because 7.30m/7.86m apply to Longload Main Drain (52152), not embanked River Yeo (52120).
-  const mockMeasuresYeoWinterMid = {
-    '52120-level-stage-i-15_min-mASD': [{ value: 2.35, dateTime: new Date().toISOString() }],
-    '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
-  };
-  const resYeoWinterMid = evaluateRoadNetwork(mockMeasuresYeoWinterMid);
-  assert.equal(resYeoWinterMid.corridors.muchelney_access.stage_mAOD, 7.35);
-  assert.equal(resYeoWinterMid.corridors.muchelney_access.status, 'PASSABLE');
-
+  // Elevated River Yeo winter flow on 52120 (2.96m mASD = 7.96m AOD) while Longload Drain (52152) is normal (1.28m mASD = 6.28m AOD):
+  // Muchelney Spine Road must remain PASSABLE because it reads 52152 (not embanked River Yeo 52120).
   const mockMeasuresYeoWinterHigh = {
     '52120-level-stage-i-15_min-mASD': [{ value: 2.96, dateTime: new Date().toISOString() }],
+    '52152-level-stage-i-15_min-mASD': [{ value: 1.28, dateTime: new Date().toISOString() }],
     '52127-level-stage-i-15_min-mAOD': [{ value: 4.48, dateTime: new Date().toISOString() }]
   };
   const resYeoWinterHigh = evaluateRoadNetwork(mockMeasuresYeoWinterHigh);
-  assert.equal(resYeoWinterHigh.corridors.muchelney_access.stage_mAOD, 7.96);
+  assert.equal(resYeoWinterHigh.corridors.muchelney_access.stage_mAOD, 6.28);
   assert.equal(resYeoWinterHigh.corridors.muchelney_access.status, 'PASSABLE', '[RULE-THRESH-01] Embanked River Yeo 7.96m AOD must not falsely mark Muchelney road IMPASSABLE');
+
+  // Longload Main Drain (52152) at GOV.UK station/3379 Alert level (1.95m mASD = 6.95m AOD >= 6.90m) -> ENCROACHING
+  const resDrainCaution = evaluateRoadNetwork({
+    '52152-level-stage-i-15_min-mASD': [{ value: 1.95, dateTime: new Date().toISOString() }]
+  });
+  assert.equal(resDrainCaution.corridors.muchelney_access.stage_mAOD, 6.95);
+  assert.equal(resDrainCaution.corridors.muchelney_access.status, 'ENCROACHING');
+
+  // Longload Main Drain (52152) exceeding 7.30m EA 112WAFYPM Langport-Muchelney threshold (2.35m mASD = 7.35m AOD) -> IMPASSABLE
+  const resDrainImpassable = evaluateRoadNetwork({
+    '52152-level-stage-i-15_min-mASD': [{ value: 2.35, dateTime: new Date().toISOString() }]
+  });
+  assert.equal(resDrainImpassable.corridors.muchelney_access.stage_mAOD, 7.35);
+  assert.equal(resDrainImpassable.corridors.muchelney_access.status, 'IMPASSABLE');
 });
 
 test('HYDRO-16: Monk\'s Leaze Clyse baseflow tailwater impoundment does not trigger false REVERSE_LOCK', async () => {
@@ -948,7 +959,9 @@ test('HYDRO-27: [RULE-THRESH-01] Threshold Provenance, Physical Operating Hierar
     '52116': 20.75,
     '52119': 10.42,
     '52120': 6.68,
+    '52152': 6.28,
     '52153': 6.63,
+    '52155': 4.64,
     '52233': 6.73,
     '52158': 3.78,
     '52159': 3.17,

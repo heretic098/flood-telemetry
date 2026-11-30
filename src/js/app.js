@@ -388,7 +388,7 @@ const EVENT_ASSET_DISPLAY_NAMES = Object.freeze({
   stan_moor_road: 'Stan Moor Road (Stoke St Gregory ↔ Burrowbridge)',
   beer_wall_a372: 'A372 Beer Wall Causeway (Othery ↔ Aller)',
   wet_moor: 'Wet Moor Polder Basin (Huish Episcopi • 52120)',
-  west_sedgemoor: 'West Sedgemoor Polder Basin (SSSI • 52233)',
+  west_sedgemoor: 'West Sedgemoor Polder Basin (SSSI • Sump 52155)',
   stanmoor: 'Stanmoor Polder Basin (Curry Moor Flank • 52127)',
   westonzoyland: 'Westonzoyland Polder Basin (Engine Rhyne • 52159)'
 });
@@ -588,6 +588,7 @@ export async function refreshLiveDashboard() {
           "E9094-level-stage-i-15_min-mAOD": "Dunball Inland KSD",
           "52163-level-tidal_level-i-15_min-mAOD": "Dunball Tidal Parrett",
           "52120-level-stage-i-15_min-mASD": "Huish Episcopi PS (River Yeo)",
+          "52152-level-stage-i-15_min-mASD": "Huish Episcopi PS (Longload Main Drain)",
           "52153-level-stage-i-15_min-mASD": "Midelney (River Isle)",
           "52155-level-sump_level-i-15_min-mAOD": "West Sedgemoor PS (Drain sump level)"
         };
@@ -631,10 +632,10 @@ export async function refreshLiveDashboard() {
         const dateWindow = latestEntry ? `${latestEntry.valid_from ? latestEntry.valid_from.substring(0, 4) : '1970'} – Present` : '1970 – Present';
         return `
           <tr>
-            <td><strong>${item.name}</strong></td>
+            <td><strong>${escapeHTML(item.name)}</strong></td>
             <td><code style="color: #38bdf8; font-weight: 700;">${crest.toFixed(2)}m AOD</code></td>
-            <td><span class="scheme-badge">${scheme}</span></td>
-            <td><small style="color: #94a3b8;">${dateWindow}</small></td>
+            <td><span class="scheme-badge">${escapeHTML(scheme)}</span></td>
+            <td><small style="color: #94a3b8;">${escapeHTML(dateWindow)}</small></td>
           </tr>
         `;
       }).join('');
@@ -674,18 +675,25 @@ export async function refreshLiveDashboard() {
     const dunballInland = getValidStageOrFallback(dunballInlandReadings, STATION_REGISTRY['E9094'].fallback_stage_mAOD);
     const dunballSea = getValidStageOrFallback(seaReadings, STATION_REGISTRY['52163'].fallback_stage_mAOD);
 
-    // 5. Langport Confluence Live Data (River Yeo 52120 & River Isle 52153)
+    // 5. Langport Confluence & Pumping Drain Live Data (River Yeo 52120, Longload Main Drain 52152, River Isle 52153, West Sedgemoor PS Sump 52155)
     const huishReadings = (dbMeasures && dbMeasures["52120-level-stage-i-15_min-mASD"]) || await fetchEAReadings("52120-level-stage-i-15_min-mASD");
+    const huishDrainReadings = (dbMeasures && dbMeasures["52152-level-stage-i-15_min-mASD"]) || await fetchEAReadings("52152-level-stage-i-15_min-mASD");
     const midelneyReadings = (dbMeasures && dbMeasures["52153-level-stage-i-15_min-mASD"]) || await fetchEAReadings("52153-level-stage-i-15_min-mASD");
+    const westSedgemoorSumpReadings = (dbMeasures && dbMeasures["52155-level-sump_level-i-15_min-mAOD"]) || await fetchEAReadings("52155-level-sump_level-i-15_min-mAOD");
 
     const huishDatum = STATION_REGISTRY['52120']?.datum_offset_mAOD ?? GAUGE_DATUMS['52120'];
+    const huishDrainDatum = STATION_REGISTRY['52152']?.datum_offset_mAOD ?? GAUGE_DATUMS['52152'];
     const midelneyDatum = STATION_REGISTRY['52153']?.datum_offset_mAOD ?? GAUGE_DATUMS['52153'];
     const huishDefaultStage = (STATION_REGISTRY['52120']?.fallback_stage_mAOD ?? 6.68) - huishDatum;
+    const huishDrainDefaultStage = (STATION_REGISTRY['52152']?.fallback_stage_mAOD ?? 6.28) - huishDrainDatum;
     const midelneyDefaultStage = (STATION_REGISTRY['52153']?.fallback_stage_mAOD ?? 6.60) - midelneyDatum;
     const huishRaw = getValidStageOrFallback(huishReadings, huishDefaultStage);
+    const huishDrainRaw = getValidStageOrFallback(huishDrainReadings, huishDrainDefaultStage);
     const midelneyRaw = getValidStageOrFallback(midelneyReadings, midelneyDefaultStage);
     const huishLevel = Number((huishRaw + huishDatum).toFixed(2));
+    const huishDrainLevel = Number((huishDrainRaw + huishDrainDatum).toFixed(2));
     const midelneyLevel = Number((midelneyRaw + midelneyDatum).toFixed(2));
+    const westSedgemoorSumpLevel = getValidStageOrFallback(westSedgemoorSumpReadings, STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64);
 
     // Station Freshness Evaluations [Issue #14: Ban Zombie Gauges]
     const cmRiverFreshness = evaluateStationFreshness(cmRiverReadings, { fallbackLabel: 'River Tone 52118 Baseline' });
@@ -714,14 +722,18 @@ export async function refreshLiveDashboard() {
     const dunballStaleInfo = dunballInlandFreshness.isStale ? dunballInlandFreshness : (dunballSeaFreshness.isStale ? dunballSeaFreshness : null);
 
     const huishFreshness = evaluateStationFreshness(huishReadings, { fallbackLabel: 'Huish 52120 Baseline' });
+    const huishDrainFreshness = evaluateStationFreshness(huishDrainReadings, { fallbackLabel: 'Longload Drain 52152 Baseline' });
     const midelneyFreshness = evaluateStationFreshness(midelneyReadings, { fallbackLabel: 'Midelney 52153 Baseline' });
+    const westSedgemoorSumpFreshness = evaluateStationFreshness(westSedgemoorSumpReadings, { fallbackLabel: 'West Sedgemoor Sump 52155 Baseline' });
     const confluenceIsStale = huishFreshness.isStale || midelneyFreshness.isStale;
     const confluenceStaleInfo = huishFreshness.isStale ? huishFreshness : (midelneyFreshness.isStale ? midelneyFreshness : null);
 
     stationFreshnessById.set('52157', beerWallFreshness);
     stationFreshnessById.set('52234', monksDownFreshness);
     stationFreshnessById.set('52120', huishFreshness);
+    stationFreshnessById.set('52152', huishDrainFreshness);
     stationFreshnessById.set('52153', midelneyFreshness);
+    stationFreshnessById.set('52155', westSedgemoorSumpFreshness);
 
     // Build trend histories according to selected lookback period (24h, 7d, 30d)
     const rangeLimitMap = { '24h': 96, '7d': 672, '30d': 2688 };
@@ -750,7 +762,9 @@ export async function refreshLiveDashboard() {
     const inlandHistory = extractHistory(dunballInlandReadings);
     const seaHistory = extractHistory(seaReadings);
     const huishHistory = extractHistory(huishReadings, huishDatum);
+    const huishDrainHistory = extractHistory(huishDrainReadings, huishDrainDatum);
     const midelneyHistory = extractHistory(midelneyReadings, midelneyDatum);
+    const westSedgemoorSumpHistory = extractHistory(westSedgemoorSumpReadings);
 
   const openDrawers = new Set(
     Array.from(container.querySelectorAll('.moor-card'))
@@ -907,7 +921,7 @@ export async function refreshLiveDashboard() {
       },
       {
         html: `<strong>Athelney Spillway (Outflow):</strong> ${athelneySpillway.statusText}`,
-        tooltip: `📍 Athelney Crest: ${athelneyCrest.toFixed(2)}m AOD (Standard Profile) | Overspill cascade from Curry Moor into Northmoor when stage ≥ 7.35m AOD`
+        tooltip: `📍 Athelney Crest: ${athelneyCrest.toFixed(2)}m AOD (Standard Profile) | Overflow out of Curry Moor (52127) across Cuts Road toward Northmoor when basin stage ≥ 7.35m AOD`
       },
       `<strong>Currymoor Gravity ${renderJargonTerm('Clyse')}:</strong> ${cmGravitySluice.statusText}`,
       {
@@ -1181,7 +1195,7 @@ export async function refreshLiveDashboard() {
       },
       {
         html: `<strong>Athelney Spillway Inflow:</strong> ${athelneySpillway.statusText}`,
-        tooltip: `📍 Athelney Crest: ${athelneyCrest.toFixed(2)}m AOD | Overspill cascade from Curry Moor into Northmoor retention storage`
+        tooltip: `📍 Athelney Crest: ${athelneyCrest.toFixed(2)}m AOD | Overflow from Curry Moor (52127) across Cuts Road into Northmoor retention storage when Curry Moor ≥ 7.35m AOD`
       },
       {
         html: `<strong>Beer Wall Culverts &amp; Beazeley Spillway (52157):</strong> ${beerWallSpillway.statusText} (Sowy ${beerWallLevel.toFixed(2)}m AOD)`,
@@ -1404,6 +1418,15 @@ export async function refreshLiveDashboard() {
         color: beerWallFreshness.isStale ? "#f59e0b" : "#38bdf8",
         link: "https://check-for-flooding.service.gov.uk/station/3067",
         staleTag: beerWallFreshness.isStale ? (beerWallFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${beerWallFreshness.ageHours}h)`) : null
+      },
+      {
+        name: "West Sedgemoor PS (Drain Sump)",
+        id: "52155",
+        value: `${westSedgemoorSumpLevel.toFixed(2)}m AOD`,
+        history: westSedgemoorSumpHistory,
+        color: westSedgemoorSumpFreshness.isStale ? "#f59e0b" : "#38bdf8",
+        link: "https://check-for-flooding.service.gov.uk/station/3066",
+        staleTag: westSedgemoorSumpFreshness.isStale ? (westSedgemoorSumpFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${westSedgemoorSumpFreshness.ageHours}h)`) : null
       }
     ],
     extLinks: [
@@ -1411,7 +1434,8 @@ export async function refreshLiveDashboard() {
       { label: "📷 Live Sowy Channel Webcams (thecfh.org#monksleaze) ↗", url: "https://thecfh.org/parretttonewsom.php#monksleaze" },
       { label: "EA Upstream (52233) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52233.html" },
       { label: "EA Downstream (52234) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52234.html" },
-      { label: "📊 GOV.UK KSD Stage (9499) ↗", url: "https://check-for-flooding.service.gov.uk/station/9499" }
+      { label: "📊 GOV.UK KSD Stage (9499) ↗", url: "https://check-for-flooding.service.gov.uk/station/9499" },
+      { label: "📊 GOV.UK West Sedgemoor (3066) ↗", url: "https://check-for-flooding.service.gov.uk/station/3066" }
     ]
   }));
   } catch (err) {
@@ -1569,10 +1593,9 @@ export async function refreshLiveDashboard() {
 
   const huishPump = getPumpEvaluation('huish_episcopi_ps', huishLevel, 'langport_confluence', 'Huish Episcopi PS', 4);
 
-  const muchelneyActive = activeEventsMap.get('muchelney_access');
   const huishTrend = computeTrendVector(huishReadings);
   const huishClearanceFormatted = formatClearanceText(8.20 - huishLevel, 'cut-off level');
-  const huishClearanceWithTrend = `${huishClearanceFormatted} (${huishTrend})${muchelneyActive?.duration_formatted ? ` • ⏱️ ${muchelneyActive.duration_formatted}` : ''}`;
+  const huishClearanceWithTrend = `${huishClearanceFormatted} (${huishTrend})`;
 
   let confluenceBadge = huishEval.isPumpsCutoff ?
     { label: 'PUMPS CUT-OFF', badgeClass: 'badge-critical', symbol: '🔒' } :
@@ -1613,7 +1636,7 @@ export async function refreshLiveDashboard() {
     cardId: "card-52120",
     stationId: "52120",
     cameraGuideSite: "currymoor",
-    visualEvidenceEvent: evidenceByAsset.get('muchelney_access') || null,
+    visualEvidenceEvent: evidenceByAsset.get('wet_moor') || null,
     heroBanner: confluenceHeroBanner,
     riverTag: `Catchment: River Yeo & Isle Confluence (${regime.label})`,
     eval: confluenceBadge,
@@ -1677,13 +1700,24 @@ export async function refreshLiveDashboard() {
         color: midelneyFreshness.isStale ? "#f59e0b" : "#38bdf8",
         link: "https://environment.data.gov.uk/flood-monitoring/id/stations/52153.html",
         staleTag: midelneyFreshness.isStale ? (midelneyFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${midelneyFreshness.ageHours}h)`) : null
+      },
+      {
+        name: "Huish Episcopi PS (Longload Main Drain)",
+        id: "52152",
+        value: `${huishDrainLevel.toFixed(2)}m AOD`,
+        history: huishDrainHistory.map(h => h.value),
+        color: huishDrainFreshness.isStale ? "#f59e0b" : "#38bdf8",
+        link: "https://check-for-flooding.service.gov.uk/station/3379",
+        staleTag: huishDrainFreshness.isStale ? (huishDrainFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${huishDrainFreshness.ageHours}h)`) : null
       }
     ],
     extLinks: [
       { label: "🗺️ View on River Map ↗", url: "topology.html?station=52120" },
       { label: "EA Data (52120) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52120.html" },
+      { label: "EA Data (52152) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52152.html" },
       { label: "EA Data (52153) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52153.html" },
-      { label: "📊 GOV.UK Huish Stage (3071) ↗", url: "https://check-for-flooding.service.gov.uk/station/3071" }
+      { label: "📊 GOV.UK Huish Stage (3071) ↗", url: "https://check-for-flooding.service.gov.uk/station/3071" },
+      { label: "📊 GOV.UK Longload Drain (3379) ↗", url: "https://check-for-flooding.service.gov.uk/station/3379" }
     ]
   }));
   } catch (err) {
@@ -1923,6 +1957,7 @@ export function renderSubStationGaugeRow(g) {
               class="ext-link-btn staff-gauge-load"
               data-staff-gauge-camera="${escapeAttr(entry.camera_id)}"
               data-staff-gauge-station="${escapeAttr(g.id)}"
+              aria-label="Camera view of the metric board for ${escapeAttr(g.name)} (${escapeAttr(g.id)})"
               aria-expanded="false">
         📷 Camera view of the metric board
       </button>
@@ -2033,13 +2068,13 @@ export function createMoorCard(opts) {
     <div>
       <div class="card-header">
         <div>
-          <h2 class="card-title">${opts.title}</h2>
+          <h2 class="card-title">${escapeHTML(opts.title)}</h2>
           <div class="river-tag">${opts.riverTag}</div>
         </div>
-        <div class="status-badge ${badgeClass}" aria-live="polite">
-          <span aria-hidden="true">${badgeSymbol}</span>
+        <div class="status-badge ${escapeAttr(badgeClass)}" aria-live="polite">
+          <span aria-hidden="true">${escapeHTML(badgeSymbol)}</span>
           <span class="sr-only">Status: </span>
-          <span>${badgeLabel}</span>
+          <span>${escapeHTML(badgeLabel)}</span>
         </div>
       </div>
       ${cardEaWarningStripHtml}
@@ -2072,16 +2107,16 @@ export function createMoorCard(opts) {
 
         <div class="sub-station-row" style="margin-top: 0.5rem; padding-top: 0.4rem; border-top: 1px solid rgba(255,255,255,0.08);">
           <span>Data Provenance</span>
-          <strong class="provenance-tag ${opts.provenanceClass || 'prov-high'}">${opts.provenanceTag || '📡 DIRECT SENSOR'}</strong>
+          <strong class="provenance-tag ${escapeAttr(opts.provenanceClass || 'prov-high')}">${escapeHTML(opts.provenanceTag || '📡 DIRECT SENSOR')}</strong>
         </div>
         ${opts.spillwayMeta ? `
         <div class="sub-station-row">
           <span>Surveyed Spillway Crest</span>
-          <strong style="color: #38bdf8; font-family: monospace;">${opts.spillwayMeta.crest} ${renderJargonTerm('mAOD', 'm AOD')}</strong>
+          <strong style="color: #38bdf8; font-family: monospace;">${escapeHTML(String(opts.spillwayMeta.crest))} ${renderJargonTerm('mAOD', 'm AOD')}</strong>
         </div>
         <div class="sub-station-row">
           <span>Survey & Scheme Origin</span>
-          <strong><span class="scheme-badge">${opts.spillwayMeta.scheme}</span></strong>
+          <strong><span class="scheme-badge">${escapeHTML(opts.spillwayMeta.scheme)}</span></strong>
         </div>
         ` : ''}
         <div class="sub-station-row">
@@ -2090,7 +2125,7 @@ export function createMoorCard(opts) {
         </div>
         ${opts.extLinks ? `
         <div class="ext-validation-links">
-          ${opts.extLinks.map(l => `<a href="${l.url}" target="_blank" rel="noopener noreferrer" class="ext-link-btn">${l.label}</a>`).join('')}
+          ${opts.extLinks.map(l => `<a href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn">${escapeHTML(l.label)}</a>`).join('')}
         </div>
         ` : ''}
       </div>
