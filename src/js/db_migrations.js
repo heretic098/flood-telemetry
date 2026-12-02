@@ -390,6 +390,21 @@ export const MIGRATIONS = [
           AND narrative NOT LIKE '%Beer Wall 52157%'
       `).run();
     }
+  },
+  {
+    version: 12,
+    name: 'purge_falsified_beer_wall_monks_leaze_events',
+    up: (db) => {
+      // Purge false-positive DIVERTING events on monks_leaze_clyse inferred from Beer Wall (52157)
+      // local catchment runoff while downstream intake 52234 was flatlined at 6.729m AOD.
+      // Empirically falsified by EA Monk's Leaze Gate optical camera frames (Dec 2026) showing
+      // the clyse gate remained completely closed throughout [RULE-PROV-01 / RULE-SUB-01].
+      db.prepare(`
+        DELETE FROM telemetry_events
+        WHERE asset_id = 'monks_leaze_clyse'
+          AND to_state = 'DIVERTING'
+      `).run();
+    }
   }
 ];
 

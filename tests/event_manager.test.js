@@ -26,16 +26,16 @@ test('Event Manager: buildStationReadingsMap correctly applies geodetic datum of
       { dateTime: '2026-11-01T12:00:00Z', value: 0.45 }
     ],
     '52118-level-stage-i-15_min-mAOD': [
-      { dateTime: '2026-11-01T12:00:00Z', value: 7.42 }
+      { dateTime: '2026-11-01T12:00:00Z', value: 7.426 }
     ]
   };
 
   const map = buildStationReadingsMap(measures);
 
   // Greenham (52108) datum is +75.69m AOD
-  assert.equal(map['52108'][0].value, Number((0.45 + 75.69).toFixed(2)));
-  // Hookbridge (52118) datum offset is 0.00m (already mAOD)
-  assert.equal(map['52118'][0].value, 7.42);
+  assert.equal(map['52108'][0].value, Number((0.45 + 75.69).toFixed(3)));
+  // Hookbridge (52118) datum offset is 0.00m (already mAOD) and preserves 3-decimal (mm) precision
+  assert.equal(map['52118'][0].value, 7.426);
 });
 
 test('Event Manager: opens active event when stage exceeds threshold', () => {

@@ -325,16 +325,10 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
     : (ASSET_DEFINITIONS?.monks_leaze_clyse?.sowy_capacity_mAOD ?? 7.60);
   const dbClyse = HYDRO_DEADBANDS?.clyse_head ?? 0.05;
   const revDeadband = HYDRO_DEADBANDS?.reverse_lock ?? 0.10;
-  const beerwallRate1h = (typeof options.beerwallRate1h === 'number' && Number.isFinite(options.beerwallRate1h))
-    ? options.beerwallRate1h
-    : null;
-  const beerwallStage = (typeof options.beerwallStage === 'number' && Number.isFinite(options.beerwallStage))
-    ? options.beerwallStage
-    : null;
-  const isWaveConfirmed = Boolean(
-    (beerwallRate1h !== null && beerwallRate1h >= 0.02) ||
-    (beerwallStage !== null && beerwallStage >= 4.20)
-  );
+  // [RULE-PROV-01 / RULE-SUB-01] Empirical ground truth (EA Monk's Leaze Gate camera, Dec 2026):
+  // Beer Wall (52157) rises from local Sowy/KSD catchment runoff even while the Monk's Leaze gate
+  // remains completely shut. Never infer DIVERTING from Beer Wall stage/rate when 52234 is degraded.
+  const isWaveConfirmed = false;
 
   // [RULE-THRESH-01] Allermoor Spillway crest is not published in primary EA records:
   // crest_elevation_mAOD remains null (UNSURVEYED) and never triggers automated OVERTOPPING events.
@@ -415,20 +409,8 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       narrative: `Monk's Leaze Clyse throttled. Downstream Sedgemoor Drain level (${h_down.toFixed(2)}m AOD) limits diversion capacity.${allermoorNote}`
     };
   } else if (
-    h_up >= cleanTrigger && (
-      (isDownstreamHealthy && deltaH >= minDelta && h_down < sowyCapM) ||
-      (!isDownstreamHealthy && isWaveConfirmed)
-    )
+    isDownstreamHealthy && h_up >= cleanTrigger && deltaH >= minDelta && h_down < sowyCapM
   ) {
-    const waveNote = !isDownstreamHealthy
-      ? ` Downstream 52234 ${isDownstreamFlatlined ? 'ponded/flatlined' : 'unavailable/stale'}; active diversion wave verified downstream at Beer Wall 52157.`
-      : '';
-    const headDropPhrase = isDownstreamHealthy
-      ? ` with a +${deltaH.toFixed(2)}m head drop into the Sowy Relief Channel`
-      : '';
-    const metricText = isDownstreamHealthy
-      ? `Head Drop: +${deltaH.toFixed(2)}m`
-      : (isDownstreamFlatlined ? 'Head Drop: Unavailable (52234 Flatlined)' : 'Head Drop: Unavailable (52234 Stale)');
     return {
       asset_type: 'sluice',
       asset_id: 'monks_leaze_clyse',
@@ -437,19 +419,19 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       label: "GRAVITY FLOW",
       badgeClass: "badge-open",
       symbol: "➔",
-      pillText: isDownstreamHealthy ? "🟢 ACTIVE DIVERSION (DUAL GAUGE)" : "🟢 ACTIVE DIVERSION (BEER WALL VERIFIED)",
-      confidence: isDownstreamHealthy ? "HIGH_DUAL_SENSOR" : "DEGRADED_SINGLE_SENSOR",
-      confidenceTag: isDownstreamHealthy ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED • 52157 VERIFIED",
+      pillText: "🟢 ACTIVE DIVERSION (DUAL GAUGE)",
+      confidence: "HIGH_DUAL_SENSOR",
+      confidenceTag: "📡 DEDICATED SENSORS",
       isDownstreamHealthy,
       deltaH,
-      isWaveConfirmed,
+      isWaveConfirmed: false,
       allermoor_spillway,
-      metricText,
+      metricText: `Head Drop: +${deltaH.toFixed(2)}m`,
       clearanceText: `Intake Sill Margin: +${(h_up - sillM).toFixed(2)}m`,
-      narrative: `Monk's Leaze Clyse gravity diversion active. Upstream Parrett stage (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD trigger (${sillM.toFixed(2)}m sill)${headDropPhrase}.${waveNote}${allermoorNote}`
+      narrative: `Monk's Leaze Clyse gravity diversion active. Upstream Parrett stage (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD trigger (${sillM.toFixed(2)}m sill) with a +${deltaH.toFixed(2)}m head drop into the Sowy Relief Channel.${allermoorNote}`
     };
   } else {
-    const isUnconfirmedAboveTrigger = h_up >= cleanTrigger && !isDownstreamHealthy && !isWaveConfirmed;
+    const isUnconfirmedAboveTrigger = h_up >= cleanTrigger && !isDownstreamHealthy;
     return {
       asset_type: 'sluice',
       asset_id: 'monks_leaze_clyse',
@@ -467,12 +449,12 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       deltaH,
       isWaveConfirmed: false,
       allermoor_spillway,
-      metricText: isUnconfirmedAboveTrigger ? "No Sowy Wave (52157)" : "Penning / No Diversion",
+      metricText: isUnconfirmedAboveTrigger ? "Gate Unverified (52234 Degraded)" : "Penning / No Diversion",
       clearanceText: isUnconfirmedAboveTrigger
         ? `Upstream +${(h_up - cleanTrigger).toFixed(2)}m Above Trigger (Unconfirmed)`
         : `${(cleanTrigger - h_up).toFixed(2)}m Below Trigger`,
       narrative: isUnconfirmedAboveTrigger
-        ? `Upstream Parrett (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD diversion trigger, but downstream intake 52234 is ${isDownstreamFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and Beer Wall 52157 shows no active diversion wave. Penstock gates presumed closed / unconfirmed.${allermoorNote}`
+        ? `Upstream Parrett (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD reference trigger, but downstream intake 52234 is ${isDownstreamFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and EA gate-position SCADA is not broadcast. Check the Monk's Leaze Gate optical camera to visually confirm whether the gate is raised.${allermoorNote}`
         : `Monk's Leaze Clyse in penning mode. River level (${h_up.toFixed(2)}m AOD) is below diversion threshold (${cleanTrigger.toFixed(2)}m AOD; concrete sill ${sillM.toFixed(2)}m AOD).`
     };
   }
@@ -4260,24 +4242,10 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       });
       const isDownstreamHealthy = downstreamStage !== null && !secFreshness.isFlatlined && !secFreshness.isStale && !secFreshness.isOffline;
 
-      // Downstream Verification Station (Beer Wall 52157) Wave Corroboration [RULE-PROV-01]
-      // When downstream intake 52234 is flatlined/stale/offline, upstream Parrett stage alone (>=7.20m)
-      // does NOT prove EA penstock gates are open; require Beer Wall 52157 wave confirmation.
-      let isWaveConfirmed = false;
-      let verifyRates = { rate_1h_m_per_hr: null };
-      if (!isDownstreamHealthy && assetDef.verification_station && readingsWindow && typeof readingsWindow === 'object') {
-        const verifyKey = assetDef.verification_station;
-        const verifyReadings = readingsWindow[verifyKey] || readingsWindow[`${verifyKey}-level-stage-i-15_min-mAOD`] || [];
-        verifyRates = computeStageRates(verifyReadings);
-        const verifyLatest = verifyReadings[0];
-        const verifyStageRaw = (typeof verifyLatest === 'object' && verifyLatest !== null) ? verifyLatest.value : verifyLatest;
-        const verifyStage = sanitizeStageValue(verifyStageRaw);
-        isWaveConfirmed = Boolean(
-          (verifyRates.rate_1h_m_per_hr !== null && verifyRates.rate_1h_m_per_hr >= 0.02) ||
-          (verifyStage !== null && verifyStage >= 4.20)
-        );
-      }
-
+      // [RULE-PROV-01 / RULE-SUB-01] Empirical ground truth (EA Monk's Leaze Gate camera, Dec 2026):
+      // When downstream intake 52234 is flatlined/stale/offline, neither upstream Parrett stage (52233)
+      // nor downstream Beer Wall (52157, which rises from local catchment runoff) proves EA penstock
+      // gates are open. Suppress automated DIVERTING events until 52234 telemetry is healthy.
       const deltaH = downstreamStage !== null ? Number((stage - downstreamStage).toFixed(2)) : 0;
       const revDeltaH = downstreamStage !== null ? Number((downstreamStage - stage).toFixed(2)) : 0;
       const isUpstreamElevated = (stage >= Z_trig - dbClyse) || currentSt === 'DIVERTING' || currentSt === 'REVERSE_LOCK';
@@ -4289,7 +4257,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       } else if (isDownstreamHealthy && stage >= Z_trig && (downstreamStage >= Z_cap || deltaH < minDelta)) {
         evaluatedState = 'THROTTLED';
         evaluatedSeverity = 3;
-      } else if (isAboveDiversionTrigger && (isDownstreamHealthy || isWaveConfirmed)) {
+      } else if (isAboveDiversionTrigger && isDownstreamHealthy) {
         evaluatedState = 'DIVERTING';
         evaluatedSeverity = 2;
       } else {
@@ -4309,23 +4277,11 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       } else if (evaluatedState === 'DIVERTING') {
         clearanceM = downstreamStage !== null ? Number((stage - downstreamStage).toFixed(3)) : Number((Z_trig - stage).toFixed(3));
         clearanceDescriptor = downstreamStage !== null ? 'differential head' : 'diversion trigger';
-        let waveVerifySuffix = '';
-        if (!isDownstreamHealthy && isWaveConfirmed) {
-          regime_signature = {
-            anomaly_type: 'DOWNSTREAM_WAVE_VERIFIED',
-            confidence: 'HIGH_STAGE_RATE',
-            rate_1h_mh: verifyRates.rate_1h_m_per_hr
-          };
-          const rateText = verifyRates.rate_1h_m_per_hr !== null
-            ? ` (+${Math.round(verifyRates.rate_1h_m_per_hr * 100)}cm/h)`
-            : '';
-          waveVerifySuffix = ` Downstream 52234 stilling-well ponded/flatlined; active diversion wave verified at Beer Wall 52157${rateText}.`;
-        }
-        narrative = `Penstock gates open: actively diverting excess floodwaters into Sowy Relief Channel.${waveVerifySuffix}`;
-      } else if (isAboveDiversionTrigger && !isDownstreamHealthy && !isWaveConfirmed) {
+        narrative = `Penstock gates open: actively diverting excess floodwaters into Sowy Relief Channel.`;
+      } else if (isAboveDiversionTrigger && !isDownstreamHealthy) {
         clearanceM = Number((Z_trig - stage).toFixed(3));
         clearanceDescriptor = 'diversion trigger';
-        narrative = `Upstream Parrett (${stage.toFixed(2)}m AOD) exceeds ${Z_trig.toFixed(2)}m AOD diversion trigger, but downstream intake 52234 is ${secFreshness.isFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and Beer Wall 52157 shows no active diversion wave. Penstock gates presumed closed / unconfirmed.`;
+        narrative = `Upstream Parrett (${stage.toFixed(2)}m AOD) exceeds ${Z_trig.toFixed(2)}m AOD reference trigger, but downstream intake 52234 is ${secFreshness.isFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and EA gate-position SCADA is not broadcast. Check the Monk's Leaze Gate optical camera to visually confirm whether the gate is raised.`;
       } else {
         clearanceM = Number((Z_trig - stage).toFixed(3));
         clearanceDescriptor = 'diversion trigger';

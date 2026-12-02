@@ -38,17 +38,18 @@ test('evaluateSowyChannel suppresses THROTTLED/REVERSE_LOCK and numeric deltaH w
   assert.equal(flatlinedHigh.deltaH, null);
   assert.ok(!flatlinedHigh.narrative.includes('-0.10m'));
 
-  // With Beer Wall wave corroboration, degraded 52234 evaluates DIVERTING while hiding numeric deltaH
-  const flatlinedVerified = evaluateSowyChannel(7.35, 7.45, 7.20, {
+  // Even with Beer Wall rising, degraded 52234 must stay CLOSED (Beer Wall rises from local runoff while clyse is shut)
+  const flatlinedWithBeerWallRise = evaluateSowyChannel(7.35, 7.45, 7.20, {
     isDownstreamFlatlined: true,
     beerwallStage: 4.35,
     beerwallRate1h: 0.05
   });
-  assert.equal(flatlinedVerified.status, 'DIVERTING');
-  assert.equal(flatlinedVerified.isDownstreamHealthy, false);
-  assert.equal(flatlinedVerified.deltaH, null);
-  assert.ok(flatlinedVerified.metricText.includes('Unavailable'));
-  assert.ok(!flatlinedVerified.narrative.includes('-0.10m'));
+  assert.equal(flatlinedWithBeerWallRise.status, 'CLOSED');
+  assert.equal(flatlinedWithBeerWallRise.isDownstreamHealthy, false);
+  assert.equal(flatlinedWithBeerWallRise.isWaveConfirmed, false);
+  assert.equal(flatlinedWithBeerWallRise.deltaH, null);
+  assert.ok(flatlinedWithBeerWallRise.narrative.includes("Monk's Leaze Gate optical camera"));
+  assert.ok(!flatlinedWithBeerWallRise.narrative.includes('-0.10m'));
 
   const staleHigh = evaluateSowyChannel(7.35, 7.65, 7.20, { isDownstreamStale: true });
   assert.equal(staleHigh.status, 'CLOSED');

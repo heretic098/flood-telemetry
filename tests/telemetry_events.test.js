@@ -523,7 +523,7 @@ test('Telemetry Events: Sluice evaluates CLOSED, DIVERTING, THROTTLED, REVERSE_L
   assert.equal(sowyStaleDownClosed.status, 'CLOSED');
   assert.equal(topoStaleDownClosed.nodes.find(n => n.id === '52233').status, 'CLOSED', 'evaluateTopologyNetwork must remain CLOSED when 52234 is stale and 52157 is flat');
 
-  // 5b. Stale 48h downstream 52234 with active Beer Wall 52157 diversion wave must evaluate to DIVERTING across all evaluators
+  // 5b. Stale 48h downstream 52234 must remain CLOSED even when Beer Wall 52157 rises [RULE-PROV-01 / RULE-SUB-01]
   const sStaleDownWave = evaluateAssetTransition(sluice, null, {
     upstream: [{ dateTime: '2026-11-01T12:45:00Z', value: 7.35 }],
     downstream: [{ dateTime: stale48hIso, value: 7.65 }],
@@ -535,9 +535,9 @@ test('Telemetry Events: Sluice evaluates CLOSED, DIVERTING, THROTTLED, REVERSE_L
     '52234-level-downstage-i-15_min-mAOD': [{ dateTime: stale48hIso, value: 7.65 }],
     '52157-level-stage-i-15_min-mAOD': [{ dateTime: '2026-11-01T12:45:00Z', value: 4.35 }, { dateTime: '2026-11-01T11:45:00Z', value: 4.25 }]
   }, undefined, { nowMs: baseMs });
-  assert.equal(sStaleDownWave.to_state, 'DIVERTING', '48h stale 52234 with Beer Wall wave must evaluate to DIVERTING');
-  assert.equal(sowyStaleDownWave.status, 'DIVERTING');
-  assert.equal(topoStaleDownWave.nodes.find(n => n.id === '52233').status, 'DIVERTING', 'evaluateTopologyNetwork must evaluate to DIVERTING when 52157 confirms wave');
+  assert.equal(sStaleDownWave.to_state, 'CLOSED', '48h stale 52234 must remain CLOSED even when Beer Wall 52157 rises');
+  assert.equal(sowyStaleDownWave.status, 'CLOSED');
+  assert.equal(topoStaleDownWave.nodes.find(n => n.id === '52233').status, 'CLOSED', 'evaluateTopologyNetwork must remain CLOSED when 52234 is stale');
 });
 
 test('Telemetry Events: all evaluated states belong strictly to the 19 closed canonical dictionary states', () => {

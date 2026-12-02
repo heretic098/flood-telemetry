@@ -147,7 +147,7 @@ export function buildStationReadingsMap(measures) {
         const cleanVal = sanitizeStageValue(rawVal);
         return {
           dateTime: dt,
-          value: cleanVal !== null ? Number((cleanVal + offset).toFixed(2)) : null
+          value: cleanVal !== null ? Number((cleanVal + offset).toFixed(3)) : null
         };
       });
     } else {

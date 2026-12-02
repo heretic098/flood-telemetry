@@ -443,6 +443,9 @@ export function renderEventsTimeline(events = []) {
 
     const peakStageStr = typeof ev.peak_stage_mAOD === 'number' ? `${ev.peak_stage_mAOD.toFixed(2)}m AOD` : 'Verified';
     const startStr = ev.start_time ? new Date(ev.start_time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' GMT' : 'N/A';
+    const endStr = (!isActive && ev.end_time)
+      ? new Date(ev.end_time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' GMT'
+      : null;
     const durStr = ev.duration_formatted || '0h 0m';
 
     const ce = ev.camera_evidence || null;
@@ -489,6 +492,7 @@ export function renderEventsTimeline(events = []) {
           </div>
           <div class="event-meta-strip">
             <span><strong>Started:</strong> ${escapeHTML(startStr)}</span>
+            ${endStr ? `<span>•</span><span><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
             <span>•</span>
             <span><strong>Duration:</strong> ${escapeHTML(durStr)}</span>
             <span>•</span>

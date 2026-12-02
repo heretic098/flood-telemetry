@@ -571,18 +571,18 @@ test('HYDRO-18: Zero-variance sensor flatline detector flags static readings (>=
   assert.equal(resClosed.to_state, 'CLOSED', '[RULE-PROV-01] Flatlined 52234 without Beer Wall 52157 wave must remain CLOSED');
   assert.equal(resClosed.severity_tier, 1);
 
-  // With Beer Wall 52157 rising wave corroboration, flatlined 52234 evaluates to DIVERTING
+  // Even when Beer Wall 52157 rises, flatlined 52234 must remain CLOSED [RULE-PROV-01 / RULE-SUB-01]
   const risingBeerWall = [
     { dateTime: '2026-11-07T12:00:00Z', value: 4.35 },
     { dateTime: '2026-11-07T11:00:00Z', value: 4.25 }
   ];
-  const resVerified = evaluateAssetTransition(sluice, null, {
+  const resStillClosed = evaluateAssetTransition(sluice, null, {
     upstream: [{ dateTime: '2026-11-07T12:00:00Z', value: 7.25 }],
     downstream: flatlineReadings,
     '52157': risingBeerWall
   }, null, { nowMs: baseTime });
-  assert.equal(resVerified.to_state, 'DIVERTING', 'Flatlined 52234 with Beer Wall 52157 wave must evaluate to DIVERTING');
-  assert.equal(resVerified.severity_tier, 2);
+  assert.equal(resStillClosed.to_state, 'CLOSED', '[RULE-PROV-01] Flatlined 52234 must remain CLOSED even when Beer Wall 52157 rises');
+  assert.equal(resStillClosed.severity_tier, 1);
 });
 
 test('HYDRO-19: Dynamic sensor readings pass freshness evaluation without flatline false alarms', async () => {
@@ -1249,14 +1249,16 @@ test('HYDRO-28: Sowy / KSD Control Chain Refinement (Allermoor Spillway, Oath Lo
   assert.ok(sowyOvertopAllermoor.narrative.includes("Beasley's Spillway guidance proxy"));
   assert.ok(sowyOvertopAllermoor.narrative.includes('curtailed'));
 
-  const sowyFlatlineDivert = evaluateSowyChannel(7.25, 6.72, 7.20, {
+  // Even when Beer Wall (52157) rises, flatlined 52234 must NOT infer DIVERTING [RULE-PROV-01 / RULE-SUB-01]
+  const sowyFlatlineSuppressed = evaluateSowyChannel(7.25, 6.72, 7.20, {
     isDownstreamFlatlined: true,
     beerwallRate1h: 0.04,
     beerwallStage: 4.35
   });
-  assert.equal(sowyFlatlineDivert.code, 'GRAVITY_OPEN');
-  assert.equal(sowyFlatlineDivert.isWaveConfirmed, true);
-  assert.ok(sowyFlatlineDivert.narrative.includes('Beer Wall 52157'));
+  assert.equal(sowyFlatlineSuppressed.code, 'CLOSED');
+  assert.equal(sowyFlatlineSuppressed.status, 'CLOSED');
+  assert.equal(sowyFlatlineSuppressed.isWaveConfirmed, false);
+  assert.ok(sowyFlatlineSuppressed.narrative.includes("Monk's Leaze Gate optical camera"));
 
   // 4. evaluateOathLock & evaluateBeerWall canonical [RULE-ENT-01] properties
   const oathPen = evaluateOathLock(6.80, 6.40);
@@ -1275,7 +1277,7 @@ test('HYDRO-28: Sowy / KSD Control Chain Refinement (Allermoor Spillway, Oath Lo
   assert.equal(bwWeirs.beazeley_spillway.crest_elevation_mAOD, null);
   assert.equal(bwWeirs.beazeley_spillway.survey_tier, 'UNSURVEYED');
 
-  // 5. evaluateAssetTransition downstream wave verification on 52234 flatline
+  // 5. evaluateAssetTransition suppresses DIVERTING on 52234 flatline even when Beer Wall 52157 rises [RULE-PROV-01]
   const baseTime = new Date('2026-11-15T12:00:00Z').getTime();
   const flatline52234 = Array.from({ length: 96 }, (_, i) => ({
     value: 6.72,
@@ -1290,9 +1292,10 @@ test('HYDRO-28: Sowy / KSD Control Chain Refinement (Allermoor Spillway, Oath Lo
     '52234': flatline52234,
     '52157': rising52157
   }, null, { nowMs: baseTime });
-  assert.equal(clyseTransition.to_state, 'DIVERTING');
-  assert.equal(clyseTransition.regime_signature?.anomaly_type, 'DOWNSTREAM_WAVE_VERIFIED');
-  assert.ok(clyseTransition.narrative.includes('Beer Wall 52157'));
+  assert.equal(clyseTransition.to_state, 'CLOSED');
+  assert.equal(clyseTransition.action, 'NONE');
+  assert.equal(clyseTransition.regime_signature, null);
+  assert.ok(clyseTransition.narrative.includes("Monk's Leaze Gate optical camera"));
 
   // 6. Camera Field Guides & Correlator Mappings
   assert.ok(CAMERA_FIELD_GUIDES.beerwall, 'CAMERA_FIELD_GUIDES must define dedicated beerwall guide');

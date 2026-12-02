@@ -246,11 +246,11 @@ test('evaluateSowyChannel guards NaN and non-finite inputs so it never emits NaN
   assert.equal(nanDown.deltaH, null);
   assert.ok(!JSON.stringify(nanDown).includes('NaN'), 'evaluateSowyChannel(7.30, NaN) must never emit NaN in any field');
 
-  const nanDownVerified = evaluateSowyChannel(7.30, NaN, 7.20, { beerwallStage: 4.35, beerwallRate1h: 0.05 });
-  assert.equal(nanDownVerified.status, 'DIVERTING');
-  assert.equal(nanDownVerified.isDownstreamHealthy, false);
-  assert.equal(nanDownVerified.deltaH, null);
-  assert.ok(!JSON.stringify(nanDownVerified).includes('NaN'), 'evaluateSowyChannel(7.30, NaN) with Beer Wall wave must never emit NaN in any field');
+  const nanDownWithBeerWall = evaluateSowyChannel(7.30, NaN, 7.20, { beerwallStage: 4.35, beerwallRate1h: 0.05 });
+  assert.equal(nanDownWithBeerWall.status, 'CLOSED');
+  assert.equal(nanDownWithBeerWall.isDownstreamHealthy, false);
+  assert.equal(nanDownWithBeerWall.deltaH, null);
+  assert.ok(!JSON.stringify(nanDownWithBeerWall).includes('NaN'), 'evaluateSowyChannel(7.30, NaN) must never emit NaN in any field');
 
   const nanTrigger = evaluateSowyChannel(NaN, NaN, NaN, { sillM: NaN, minDeltaH: NaN, sowyCapM: NaN });
   assert.equal(nanTrigger.status, 'CLOSED');
