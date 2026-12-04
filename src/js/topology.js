@@ -2097,7 +2097,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         showTideLock: true,
         currentRange: '24h',
         statusPill: dualLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge',
-        streamLabel: `<span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094)</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span>`
+        streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094)</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span></span>`
       });
       bindSparklineEvents(sparklineBox, { refreshController });
     } else {

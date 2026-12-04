@@ -664,6 +664,12 @@ h1 {
   flex-wrap: wrap;
 }
 
+.sparkline-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .stream-dot {
   display: inline-block;
   width: 8px;

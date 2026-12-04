@@ -966,7 +966,7 @@ export async function refreshLiveDashboard() {
       primaryColor: cmMoorColor,
       showTideLock: false,
       statusPill: `Moor ${cmMoorLevel.toFixed(2)}m • ${cmTriggerDelta.statusText}`,
-      streamLabel: `<span class="stream-dot" style="background:${cmRiverColor}; color:${cmRiverColor}"></span><span class="sparkline-title">River Tone (52118) [Receiving River]</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Moor Drain (52127) [🎯 Drives Pumps]</span>`
+      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${cmRiverColor}; color:${cmRiverColor}"></span><span class="sparkline-title">River Tone (52118) [Receiving River]</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Moor Drain (52127) [🎯 Drives Pumps]</span></span>`
     }),
     pumpGauge: renderPumpTriggerGauge(currymoorPump, {
       stationId: '52127',
@@ -1087,7 +1087,7 @@ export async function refreshLiveDashboard() {
       primaryColor: athelneyNorthmoorColor,
       showTideLock: false,
       statusPill: `Crest: ${athelneyCrest.toFixed(2)}mAOD (${athelneyClearanceDelta.toFixed(2)}m margin)`,
-      streamLabel: `<span class="stream-dot" style="background:${athelneyCurryColor}; color:${athelneyCurryColor}"></span><span class="sparkline-title">Curry Moor Basin (52127) [Upstream]</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#a78bfa; color:#a78bfa"></span><span class="sparkline-title">Northmoor Drain (52159) [Cascade Relief]</span>`
+      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${athelneyCurryColor}; color:${athelneyCurryColor}"></span><span class="sparkline-title">Curry Moor Basin (52127) [Upstream]</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#a78bfa; color:#a78bfa"></span><span class="sparkline-title">Northmoor Drain (52159) [Cascade Relief]</span></span>`
     }),
     gauges: [
       {
@@ -1245,7 +1245,7 @@ export async function refreshLiveDashboard() {
       primaryColor: nmMoorColor,
       showTideLock: false,
       statusPill: `Moor ${nmMoorLevel.toFixed(2)}m • ${nmTriggerDelta.statusText}`,
-      streamLabel: `<span class="stream-dot" style="background:${nmRiverColor}; color:${nmRiverColor}"></span><span class="sparkline-title">Parrett @ Baltmoor (52158) [Barrier]</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Northmoor Drain (52159) [🎯 Drives Pumps]</span>`
+      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${nmRiverColor}; color:${nmRiverColor}"></span><span class="sparkline-title">Parrett @ Baltmoor (52158) [Barrier]</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Northmoor Drain (52159) [🎯 Drives Pumps]</span></span>`
     }),
     pumpGauge: renderPumpTriggerGauge(saltmoorPump, {
       stationId: '52159',
@@ -1548,7 +1548,7 @@ export async function refreshLiveDashboard() {
       primaryColor: '#34d399',
       showTideLock: true,
       statusPill: isTideLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge',
-      streamLabel: `<span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094) [Gravity Drain]</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163) [Parrett Estuary]</span>`
+      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094) [Gravity Drain]</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163) [Parrett Estuary]</span></span>`
     }),
     tidalOutlookHtml: renderTideOutlookPanel(latestTidalIntelligence, {
       mode: 'dashboard',
@@ -1686,7 +1686,7 @@ export async function refreshLiveDashboard() {
       primaryName: 'Yeo',
       secondaryColor: midelneyFreshness.isStale ? '#f59e0b' : '#38bdf8',
       primaryColor: huishFreshness.isStale ? '#f59e0b' : '#4ade80',
-      streamLabel: '<span class="stream-dot" style="background:#4ade80; color:#4ade80"></span><span class="sparkline-title">River Yeo (52120)</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">River Isle (52153)</span>',
+      streamLabel: '<span class="sparkline-legend-item"><span class="stream-dot" style="background:#4ade80; color:#4ade80"></span><span class="sparkline-title">River Yeo (52120)</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">River Isle (52153)</span></span>',
       showTideLock: false,
       statusPill: midelneyEval.isHeadLocked ? '🕒 Head-Locked by Parrett' : (confluenceIsStale ? '⚠️ Unconfirmed Conveyance' : '✓ Confluence Conveying')
     }),
