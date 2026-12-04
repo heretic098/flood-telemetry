@@ -1101,21 +1101,32 @@ function makeDunAstroFn(hinkPred, dunTr) {
 function makeCausalKsdThresholdFn(e9094Norm, nowMs, fallbackKsd) {
   const asc = e9094Norm.clean.length > 0 ? e9094Norm.clean : e9094Norm.asc;
   const fallback24h = nearestInWindow(asc, nowMs, nowMs - 24 * HOUR_MS, nowMs) ?? fallbackKsd;
+  const lastMs = asc.length > 0 ? asc[asc.length - 1].ms : nowMs;
+  // Anchor periodic wrap on the latest fresh reading so a poll-to-now gap isn't held flat
+  // before wrapping back M2_PERIOD_MS; crossfade the 45-min seam so non-periodic shifts
+  // cannot create step cliffs that slice ebb shoulders into fake micro-reclosures.
+  const anchorMs = (lastMs <= nowMs && nowMs - lastMs <= 6 * HOUR_MS) ? lastMs : nowMs;
+  const SEAM_BLEND_MS = 45 * 60000;
+
+  const valueAt = (targetMs) => {
+    const v = interpAscSeries(asc, targetMs, 6 * HOUR_MS);
+    if (v !== null) return v;
+    return nearestInWindow(asc, targetMs, nowMs - 24 * HOUR_MS, nowMs) ?? fallback24h;
+  };
 
   return (t) => {
     if (asc.length === 0) return fallbackKsd;
-    if (t <= nowMs + 12.5 * HOUR_MS) {
-      const refT = t - 12.5 * HOUR_MS;
-      const v = interpAscSeries(asc, refT, 6 * HOUR_MS);
-      if (v !== null) return v;
-      return nearestInWindow(asc, refT, nowMs - 24 * HOUR_MS, nowMs) ?? fallback24h;
+    if (t <= anchorMs + M2_PERIOD_MS) {
+      return valueAt(t - M2_PERIOD_MS);
     }
-    const tLag = t - 12.5 * HOUR_MS;
-    const cyclesAhead = Math.ceil((tLag - nowMs) / M2_PERIOD_MS);
-    const wrappedT = tLag - cyclesAhead * M2_PERIOD_MS;
-    const v = interpAscSeries(asc, wrappedT, 6 * HOUR_MS);
-    if (v !== null) return v;
-    return nearestInWindow(asc, wrappedT, nowMs - 24 * HOUR_MS, nowMs) ?? fallback24h;
+    const pos = (t - anchorMs) % M2_PERIOD_MS;
+    const raw = valueAt((anchorMs - M2_PERIOD_MS) + pos);
+    if (pos < SEAM_BLEND_MS) {
+      const seamVal = valueAt(anchorMs);
+      const alpha = 0.5 * (1 - Math.cos(Math.PI * (pos / SEAM_BLEND_MS)));
+      return seamVal * (1 - alpha) + raw * alpha;
+    }
+    return raw;
   };
 }
 
@@ -1165,7 +1176,25 @@ export function buildDunballTideLock({
     dunCurve.push({ ms: t, value: dunAstroAt(t) });
   }
 
-  const intervals = extractTideLockIntervals(dunCurve, getKsdThreshold, 0.03, { closeAtEnd: true });
+  const rawIntervals = extractTideLockIntervals(dunCurve, getKsdThreshold, 0.03, { closeAtEnd: true });
+  // Coalesce sub-45-min transient reopenings: in a 12.42h semidiurnal estuary, brief
+  // sensor oscillations on the ebb shoulder belong to the same physical high-tide lock.
+  const MERGE_UNLOCK_GAP_MS = 45 * 60000;
+  const intervals = [];
+  for (const iv of rawIntervals) {
+    const prev = intervals[intervals.length - 1];
+    if (prev && iv.startMs - prev.endMs < MERGE_UNLOCK_GAP_MS) {
+      prev.endMs = iv.endMs;
+      prev.durationMin = (prev.endMs - prev.startMs) / 60000;
+      if (iv.maxSea > prev.maxSea) {
+        prev.maxSea = iv.maxSea;
+        prev.maxSeaMs = iv.maxSeaMs;
+      }
+      prev.openAtEnd = iv.openAtEnd;
+    } else {
+      intervals.push({ ...iv });
+    }
+  }
   const isSummer = getSeasonalRegime(new Date(nowMs)).isSummer;
   const errTriplet = constants.dun_tr.lock_err_min?.[isSummer ? 'sum' : 'win'] || [54, 63, 63];
 
@@ -1294,7 +1323,7 @@ export function buildDunballTideLock({
       clippedAll.push({ startMs: cs, endMs: ce });
     }
   }
-  const clippedTides = clippedAll.slice(0, 8);
+  const clippedTides = clippedAll.slice(0, 16);
 
   const tides = clippedTides.map((c, idx) => {
     const sMs = roundSec(c.startMs);
@@ -1316,7 +1345,7 @@ export function buildDunballTideLock({
     const sliceStart = winStart + dIdx * 24 * HOUR_MS;
     const sliceEnd = sliceStart + 24 * HOUR_MS;
     let sliceMs = 0;
-    for (const c of clippedTides) {
+    for (const c of clippedAll) {
       const os = Math.max(c.startMs, sliceStart);
       const oe = Math.min(c.endMs, sliceEnd);
       if (oe > os) sliceMs += (oe - os);

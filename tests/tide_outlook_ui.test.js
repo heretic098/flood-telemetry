@@ -392,7 +392,11 @@ test('renderTideOutlookPanel renders States A, B, C, UNCLEAR, INSUFFICIENT_DATA,
   assert.ok(htmlA.includes('▼ DRAINING'));
   assert.ok(htmlA.includes('Lowest drain level fell 0.28 m over the last 4 tides (3.02 → 2.74 mAOD).'));
   assert.ok(htmlA.includes('tide-ratchet-svg'));
-  assert.ok(htmlA.includes('Next 48h: ≈ 11.8 h closed'));
+  assert.ok(htmlA.includes('HOURS CLOSED BY TIDE, NEXT 72H'));
+  assert.ok(htmlA.includes('Total (72h): ≈ 17.3 h closed'));
+  assert.ok(htmlA.includes('0–24h · Today'));
+  assert.ok(htmlA.includes('24–48h · Tomorrow'));
+  assert.ok(htmlA.includes('48–72h · Saturday'));
   assert.ok(htmlA.includes('Sea reference: Hinkley Point gauge (52106).'));
   assert.ok(!htmlA.includes('tide-budget-disclosure'), 'Desktop dashboard must render budget expanded');
   assert.ok(!htmlA.includes('WATCH FACTORS MET'), 'Dashboard mode must not render inspector Watch Factors sub-box');
@@ -401,7 +405,7 @@ test('renderTideOutlookPanel renders States A, B, C, UNCLEAR, INSUFFICIENT_DATA,
   // State A (Mobile Dashboard -> collapsible <details>)
   const htmlAMobile = renderTideOutlookPanel(makeStateFixture('A'), { mode: 'dashboard', isMobile: true });
   assert.ok(htmlAMobile.includes('<details class="tide-budget-disclosure">'));
-  assert.ok(htmlAMobile.includes('3-day tide-closure hours (≈ 11.8 h next 48h)'));
+  assert.ok(htmlAMobile.includes('Next 72h tide-closure hours (≈ 17.3 h total)'));
 
   // State B (Inspector + Elevated Watch + Active Closure + Sea Peak Estimate)
   const htmlBInsp = renderTideOutlookPanel(makeStateFixture('B'), {
@@ -527,6 +531,7 @@ test('renderTideOutlookPanel & renderTideWatchStrip never emit NaN or Infinity o
   broken.dunball_tide_lock.next_lock.start_uncertainty_min = Number.POSITIVE_INFINITY;
   broken.dunball_tide_lock.next_lock.end_uncertainty_min = Number.NaN;
   broken.dunball_tide_lock.next_lock.duration_uncertainty_min = Number.POSITIVE_INFINITY;
+  broken.dunball_tide_lock.budget.total_lock_h = Number.NaN;
   broken.dunball_tide_lock.budget.total_lock_48h = Number.NaN;
   broken.dunball_tide_lock.budget.days[0].total_lock_h = Number.POSITIVE_INFINITY;
   broken.dunball_tide_lock.budget.days[1].total_lock_h = Number.NaN;

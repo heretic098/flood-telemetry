@@ -370,6 +370,46 @@ test('Dunball tide lock: TIDE_LOCKED vs DISCHARGING, non-midnight rolling 24h da
   assert.equal(neapLock.dunball_tide_lock.budget.gravity_discharge_h, 72);
 });
 
+test('Dunball tide lock regression: non-periodic rising E9094 cycle never fragments ebb shoulder or drops Day 2 closures while BUILDING_TO_SPRINGS', () => {
+  // Reproduces Dec 2026 neap->spring condition where E9094 rose sharply before latest reading
+  // (~38 min before nowMs) while draining rapidly in prior ebb, previously causing sawtooth cliffs
+  // at M2 wrap boundaries and >8 interval slice truncation of Day 2.
+  const regNowMs = Date.parse('2026-12-04T17:38:37Z');
+  const lastReadMs = Date.parse('2026-12-04T17:00:00Z');
+  const e9094Readings = [];
+  for (let t = regNowMs - 24 * HOUR_MS; t <= lastReadMs; t += STEP_15M_MS) {
+    const hrsAgoFromLast = (lastReadMs - t) / HOUR_MS;
+    // Prior cycle ebb around Dec 4 04:00->12:30 (3.1m -> 1.12m), then sharp flood-fill 12:30->16:30 (1.12m -> 3.07m)
+    let val = 1.25;
+    if (hrsAgoFromLast <= 0.5) val = 2.80 + (hrsAgoFromLast / 0.5) * 0.27;
+    else if (hrsAgoFromLast <= 4.5) val = 3.07 - ((hrsAgoFromLast - 0.5) / 4.0) * 1.95;
+    else if (hrsAgoFromLast <= 12.0) val = 1.12 + ((hrsAgoFromLast - 4.5) / 7.5) * 0.25;
+    else if (hrsAgoFromLast <= 13.5) val = 1.37 + ((hrsAgoFromLast - 12.0) / 1.5) * 1.73;
+    else val = 2.60;
+    e9094Readings.push({ dateTime: makeIso(t), value: Number(val.toFixed(3)) });
+  }
+
+  const res = buildTidalIntelligence({
+    nowMs: regNowMs,
+    constants: CONSTANTS,
+    series: {
+      '52163': [{ dateTime: makeIso(regNowMs), value: 2.65 }],
+      E9094: e9094Readings
+    }
+  });
+  validateEnvelope(res, 'Dec 2026 BUILDING_TO_SPRINGS non-periodic E9094');
+  const b = res.dunball_tide_lock.budget;
+  assert.equal(b.tide_range_trend, 'BUILDING_TO_SPRINGS');
+  // Must have no micro-fragmentation (<45 min internal intervals) inflating interval count
+  for (let i = 1; i < b.tides.length; i++) {
+    const gapMin = (Date.parse(b.tides[i].start_at) - Date.parse(b.tides[i - 1].end_at)) / 60000;
+    assert.ok(gapMin >= 45, `Unexpected short reopen gap ${gapMin.toFixed(1)}m between tide ${i - 1} and ${i}`);
+  }
+  assert.ok(b.tides.length <= 8, `Expected clean semidiurnal locks, got ${b.tides.length}`);
+  assert.ok(b.days[2].total_lock_h > b.days[1].total_lock_h, `Expected Day 2 (${b.days[2].total_lock_h}h) > Day 1 (${b.days[1].total_lock_h}h) while building to springs`);
+  assert.equal(Number((b.days[0].total_lock_h + b.days[1].total_lock_h + b.days[2].total_lock_h).toFixed(2)), b.total_lock_h);
+});
+
 // ---------------------------------------------------------------------------
 // 4. KSD Ratchet (#79 / #93)
 // ---------------------------------------------------------------------------

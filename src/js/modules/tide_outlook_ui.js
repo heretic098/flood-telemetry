@@ -585,16 +585,21 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
     `;
   }
 
-  // Row 3: Hours closed by tide, next 3 days
+  // Row 3: Hours closed by tide, next 72h (rolling 24h windows)
   const budget = lock.budget;
   let row3Html = '';
   if (budget && Array.isArray(budget.days) && budget.days.length > 0) {
-    const h48Text = (typeof budget.total_lock_48h === 'number' && Number.isFinite(budget.total_lock_48h))
-      ? budget.total_lock_48h.toFixed(1)
+    const h72Text = (typeof budget.total_lock_h === 'number' && Number.isFinite(budget.total_lock_h))
+      ? budget.total_lock_h.toFixed(1)
       : '--';
+    const ROLLING_WINDOW_PREFIXES = ['0–24h · ', '24–48h · ', '48–72h · '];
     const daysHtml = budget.days.map((d) => {
       const hVal = typeof d.total_lock_h === 'number' && Number.isFinite(d.total_lock_h) ? d.total_lock_h : 0;
       const pct = Math.max(0, Math.min(100, (hVal / 24) * 100));
+      const windowPrefix = (typeof d.day_index === 'number' && ROLLING_WINDOW_PREFIXES[d.day_index])
+        ? ROLLING_WINDOW_PREFIXES[d.day_index]
+        : '';
+      const rawLabel = d.label || d.date || '';
       const stormRangeNote = (
         budget.storm_tail?.widened &&
         typeof d.storm_range_high_h === 'number' &&
@@ -606,7 +611,7 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
       return `
         <div class="tide-budget-day">
           <div class="tide-budget-day-top">
-            <span class="tide-budget-day-label">${escapeHTML(d.label || d.date || '')}</span>
+            <span class="tide-budget-day-label">${escapeHTML(windowPrefix)}${escapeHTML(rawLabel)}</span>
             <span class="tide-budget-day-val">≈ ${hVal.toFixed(1)} h${stormRangeNote}</span>
           </div>
           <div class="tide-budget-track">
@@ -623,8 +628,8 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
 
     const budgetInnerHtml = `
       <div class="tide-row3-hdr">
-        <span class="tide-row-eyebrow">HOURS CLOSED BY TIDE, NEXT 3 DAYS</span>
-        <span class="tide-budget-48h-pill">Next 48h: ≈ ${escapeHTML(h48Text)} h closed</span>
+        <span class="tide-row-eyebrow">HOURS CLOSED BY TIDE, NEXT 72H</span>
+        <span class="tide-budget-48h-pill">Total (72h): ≈ ${escapeHTML(h72Text)} h closed</span>
       </div>
       <div class="tide-budget-days">${daysHtml}</div>
       ${trendSentenceHtml ? `<div class="tide-budget-trend">${trendSentenceHtml}</div>` : ''}
@@ -636,7 +641,7 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
       row3Html = `
         <details class="tide-budget-disclosure">
           <summary class="tide-budget-toggle">
-            <span>3-day tide-closure hours (≈ ${escapeHTML(h48Text)} h next 48h)</span>
+            <span>Next 72h tide-closure hours (≈ ${escapeHTML(h72Text)} h total)</span>
             <span class="tide-budget-caret" aria-hidden="true">▸</span>
           </summary>
           <div class="tide-budget-disclosure-body">
@@ -650,8 +655,8 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
   } else {
     row3Html = `
       <div class="tide-row3-budget">
-        <div class="tide-row-eyebrow">HOURS CLOSED BY TIDE, NEXT 3 DAYS</div>
-        <div class="tide-muted-note">3-day astronomical closure budget temporarily unavailable.</div>
+        <div class="tide-row-eyebrow">HOURS CLOSED BY TIDE, NEXT 72H</div>
+        <div class="tide-muted-note">72-hour astronomical closure budget temporarily unavailable.</div>
       </div>
     `;
   }

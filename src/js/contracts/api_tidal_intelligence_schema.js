@@ -183,7 +183,7 @@ export const lockWindowSchema = object({
 });
 
 export const lockBudgetTideSchema = object({
-  tide_index: number({ min: 0, max: 7, integer: true }),
+  tide_index: number({ min: 0, max: 15, integer: true }),
   start_at: utcDate(),
   end_at: utcDate(),
   duration_min: minutes(),
@@ -206,7 +206,7 @@ export const lockBudgetDaySchema = object({
 
 export const lockBudgetSchema = object({
   window_h: enumValues([48, 72]),
-  tides: array(lockBudgetTideSchema, { minLength: 0, maxLength: 8 }),
+  tides: array(lockBudgetTideSchema, { minLength: 0, maxLength: 16 }),
   /** Server-computed daily bars (Today / Tomorrow / Day 3) so clients never re-aggregate tides[]. */
   days: array(lockBudgetDaySchema, { minLength: 2, maxLength: 3 }),
   astronomical_lock_h: hours(),
