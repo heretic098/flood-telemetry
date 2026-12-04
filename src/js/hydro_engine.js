@@ -3444,8 +3444,20 @@ export const ASSET_DEFINITIONS = Object.freeze({
  * and Ilfracombe (E72439) [v2.9.0].
  */
 export const COASTAL_GAUGE_BOUNDS = Object.freeze({
-  '52106': Object.freeze({ min: -8.0, max: 7.5 }),
-  E72439: Object.freeze({ min: -8.0, max: 7.5 })
+  '52106': Object.freeze({
+    id: '52106',
+    name: 'Hinkley Point Tide Gauge',
+    measure_id: '52106-level-tidal_level-i-15_min-mAOD',
+    min: -8.0,
+    max: 7.5
+  }),
+  E72439: Object.freeze({
+    id: 'E72439',
+    name: 'Ilfracombe Tide Gauge',
+    measure_id: 'E72439-level-tidal_level-Mean-15_min-mAOD',
+    min: -8.0,
+    max: 7.5
+  })
 });
 
 /**
@@ -5323,6 +5335,31 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     downstream_station_ids: Object.freeze(['52127', '52159', '52157', 'E9531', 'E9094'])
   })
 });
+
+/**
+ * Canonical 2×2 / page display order for rainfall catchment zones [RULE-SSOT-01]:
+ * Matches geographic Somerset layout & Main Overview moor progression:
+ *   Top-Left: tone_upland (NW) | Top-Right: moors_lowland (N/Central lowlands)
+ *   Bottom-Left: isle_upland (SW) | Bottom-Right: parrett_upland (SE)
+ */
+export const RAINFALL_ZONE_DISPLAY_ORDER = Object.freeze([
+  'tone_upland',
+  'moors_lowland',
+  'isle_upland',
+  'parrett_upland'
+]);
+
+/**
+ * Canonical display order for individual EA raingauges within each zone [RULE-SSOT-01]
+ * (explicit array because JS Object.keys() re-sorts numeric string keys before 'E14620').
+ * Lowland Moors follows Curry Moor (52147) -> Northmoor (52105) -> KSD (52227) -> Upper KSD (52102).
+ */
+export const RAINGAUGE_STATION_DISPLAY_ORDER = Object.freeze([
+  '52100', '45168', '52101', '45232', 'E14620', '51126',
+  '52147', '52105', '52227', '52102',
+  '52129',
+  '52148', '52103', '52149'
+]);
 
 function createRaingaugeStationEntry(def) {
   const stationUrl = `https://environment.data.gov.uk/flood-monitoring/id/stations/${def.id}`;

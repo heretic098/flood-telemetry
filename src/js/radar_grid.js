@@ -15,11 +15,12 @@
 
 import {
   RAINFALL_CATCHMENT_ZONES,
+  RAINFALL_ZONE_DISPLAY_ORDER,
   RADAR_RATE_PALETTE,
   DAILY_SOAK_PALETTE
 } from './hydro_engine.js';
 
-const ZONE_ORDER = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
+const ZONE_ORDER = RAINFALL_ZONE_DISPLAY_ORDER;
 const MASK_CODE_TO_ZONE = {
   '1': 'tone_upland',
   '2': 'parrett_upland',

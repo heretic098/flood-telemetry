@@ -1,4 +1,4 @@
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity } from './hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { createRefreshController } from './modules/refresh_controller.js';
@@ -418,22 +418,40 @@ const EVENT_STATE_SYMBOLS = Object.freeze({
   ALERT: '🔴'
 });
 
+const TOPOLOGY_NODE_IDS = new Set(
+  (Array.isArray(TOPOLOGY_NETWORK_CONFIG?.nodes) ? TOPOLOGY_NETWORK_CONFIG.nodes : [])
+    .map(n => n?.id)
+    .filter(Boolean)
+);
+
+function formatEventUtcTimestamp(ts) {
+  if (!ts) return null;
+  const parsed = new Date(ts);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return `${parsed.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} GMT`;
+}
+
 /**
- * Resolves display metadata for an event row using EVENT_ASSET_DISPLAY_NAMES
- * first and falling back to STATION_REGISTRY [RULE-SSOT-01].
+ * Resolves display metadata for an event row using EVENT_ASSET_DISPLAY_NAMES,
+ * ASSET_DEFINITIONS, STATION_REGISTRY, and TOPOLOGY_NODE_IDS [RULE-SSOT-01].
  * @param {object} ev
  * @returns {{ name: string, stationId: string|null, alertLevelMaod: number|null, topologyHref: string|null }}
  */
 export function resolveEventAssetMeta(ev) {
   const assetId = ev && ev.asset_id ? String(ev.asset_id) : '';
-  const station = assetId ? (STATION_REGISTRY[assetId] || null) : null;
-  const name = EVENT_ASSET_DISPLAY_NAMES[assetId]
-    || (station ? `${station.name} (${station.id})` : (assetId || 'Monitored Asset'));
-  const alertLevelMaod = typeof station?.alert_level_mAOD === 'number'
-    ? station.alert_level_mAOD
-    : (typeof station?.thresholds?.alert?.value === 'number' ? station.thresholds.alert.value : null);
-  const topologyHref = station?.id ? `/topology.html?station=${encodeURIComponent(station.id)}` : null;
-  return { name, stationId: station?.id || null, alertLevelMaod, topologyHref };
+  const directStation = assetId && Object.hasOwn(STATION_REGISTRY, assetId) ? STATION_REGISTRY[assetId] : null;
+  const assetDef = assetId && Object.hasOwn(ASSET_DEFINITIONS, assetId) ? ASSET_DEFINITIONS[assetId] : null;
+  const stationId = directStation?.id || assetDef?.primary_station || assetDef?.sea_station || assetDef?.upstream_station || null;
+  const station = directStation || (stationId && Object.hasOwn(STATION_REGISTRY, stationId) ? STATION_REGISTRY[stationId] : null);
+  const displayOverride = assetId && Object.hasOwn(EVENT_ASSET_DISPLAY_NAMES, assetId) ? EVENT_ASSET_DISPLAY_NAMES[assetId] : null;
+  const name = displayOverride
+    || (station ? `${station.name} (${station.id})` : (assetDef?.name || assetId || 'Monitored Asset'));
+  const rawAlert = directStation?.alert_level_mAOD ?? directStation?.thresholds?.alert?.value ?? null;
+  const alertLevelMaod = Number.isFinite(rawAlert) ? rawAlert : null;
+  const topologyHref = stationId && TOPOLOGY_NODE_IDS.has(stationId)
+    ? `/topology.html?station=${encodeURIComponent(stationId)}`
+    : null;
+  return { name, stationId, alertLevelMaod, topologyHref };
 }
 
 /**
@@ -459,22 +477,28 @@ export function renderEventsTimeline(events = []) {
     const assetName = assetMeta.name;
     const fromState = ev.from_state || 'NORMAL';
     const toState = ev.to_state || 'ALERT';
-    const fromSym = EVENT_STATE_SYMBOLS[fromState] || '⚪';
-    const toSym = EVENT_STATE_SYMBOLS[toState] || '🔴';
-    const isActive = ev.status === 'ACTIVE' || !ev.end_time;
+    const fromSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, fromState) ? EVENT_STATE_SYMBOLS[fromState] : '⚪');
+    const toSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, toState) ? EVENT_STATE_SYMBOLS[toState] : '🔴');
+    const statusStr = ev.status ? String(ev.status).toUpperCase() : '';
+    const isActive = statusStr === 'ACTIVE' || (!statusStr && !ev.end_time);
 
-    const peakStageStr = typeof ev.peak_stage_mAOD === 'number' ? `${ev.peak_stage_mAOD.toFixed(2)}m AOD` : 'Verified';
-    let thresholdDeltaHtml = '';
-    if (ev.asset_type === 'gauge' && typeof ev.peak_stage_mAOD === 'number' && typeof assetMeta.alertLevelMaod === 'number') {
-      const deltaM = ev.peak_stage_mAOD - assetMeta.alertLevelMaod;
-      const sign = deltaM >= 0 ? '+' : '';
-      const deltaClass = deltaM >= 0 ? 'event-threshold-over' : 'event-threshold-below';
-      thresholdDeltaHtml = `<span class="event-meta-item"><strong>Alert:</strong> <code>${escapeHTML(assetMeta.alertLevelMaod.toFixed(2))}m AOD</code> <span class="${deltaClass}">(${sign}${deltaM.toFixed(2)}m)</span></span>`;
+    const hasPeakStage = Number.isFinite(ev.peak_stage_mAOD);
+    const peakStageStr = hasPeakStage ? `${ev.peak_stage_mAOD.toFixed(2)}m AOD` : 'Verified';
+    let exceedanceNoteHtml = '';
+    let alertLevelItemHtml = '';
+    if (ev.asset_type === 'gauge' && hasPeakStage && Number.isFinite(assetMeta.alertLevelMaod)) {
+      const roundedDelta = Math.round((ev.peak_stage_mAOD - assetMeta.alertLevelMaod) * 100) / 100;
+      const safeDelta = Object.is(roundedDelta, -0) ? 0 : roundedDelta;
+      const isOver = safeDelta >= 0;
+      const deltaClass = isOver ? 'event-threshold-over' : 'event-threshold-below';
+      const deltaLabel = isOver
+        ? `(+${safeDelta.toFixed(2)}m above alert)`
+        : `(${safeDelta.toFixed(2)}m below alert)`;
+      exceedanceNoteHtml = ` <span class="${deltaClass}">${escapeHTML(deltaLabel)}</span>`;
+      alertLevelItemHtml = `<span class="event-meta-item"><strong>Alert Level:</strong> <span class="event-meta-neutral">${escapeHTML(assetMeta.alertLevelMaod.toFixed(2))}m AOD</span></span>`;
     }
-    const startStr = ev.start_time ? new Date(ev.start_time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' GMT' : 'N/A';
-    const endStr = (!isActive && ev.end_time)
-      ? new Date(ev.end_time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' GMT'
-      : null;
+    const startStr = formatEventUtcTimestamp(ev.start_time) || 'N/A';
+    const endStr = !isActive ? formatEventUtcTimestamp(ev.end_time) : null;
     const durStr = ev.duration_formatted || '0h 0m';
 
     const ce = ev.camera_evidence || null;
@@ -486,9 +510,9 @@ export function renderEventsTimeline(events = []) {
       ? `
         <a href="${escapeAttr(assetMeta.topologyHref)}"
            class="visual-evidence-btn event-telemetry-link"
-           title="Sensor-only record (no optical camera) — inspect live stage chart &amp; thresholds on Topology Map"
-           aria-label="Sensor-only record for ${escapeAttr(assetName)}: inspect live telemetry on Topology Map">
-          <span aria-hidden="true">📡</span> Sensor Telemetry <span aria-hidden="true">↗</span>
+           title="No optical camera at this gauge — open live stage chart &amp; thresholds on Topology Map"
+           aria-label="No optical camera for ${escapeAttr(assetName)}: inspect stage chart on Topology Map">
+          <span aria-hidden="true">📈</span> Stage Chart (No Cam) <span aria-hidden="true">↗</span>
         </a>
       `
       : `<span class="event-sensor-only-tag" title="No optical camera correlated to this transition">📡 Sensor-Only Record</span>`;
@@ -532,8 +556,8 @@ export function renderEventsTimeline(events = []) {
             <span class="event-meta-item"><strong>Started:</strong> ${escapeHTML(startStr)}</span>
             ${endStr ? `<span class="event-meta-item"><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
             <span class="event-meta-item"><strong>Duration:</strong> ${escapeHTML(durStr)}</span>
-            <span class="event-meta-item"><strong>Max Stage:</strong> <code>${escapeHTML(peakStageStr)}</code></span>
-            ${thresholdDeltaHtml}
+            <span class="event-meta-item"><strong>Max Stage:</strong> <code>${escapeHTML(peakStageStr)}</code>${exceedanceNoteHtml}</span>
+            ${alertLevelItemHtml}
           </div>
         </div>
         <div class="event-row-actions">
@@ -632,33 +656,23 @@ export async function refreshLiveDashboard() {
     if (measuresSummary && Object.keys(measuresSummary).length > 0) {
       const matrixBody = document.getElementById('modal-station-matrix');
       if (matrixBody) {
-        const STATION_NAMES = {
-          "52118-level-stage-i-15_min-mAOD": "Currymoor PS (River Tone)",
-          "52127-level-stage-i-15_min-mAOD": "Curry Moor Basin",
-          "52158-level-stage-i-15_min-mAOD": "Baltmoor Wall (Saltmoor)",
-          "52159-level-stage-i-15_min-mAOD": "Northmoor Main Drain",
-          "52233-level-stage-i-15_min-mAOD": "Monk's Leaze Upstream",
-          "52234-level-downstage-i-15_min-mAOD": "Monk's Leaze Downstream",
-          "52157-level-stage-i-15_min-mAOD": "Beer Wall Upstream (Sowy / Greylake)",
-          "E9094-level-stage-i-15_min-mAOD": "Dunball Inland KSD",
-          "52163-level-tidal_level-i-15_min-mAOD": "Dunball Tidal Parrett",
-          "52120-level-stage-i-15_min-mASD": "Huish Episcopi PS (River Yeo)",
-          "52152-level-stage-i-15_min-mASD": "Huish Episcopi PS (Longload Main Drain)",
-          "52153-level-stage-i-15_min-mASD": "Midelney (River Isle)",
-          "52155-level-sump_level-i-15_min-mAOD": "West Sedgemoor PS (Drain sump level)"
-        };
-
         const registryByMeasure = new Map();
         for (const st of Object.values(STATION_REGISTRY)) {
           if (!st || !st.name) continue;
-          if (st.measure_id) registryByMeasure.set(st.measure_id, st.name);
+          const label = st.id ? `${st.name} (${st.id})` : st.name;
+          if (st.measure_id) registryByMeasure.set(st.measure_id, label);
           if (Array.isArray(st.alt_measure_ids)) {
-            for (const altId of st.alt_measure_ids) registryByMeasure.set(altId, st.name);
+            for (const altId of st.alt_measure_ids) registryByMeasure.set(altId, label);
+          }
+        }
+        for (const coastal of Object.values(COASTAL_GAUGE_BOUNDS)) {
+          if (coastal && coastal.measure_id && coastal.name) {
+            registryByMeasure.set(coastal.measure_id, coastal.id ? `${coastal.name} (${coastal.id})` : coastal.name);
           }
         }
 
         matrixBody.innerHTML = Object.entries(measuresSummary).map(([measureId, timeStr]) => {
-          const name = STATION_NAMES[measureId] || registryByMeasure.get(measureId) || measureId;
+          const name = registryByMeasure.get(measureId) || measureId;
           const time = timeStr ? new Date(timeStr) : null;
           const timeFormatted = time ? time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A';
           const diffMins = time ? Math.max(0, Math.floor((Date.now() - time.getTime()) / 60000)) : 999;

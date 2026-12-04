@@ -19,6 +19,8 @@ import {
   RAINGAUGE_REGISTRY,
   PRECIPITATION_PALETTE,
   RAINFALL_CATCHMENT_ZONES,
+  RAINFALL_ZONE_DISPLAY_ORDER,
+  RAINGAUGE_STATION_DISPLAY_ORDER,
   RAINFALL_PERIOD_CONFIG,
   normalizeRainfallPeriod,
   classifyRainfallIntensity
@@ -31,7 +33,8 @@ import { escapeHTML, escapeAttr, applyFreshnessPill } from './modules/dom_utils.
 import { renderHyetographSparkline, bindHyetographEvents } from './sparkline.js';
 import { renderSpatialRadarSections } from './radar_grid.js';
 
-const RAINFALL_ZONE_ORDER = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
+const RAINFALL_ZONE_ORDER = RAINFALL_ZONE_DISPLAY_ORDER;
+const STATION_DISPLAY_RANK = new Map(RAINGAUGE_STATION_DISPLAY_ORDER.map((id, idx) => [id, idx]));
 
 let currentZoneFilter = 'all';
 let currentPeriod = '24h';
@@ -579,7 +582,13 @@ export function renderAllRaingaugesInline(rainfallData, zoneFilter = 'all') {
   return zonesToRender.map((zoneId) => {
     const zoneMeta = RAINFALL_CATCHMENT_ZONES[zoneId] || {};
     const zoneStats = catchments[zoneId] || {};
-    const zoneStations = stations.filter(s => s && s.catchment === zoneId);
+    const zoneStations = stations
+      .filter(s => s && s.catchment === zoneId)
+      .sort((a, b) => {
+        const rankA = STATION_DISPLAY_RANK.has(a.id) ? STATION_DISPLAY_RANK.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const rankB = STATION_DISPLAY_RANK.has(b.id) ? STATION_DISPLAY_RANK.get(b.id) : Number.MAX_SAFE_INTEGER;
+        return rankA - rankB;
+      });
     if (zoneStations.length === 0) return '';
 
     const activeCount = Number(zoneStats.active_station_count ?? zoneStations.filter(s => !s.is_stale).length);

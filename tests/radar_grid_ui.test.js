@@ -14,6 +14,7 @@ import {
   renderSpatialRadarSections,
   resetRadarGridStateForTests
 } from '../src/js/radar_grid.js';
+import { renderAllRaingaugesInline } from '../src/js/rainfall.js';
 
 function makeSyntheticPayloadWithRadar() {
   const db = new Database(':memory:');
@@ -97,6 +98,47 @@ test('Issue #75: renderSpatialRadarSections renders 1km grid, Replay 3h, Now sea
   assert.ok(rootEl.innerHTML.includes('Awaiting First Frame'));
   assert.ok(!rootEl.innerHTML.includes('id="somerset-radar-grid-svg"'));
   assert.ok(rootEl.innerHTML.includes('radar-catchment-card'), 'EA catchment cards remain live');
+
+  resetRadarGridStateForTests();
+});
+
+test('2. 2x2 radar catchment cards and inline raingauge groups place Lowland Moors / KSD in top-right and follow moor order', () => {
+  resetRadarGridStateForTests();
+  const rootEl = {
+    innerHTML: '',
+    querySelectorAll: () => [],
+    querySelector: () => null
+  };
+  globalThis.document = {
+    getElementById: (id) => (id === 'radar-spatial-root' ? rootEl : null)
+  };
+
+  renderSpatialRadarSections(makeSyntheticPayloadWithRadar(), 'all', null);
+
+  const cardsBlock = (rootEl.innerHTML.split('id="radar-catchments-2x2"')[1] || '').split('</section>')[0];
+  const zoneOrder = [...cardsBlock.matchAll(/data-zone="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(zoneOrder, ['tone_upland', 'moors_lowland', 'isle_upland', 'parrett_upland']);
+
+  const inlineHtml = renderAllRaingaugesInline({
+    period: '24h',
+    catchments: {},
+    stations: [
+      { id: '52102', name: 'Somerton', catchment: 'moors_lowland', series: [] },
+      { id: '52105', name: 'Rivers House', catchment: 'moors_lowland', series: [] },
+      { id: '52147', name: 'West Sedgemoor', catchment: 'moors_lowland', series: [] },
+      { id: '52227', name: 'Gold Corner', catchment: 'moors_lowland', series: [] },
+      { id: '52148', name: 'South Perrott', catchment: 'parrett_upland', series: [] },
+      { id: '52129', name: 'Chard Snowdon Hill', catchment: 'isle_upland', series: [] },
+      { id: '45168', name: 'Hockworthy', catchment: 'tone_upland', series: [] }
+    ]
+  }, 'all');
+
+  const renderedZoneSections = [...inlineHtml.matchAll(/data-zone-group="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(renderedZoneSections, ['tone_upland', 'moors_lowland', 'isle_upland', 'parrett_upland']);
+
+  const lowlandsBlock = inlineHtml.split('data-zone-group="moors_lowland"')[1].split('data-zone-group="isle_upland"')[0];
+  const lowlandsStations = [...lowlandsBlock.matchAll(/data-station-id="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(lowlandsStations, ['52147', '52105', '52227', '52102']);
 
   resetRadarGridStateForTests();
 });

@@ -308,11 +308,27 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
     assert.match(badgesEl.innerHTML, /🔵 TRANSITION END/);
   });
 
-  await t.test('11. Events timeline resolves STATION_REGISTRY gauge 52116 metadata, threshold delta, topology link, and bullet-free wrapping', () => {
+  await t.test('11. Events timeline resolves STATION_REGISTRY/ASSET_DEFINITIONS metadata, threshold deltas, non-topology guards, and XSS/prototype safety', () => {
     const meta = resolveEventAssetMeta({ asset_type: 'gauge', asset_id: '52116' });
     assert.equal(meta.name, 'Chiselborough (Upper Parrett) (52116)');
     assert.equal(meta.alertLevelMaod, 22.5);
     assert.equal(meta.topologyHref, '/topology.html?station=52116');
+
+    // Sensor-only ASSET_DEFINITIONS key resolves primary_station topology link
+    const beerWallMeta = resolveEventAssetMeta({ asset_type: 'spillway', asset_id: 'beer_wall' });
+    assert.equal(beerWallMeta.stationId, '52157');
+    assert.equal(beerWallMeta.topologyHref, '/topology.html?station=52157');
+
+    // Non-topology registered gauges (52152, 52155) must NOT emit broken topology links
+    const sumpMeta = resolveEventAssetMeta({ asset_type: 'gauge', asset_id: '52155' });
+    assert.equal(sumpMeta.stationId, '52155');
+    assert.equal(sumpMeta.topologyHref, null);
+    assert.equal(resolveEventAssetMeta({ asset_type: 'gauge', asset_id: '52152' }).topologyHref, null);
+
+    // Prototype key guard
+    const protoMeta = resolveEventAssetMeta({ asset_type: 'gauge', asset_id: 'constructor' });
+    assert.equal(protoMeta.stationId, null);
+    assert.equal(protoMeta.name, 'constructor');
 
     const prevDocument = global.document;
     global.document = {
@@ -325,26 +341,76 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
       })
     };
     try {
-      const section = renderEventsTimeline([{
-        id: 89,
-        asset_type: 'gauge',
-        asset_id: '52116',
-        from_state: 'NORMAL',
-        to_state: 'ALERT',
-        status: 'RESOLVED',
-        start_time: '2026-12-01T14:15:00.000Z',
-        end_time: '2026-12-01T23:30:00.000Z',
-        duration_formatted: '9h 15m',
-        peak_stage_mAOD: 22.6,
-        camera_evidence: null
-      }]);
+      const section = renderEventsTimeline([
+        {
+          id: 89,
+          asset_type: 'gauge',
+          asset_id: '52116',
+          from_state: 'NORMAL',
+          to_state: 'ALERT',
+          status: 'RESOLVED',
+          start_time: '2026-12-01T14:15:00.000Z',
+          end_time: '2026-12-01T23:30:00.000Z',
+          duration_formatted: '9h 15m',
+          peak_stage_mAOD: 22.6,
+          camera_evidence: null
+        },
+        {
+          id: 90,
+          asset_type: 'gauge',
+          asset_id: '52116',
+          from_state: 'NORMAL',
+          to_state: 'ALERT',
+          status: 'RESOLVED',
+          start_time: '2026-12-02T01:00:00.000Z',
+          end_time: null,
+          duration_formatted: '1h 0m',
+          peak_stage_mAOD: 22.499, // -0.001 below 22.50 -> rounds cleanly without '-0.00m'
+          camera_evidence: null
+        },
+        {
+          id: 91,
+          asset_type: 'gauge',
+          asset_id: '52155',
+          from_state: 'NORMAL',
+          to_state: 'ALERT',
+          status: 'ACTIVE',
+          start_time: '2026-12-02T03:00:00.000Z',
+          end_time: null,
+          duration_formatted: '0h 30m',
+          peak_stage_mAOD: Number.NaN,
+          camera_evidence: null
+        },
+        {
+          id: 92,
+          asset_type: 'gauge',
+          asset_id: '52116',
+          from_state: 'constructor',
+          to_state: '<img src=x onerror=alert(1)>',
+          status: 'CLOSED',
+          start_time: 'not-a-date',
+          end_time: '2026-12-02T05:00:00.000Z',
+          duration_formatted: '0h 15m',
+          peak_stage_mAOD: 22.4,
+          camera_evidence: null
+        }
+      ]);
       assert.match(section.innerHTML, /Chiselborough \(Upper Parrett\) \(52116\)/);
       assert.match(section.innerHTML, /22\.60m AOD/);
-      assert.match(section.innerHTML, /22\.50m AOD/);
-      assert.match(section.innerHTML, /\(\+0\.10m\)/);
+      assert.match(section.innerHTML, /\(\+0\.10m above alert\)/);
+      assert.match(section.innerHTML, /<strong>Alert Level:<\/strong> <span class="event-meta-neutral">22\.50m AOD<\/span>/);
+      assert.match(section.innerHTML, /\(-0\.10m below alert\)/);
       assert.match(section.innerHTML, /href="\/topology\.html\?station=52116"/);
-      assert.match(section.innerHTML, /Sensor Telemetry/);
+      assert.match(section.innerHTML, /Stage Chart \(No Cam\)/);
       assert.doesNotMatch(section.innerHTML, /<span>•<\/span>/);
+      assert.doesNotMatch(section.innerHTML, /-0\.00m/);
+      assert.doesNotMatch(section.innerHTML, /NaNm/);
+      assert.doesNotMatch(section.innerHTML, /Invalid Date/);
+      assert.doesNotMatch(section.innerHTML, /\[native code\]/);
+      assert.doesNotMatch(section.innerHTML, /<img src=x/);
+      assert.match(section.innerHTML, /Sensor-Only Record/); // 52155 without dead topology link
+      assert.match(section.innerHTML, /● ACTIVE/);
+      assert.match(section.innerHTML, /✓ ARCHIVED/);
     } finally {
       global.document = prevDocument;
     }
