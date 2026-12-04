@@ -136,7 +136,7 @@ function seedMultiDayTidalWindow(nowMs) {
   }
 
   seedSeries('52106-level-tidal_level-i-15_min-mAOD', hink);
-  seedSeries('E72439-level-tidal_level-i-15_min-mAOD', ilfa);
+  seedSeries('E72439-level-tidal_level-Mean-15_min-mAOD', ilfa);
   seedSeries('52163-level-tidal_level-i-15_min-mAOD', dunSea);
   seedSeries('E9094-level-stage-i-15_min-mAOD', ksd);
   seedSeries('E9531-level-stage-i-15_min-mAOD', brad);

@@ -314,7 +314,7 @@ test('5. Idempotent second run produces 0 new inserts and supports 429/5xx backo
 
     const parsedMeasure = parseBackfillArgs(['--measure=E72439,52163']);
     assert.deepEqual(resolveTargetMeasures(parsedMeasure), [
-      'E72439-level-tidal_level-i-15_min-mAOD',
+      'E72439-level-tidal_level-Mean-15_min-mAOD',
       '52163-level-tidal_level-i-15_min-mAOD'
     ]);
   } finally {

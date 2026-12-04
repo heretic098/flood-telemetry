@@ -2,7 +2,7 @@
 /**
  * Resumable Environment Agency Multi-Day Tidal & KSD Telemetry Backfill (OGL v3.0)
  *
- * Default mode backfills Ilfracombe coastal tide gauge (`E72439-level-tidal_level-i-15_min-mAOD`).
+ * Default mode backfills Ilfracombe coastal tide gauge (`E72439-level-tidal_level-Mean-15_min-mAOD`).
  * With `--all-tidal`, backfills all 8 gauges required by the v2.9.0 Tidal Intelligence engine:
  *   E72439, 52106, E9094, E9531, 52163, 52124, 52127, 52118.
  *
@@ -45,9 +45,9 @@ const DAY_MS = 86400000;
 const STEP_15M_MS = 15 * 60000;
 const GAP_THRESHOLD_MS = 30 * 60000;
 
-export const DEFAULT_ILFRACOMBE_MEASURE = 'E72439-level-tidal_level-i-15_min-mAOD';
+export const DEFAULT_ILFRACOMBE_MEASURE = 'E72439-level-tidal_level-Mean-15_min-mAOD';
 export const ALL_TIDAL_MEASURES = Object.freeze([
-  'E72439-level-tidal_level-i-15_min-mAOD',
+  'E72439-level-tidal_level-Mean-15_min-mAOD',
   '52106-level-tidal_level-i-15_min-mAOD',
   'E9094-level-stage-i-15_min-mAOD',
   'E9531-level-stage-i-15_min-mAOD',
@@ -58,7 +58,7 @@ export const ALL_TIDAL_MEASURES = Object.freeze([
 ]);
 
 const KNOWN_MEASURE_BY_STATION = Object.freeze({
-  E72439: 'E72439-level-tidal_level-i-15_min-mAOD',
+  E72439: 'E72439-level-tidal_level-Mean-15_min-mAOD',
   '52106': '52106-level-tidal_level-i-15_min-mAOD'
 });
 
@@ -318,7 +318,8 @@ async function fetchDayWithBackoff(url, fetchFn, { maxRetries = 3, backoffMs = 5
         headers: {
           'User-Agent': 'somerset-flood-telemetry/2.9',
           Accept: 'application/json'
-        }
+        },
+        signal: AbortSignal.timeout(15000)
       });
       if (res && (res.status === 429 || (res.status >= 500 && res.status < 600))) {
         if (attempt < maxRetries) {

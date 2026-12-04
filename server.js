@@ -326,7 +326,8 @@ const MEASURE_IDS = [
   // polled/backfilled into historical_telemetry, not yet a STATION_REGISTRY / topology station.
   '52106-level-tidal_level-i-15_min-mAOD',
   // Ilfracombe Tide Gauge (v2.9.0, Issue #78): coastal nowcast & Hinkley failover reference (ingest-only).
-  'E72439-level-tidal_level-i-15_min-mAOD'
+  // Live EA Flood Monitoring API publishes Ilfracombe as Mean 15-min mAOD (`-Mean-15_min-mAOD`), not `-i-`.
+  'E72439-level-tidal_level-Mean-15_min-mAOD'
 ];
 
 const TIDAL_INTELLIGENCE_MEASURES = Object.freeze([
@@ -334,7 +335,7 @@ const TIDAL_INTELLIGENCE_MEASURES = Object.freeze([
   'E9094-level-stage-i-15_min-mAOD',
   'E9531-level-stage-i-15_min-mAOD',
   '52106-level-tidal_level-i-15_min-mAOD',
-  'E72439-level-tidal_level-i-15_min-mAOD',
+  'E72439-level-tidal_level-Mean-15_min-mAOD',
   '52127-level-stage-i-15_min-mAOD',
   '52118-level-stage-i-15_min-mAOD',
   '52119-level-stage-i-15_min-mASD'
