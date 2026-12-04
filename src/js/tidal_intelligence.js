@@ -1786,14 +1786,23 @@ export function buildKsdRatchet({
         break;
       }
     }
+    let risingRun = 0;
+    for (let i = cycles.length - 1; i >= 0; i--) {
+      const st = cycles[i].stations.find((x) => x.station_id === id);
+      if (st && st.dh_ebb_m !== null && st.dh_ebb_m > nonDrainingTol) {
+        risingRun++;
+      } else {
+        break;
+      }
+    }
     const latestSt = cycles.length > 0 ? cycles[cycles.length - 1].stations.find((x) => x.station_id === id) : null;
     const latestDh = latestSt ? latestSt.dh_ebb_m : null;
 
     let trend = 'INSUFFICIENT_DATA';
     if (baselineStatus === 'CAPTURED' && latestDh !== null) {
-      if (run >= 2) trend = 'RATCHETING_UP';
-      else if (run === 1) trend = 'HOLDING';
-      else trend = 'DRAINING';
+      if (risingRun >= 2) trend = 'RATCHETING_UP';
+      else if (latestDh < -nonDrainingTol) trend = 'DRAINING';
+      else trend = 'HOLDING';
     }
 
     return {
@@ -1819,11 +1828,11 @@ export function buildKsdRatchet({
 
   let consensusReason;
   if (consensusTrend === 'RATCHETING_UP') {
-    consensusReason = 'Both E9094 and E9531 ebb floors failed to drain downward for 2+ consecutive tidal cycles.';
+    consensusReason = 'Both E9094 and E9531 ebb floors rose above tolerance (> 5 cm) for 2+ consecutive tidal cycles.';
   } else if (consensusTrend === 'DRAINING') {
     consensusReason = 'Both E9094 and E9531 ebb floors dropped between recent tidal closures.';
   } else if (consensusTrend === 'HOLDING') {
-    consensusReason = 'Both E9094 and E9531 ebb floors held steady on the latest tidal cycle.';
+    consensusReason = 'Both E9094 and E9531 ebb floors held steady between recent tidal closures.';
   } else if (consensusTrend === 'UNCLEAR') {
     consensusReason = 'Dunball (E9094) and Bradney (E9531) show differing or incomplete ebb-floor readings.';
   } else {

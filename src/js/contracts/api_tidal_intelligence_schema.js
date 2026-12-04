@@ -645,10 +645,18 @@ function checkRatchet(r, p, errors) {
       if (st && st.dh_ebb_m !== null && st.dh_ebb_m >= -tol) run++;
       else break;
     }
+    let risingRun = 0;
+    for (let i = r.cycles.length - 1; i >= 0; i--) {
+      const st = r.cycles[i].stations.find((x) => x.station_id === s.station_id);
+      if (st && st.dh_ebb_m !== null && st.dh_ebb_m > tol) risingRun++;
+      else break;
+    }
     if (s.consecutive_non_draining_cycles !== run) {
       errors.push(`${p}.summary[${s.station_id}].consecutive_non_draining_cycles (${s.consecutive_non_draining_cycles}) must equal recomputed trailing run (${run})`);
     }
-    if (s.trend === 'RATCHETING_UP' && run < 2) errors.push(`${p}.summary[${s.station_id}]: RATCHETING_UP requires >= 2 consecutive non-draining cycles`);
+    if (s.trend === 'RATCHETING_UP' && risingRun < 2) {
+      errors.push(`${p}.summary[${s.station_id}]: RATCHETING_UP requires >= 2 consecutive rising cycles (dh_ebb_m > non_draining_tolerance_m)`);
+    }
   }
   if (r.baseline_capture.status !== 'CAPTURED' && r.summary.some((s) => s.trend !== 'INSUFFICIENT_DATA')) {
     errors.push(`${p}.summary: trend must be INSUFFICIENT_DATA until baseline_capture.status is CAPTURED`);

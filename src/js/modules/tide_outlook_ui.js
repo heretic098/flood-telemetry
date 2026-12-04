@@ -335,23 +335,29 @@ function buildRatchetCopy(ratchet, validPoints) {
   }
 
   if (consensus === 'RATCHETING_UP') {
-    const runCount = s9094?.consecutive_non_draining_cycles || 2;
-    const deltas = validPoints
-      .map((p) => p.dhEbb)
-      .filter((d) => typeof d === 'number' && Number.isFinite(d))
-      .slice(-Math.min(3, Math.max(2, runCount)));
+    const tol = typeof ratchet.non_draining_tolerance_m === 'number' ? ratchet.non_draining_tolerance_m : 0.05;
+    const risingDeltas = [];
+    for (let i = validPoints.length - 1; i >= 0; i--) {
+      const d = validPoints[i].dhEbb;
+      if (typeof d === 'number' && Number.isFinite(d) && d > tol) {
+        risingDeltas.unshift(d);
+      } else {
+        break;
+      }
+    }
+    const deltas = risingDeltas.slice(-3);
     if (deltas.length >= 2) {
       const deltaStr = deltas.map((d) => fmtSignedMetres(d)).join(', ');
       return `Lowest drain level rose for ${deltas.length} tides in a row (${deltaStr} m).`;
     }
-    return ratchet.consensus_reason || 'Lowest drain level did not drop between recent tides.';
+    return ratchet.consensus_reason || 'Lowest drain level rose across recent tides.';
   }
 
   if (consensus === 'HOLDING') {
     if (validPoints.length >= 2) {
-      const first = validPoints[0].ebbFloor;
+      const prev = validPoints[validPoints.length - 2].ebbFloor;
       const last = validPoints[validPoints.length - 1].ebbFloor;
-      return `Lowest drain level held steady over the last ${validPoints.length} tides (${first.toFixed(2)} → ${last.toFixed(2)} mAOD).`;
+      return `Lowest drain level holding steady near ${last.toFixed(2)} mAOD (latest change ${fmtSignedMetres(last - prev)} m).`;
     }
     return ratchet.consensus_reason || 'Lowest drain level held steady over recent tides.';
   }

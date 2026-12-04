@@ -436,6 +436,15 @@ test('KSD ratchet: DRAINING, HOLDING, RATCHETING_UP, UNCLEAR, PENDING_BACKFILL, 
   validateEnvelope(holding, 'Ratchet HOLDING');
   assert.equal(holding.ksd_tidal_ratchet.consensus_trend, 'HOLDING');
 
+  // 2b. Multi-cycle steady baseflow (multiple flat/small-wobble cycles within +-0.05m must stay HOLDING, not RATCHETING_UP)
+  const steadyBaseflow = buildTidalIntelligence({
+    nowMs,
+    constants: CONSTANTS,
+    series: makeRatchetSeries(nowMs, [1.20, 1.20, 1.22, 1.20], [2.30, 2.31, 2.31, 2.33])
+  });
+  validateEnvelope(steadyBaseflow, 'Ratchet steady baseflow HOLDING');
+  assert.equal(steadyBaseflow.ksd_tidal_ratchet.consensus_trend, 'HOLDING');
+
   // 3. RATCHETING_UP (>= 2 consecutive non-draining cycles)
   const ratcheting = buildTidalIntelligence({
     nowMs,
