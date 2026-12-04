@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CameraModalController, isValidEventImageUrl } from '../src/js/modules/camera_modal.js';
+import { resolveEventAssetMeta, renderEventsTimeline } from '../src/js/app.js';
 import { renderCorridorRow } from '../src/js/roads.js';
 import { validateApiStatusPayload } from '../src/js/contracts/api_status_schema.js';
 
@@ -305,5 +306,47 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
     assert.doesNotMatch(badgesEl.innerHTML, /badge-night-vision/);
     assert.match(badgesEl.innerHTML, /badge-seq-end/);
     assert.match(badgesEl.innerHTML, /🔵 TRANSITION END/);
+  });
+
+  await t.test('11. Events timeline resolves STATION_REGISTRY gauge 52116 metadata, threshold delta, topology link, and bullet-free wrapping', () => {
+    const meta = resolveEventAssetMeta({ asset_type: 'gauge', asset_id: '52116' });
+    assert.equal(meta.name, 'Chiselborough (Upper Parrett) (52116)');
+    assert.equal(meta.alertLevelMaod, 22.5);
+    assert.equal(meta.topologyHref, '/topology.html?station=52116');
+
+    const prevDocument = global.document;
+    global.document = {
+      createElement: () => ({
+        className: '',
+        id: '',
+        attrs: {},
+        innerHTML: '',
+        setAttribute(k, v) { this.attrs[k] = String(v); }
+      })
+    };
+    try {
+      const section = renderEventsTimeline([{
+        id: 89,
+        asset_type: 'gauge',
+        asset_id: '52116',
+        from_state: 'NORMAL',
+        to_state: 'ALERT',
+        status: 'RESOLVED',
+        start_time: '2026-12-01T14:15:00.000Z',
+        end_time: '2026-12-01T23:30:00.000Z',
+        duration_formatted: '9h 15m',
+        peak_stage_mAOD: 22.6,
+        camera_evidence: null
+      }]);
+      assert.match(section.innerHTML, /Chiselborough \(Upper Parrett\) \(52116\)/);
+      assert.match(section.innerHTML, /22\.60m AOD/);
+      assert.match(section.innerHTML, /22\.50m AOD/);
+      assert.match(section.innerHTML, /\(\+0\.10m\)/);
+      assert.match(section.innerHTML, /href="\/topology\.html\?station=52116"/);
+      assert.match(section.innerHTML, /Sensor Telemetry/);
+      assert.doesNotMatch(section.innerHTML, /<span>•<\/span>/);
+    } finally {
+      global.document = prevDocument;
+    }
   });
 });

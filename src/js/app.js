@@ -419,6 +419,24 @@ const EVENT_STATE_SYMBOLS = Object.freeze({
 });
 
 /**
+ * Resolves display metadata for an event row using EVENT_ASSET_DISPLAY_NAMES
+ * first and falling back to STATION_REGISTRY [RULE-SSOT-01].
+ * @param {object} ev
+ * @returns {{ name: string, stationId: string|null, alertLevelMaod: number|null, topologyHref: string|null }}
+ */
+export function resolveEventAssetMeta(ev) {
+  const assetId = ev && ev.asset_id ? String(ev.asset_id) : '';
+  const station = assetId ? (STATION_REGISTRY[assetId] || null) : null;
+  const name = EVENT_ASSET_DISPLAY_NAMES[assetId]
+    || (station ? `${station.name} (${station.id})` : (assetId || 'Monitored Asset'));
+  const alertLevelMaod = typeof station?.alert_level_mAOD === 'number'
+    ? station.alert_level_mAOD
+    : (typeof station?.thresholds?.alert?.value === 'number' ? station.thresholds.alert.value : null);
+  const topologyHref = station?.id ? `/topology.html?station=${encodeURIComponent(station.id)}` : null;
+  return { name, stationId: station?.id || null, alertLevelMaod, topologyHref };
+}
+
+/**
  * Renders the Recent Telemetry State Transitions & Visual Evidence Ledger [Issue #24 / RULE-ENT-01]
  * @param {Array<object>} events
  * @returns {HTMLElement}
@@ -437,7 +455,8 @@ export function renderEventsTimeline(events = []) {
     </div>
   ` : validEvents.slice(0, 12).map(ev => {
     const assetTypeUpper = String(ev.asset_type || 'asset').toUpperCase().replace(/_/g, ' ');
-    const assetName = EVENT_ASSET_DISPLAY_NAMES[ev.asset_id] || ev.asset_id || 'Monitored Asset';
+    const assetMeta = resolveEventAssetMeta(ev);
+    const assetName = assetMeta.name;
     const fromState = ev.from_state || 'NORMAL';
     const toState = ev.to_state || 'ALERT';
     const fromSym = EVENT_STATE_SYMBOLS[fromState] || '⚪';
@@ -445,6 +464,13 @@ export function renderEventsTimeline(events = []) {
     const isActive = ev.status === 'ACTIVE' || !ev.end_time;
 
     const peakStageStr = typeof ev.peak_stage_mAOD === 'number' ? `${ev.peak_stage_mAOD.toFixed(2)}m AOD` : 'Verified';
+    let thresholdDeltaHtml = '';
+    if (ev.asset_type === 'gauge' && typeof ev.peak_stage_mAOD === 'number' && typeof assetMeta.alertLevelMaod === 'number') {
+      const deltaM = ev.peak_stage_mAOD - assetMeta.alertLevelMaod;
+      const sign = deltaM >= 0 ? '+' : '';
+      const deltaClass = deltaM >= 0 ? 'event-threshold-over' : 'event-threshold-below';
+      thresholdDeltaHtml = `<span class="event-meta-item"><strong>Alert:</strong> <code>${escapeHTML(assetMeta.alertLevelMaod.toFixed(2))}m AOD</code> <span class="${deltaClass}">(${sign}${deltaM.toFixed(2)}m)</span></span>`;
+    }
     const startStr = ev.start_time ? new Date(ev.start_time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' GMT' : 'N/A';
     const endStr = (!isActive && ev.end_time)
       ? new Date(ev.end_time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' GMT'
@@ -456,7 +482,16 @@ export function renderEventsTimeline(events = []) {
     const isNightOnly = Boolean(ce && ce.fallback_mode === 'NIGHT_TELEMETRY' && seqCount === 0);
     const hasOpticalFrames = Boolean(ce && !isNightOnly && (ce.image_url || seqCount > 0));
 
-    let actionBtnHtml = `<span class="event-sensor-only-tag" title="No optical camera correlated to this transition">📡 Sensor-Only Record</span>`;
+    let actionBtnHtml = assetMeta.topologyHref
+      ? `
+        <a href="${escapeAttr(assetMeta.topologyHref)}"
+           class="visual-evidence-btn event-telemetry-link"
+           title="Sensor-only record (no optical camera) — inspect live stage chart &amp; thresholds on Topology Map"
+           aria-label="Sensor-only record for ${escapeAttr(assetName)}: inspect live telemetry on Topology Map">
+          <span aria-hidden="true">📡</span> Sensor Telemetry <span aria-hidden="true">↗</span>
+        </a>
+      `
+      : `<span class="event-sensor-only-tag" title="No optical camera correlated to this transition">📡 Sensor-Only Record</span>`;
     if (hasOpticalFrames) {
       const countBadge = seqCount > 1 ? ` (${seqCount} frames)` : '';
       actionBtnHtml = `
@@ -494,12 +529,11 @@ export function renderEventsTimeline(events = []) {
             ${isActive ? '<span class="event-live-tag">● ACTIVE</span>' : '<span class="event-resolved-tag">✓ ARCHIVED</span>'}
           </div>
           <div class="event-meta-strip">
-            <span><strong>Started:</strong> ${escapeHTML(startStr)}</span>
-            ${endStr ? `<span>•</span><span><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
-            <span>•</span>
-            <span><strong>Duration:</strong> ${escapeHTML(durStr)}</span>
-            <span>•</span>
-            <span><strong>Max Stage:</strong> <code>${escapeHTML(peakStageStr)}</code></span>
+            <span class="event-meta-item"><strong>Started:</strong> ${escapeHTML(startStr)}</span>
+            ${endStr ? `<span class="event-meta-item"><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
+            <span class="event-meta-item"><strong>Duration:</strong> ${escapeHTML(durStr)}</span>
+            <span class="event-meta-item"><strong>Max Stage:</strong> <code>${escapeHTML(peakStageStr)}</code></span>
+            ${thresholdDeltaHtml}
           </div>
         </div>
         <div class="event-row-actions">
@@ -614,8 +648,17 @@ export async function refreshLiveDashboard() {
           "52155-level-sump_level-i-15_min-mAOD": "West Sedgemoor PS (Drain sump level)"
         };
 
+        const registryByMeasure = new Map();
+        for (const st of Object.values(STATION_REGISTRY)) {
+          if (!st || !st.name) continue;
+          if (st.measure_id) registryByMeasure.set(st.measure_id, st.name);
+          if (Array.isArray(st.alt_measure_ids)) {
+            for (const altId of st.alt_measure_ids) registryByMeasure.set(altId, st.name);
+          }
+        }
+
         matrixBody.innerHTML = Object.entries(measuresSummary).map(([measureId, timeStr]) => {
-          const name = STATION_NAMES[measureId] || measureId;
+          const name = STATION_NAMES[measureId] || registryByMeasure.get(measureId) || measureId;
           const time = timeStr ? new Date(timeStr) : null;
           const timeFormatted = time ? time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A';
           const diffMins = time ? Math.max(0, Math.floor((Date.now() - time.getTime()) / 60000)) : 999;
