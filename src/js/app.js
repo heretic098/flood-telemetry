@@ -169,6 +169,7 @@ export { getValidStageOrFallback };
 let isUserInspecting = false;
 let isRefreshing = false;
 let currentHoverRatio = null;
+let lastHandledHash = null;
 
 export const refreshController = createRefreshController({
   intervalMs: 60000,
@@ -791,7 +792,7 @@ export async function refreshLiveDashboard() {
       .filter(c => c.id && c.querySelector('.drawer-content.open'))
       .map(c => c.id)
   );
-  container.innerHTML = '';
+  const nextCards = document.createDocumentFragment();
 
   const evals = [];
   let isTideLocked = dunballSea >= dunballInland;
@@ -919,7 +920,7 @@ export async function refreshLiveDashboard() {
     }
   });
 
-  container.appendChild(createMoorCard({
+  nextCards.appendChild(createMoorCard({
     title: "Curry Moor System",
     cardId: "card-52118",
     stationId: "52118",
@@ -1052,7 +1053,7 @@ export async function refreshLiveDashboard() {
     }
   });
 
-  container.appendChild(createMoorCard({
+  nextCards.appendChild(createMoorCard({
     title: "Athelney Spillway (Inter-Moor Relief)",
     cardId: "card-52127",
     stationId: "52127",
@@ -1120,7 +1121,7 @@ export async function refreshLiveDashboard() {
   } catch (err) {
     console.error('[Card 1 Error: Curry Moor]', err);
     evals.push({ name: 'Curry Moor System', severity: 4, status: 'OFFLINE', isOffline: true });
-    container.appendChild(createMoorFallbackCard({
+    nextCards.appendChild(createMoorFallbackCard({
       title: 'Curry Moor System',
       cardId: 'card-52118',
       stationId: '52118',
@@ -1193,7 +1194,7 @@ export async function refreshLiveDashboard() {
     ]
   });
 
-  container.appendChild(createMoorCard({
+  nextCards.appendChild(createMoorCard({
     title: "Northmoor & Saltmoor",
     cardId: "card-52158",
     stationId: "52158",
@@ -1287,7 +1288,7 @@ export async function refreshLiveDashboard() {
   } catch (err) {
     console.error('[Card 2 Error: Northmoor & Saltmoor]', err);
     evals.push({ name: 'Northmoor & Saltmoor', severity: 4, status: 'OFFLINE', isOffline: true });
-    container.appendChild(createMoorFallbackCard({
+    nextCards.appendChild(createMoorFallbackCard({
       title: 'Northmoor & Saltmoor',
       cardId: 'card-52158',
       stationId: '52158',
@@ -1364,7 +1365,7 @@ export async function refreshLiveDashboard() {
     sillM: monksSill
   });
 
-  container.appendChild(createMoorCard({
+  nextCards.appendChild(createMoorCard({
     title: "Sowy Relief Channel",
     cardId: "card-52233",
     stationId: "52233",
@@ -1461,7 +1462,7 @@ export async function refreshLiveDashboard() {
   } catch (err) {
     console.error('[Card 3 Error: Sowy Channel]', err);
     evals.push({ name: 'Sowy Relief Channel', severity: 4, status: 'OFFLINE', isOffline: true });
-    container.appendChild(createMoorFallbackCard({
+    nextCards.appendChild(createMoorFallbackCard({
       title: 'Sowy Relief Channel & Sedgemoor Drain',
       cardId: 'card-52233',
       stationId: '52233',
@@ -1508,7 +1509,7 @@ export async function refreshLiveDashboard() {
     }
   });
 
-  container.appendChild(createMoorCard({
+  nextCards.appendChild(createMoorCard({
     title: "Dunball Sea Outfall",
     cardId: "card-52163",
     stationId: "52163",
@@ -1594,7 +1595,7 @@ export async function refreshLiveDashboard() {
   } catch (err) {
     console.error('[Card 4 Error: Dunball Sea Outfall]', err);
     evals.push({ name: 'Dunball Sea Outfall', severity: 4, status: 'OFFLINE', isOffline: true });
-    container.appendChild(createMoorFallbackCard({
+    nextCards.appendChild(createMoorFallbackCard({
       title: 'Dunball Clyse & Sea Outfall',
       cardId: 'card-52163',
       stationId: 'E9094',
@@ -1648,7 +1649,7 @@ export async function refreshLiveDashboard() {
     }
   });
 
-  container.appendChild(createMoorCard({
+  nextCards.appendChild(createMoorCard({
     title: "Langport Confluence & Tributaries",
     cardId: "card-52120",
     stationId: "52120",
@@ -1740,12 +1741,25 @@ export async function refreshLiveDashboard() {
   } catch (err) {
     console.error('[Card 5 Error: Langport Confluence]', err);
     evals.push({ name: 'Langport Confluence', severity: 4, status: 'OFFLINE', isOffline: true });
-    container.appendChild(createMoorFallbackCard({
+    nextCards.appendChild(createMoorFallbackCard({
       title: 'Langport Confluence & Tributaries',
       cardId: 'card-52120',
       stationId: '52120',
       error: err
     }));
+  }
+
+  // Render Telemetry State Transitions & Visual Evidence Ledger [Issue #24]
+  if (allCatalogEvents.length > 0) {
+    nextCards.appendChild(renderEventsTimeline(allCatalogEvents));
+  }
+
+  // Atomically swap rendered cards after all async fetches complete so #cards-container never collapses to 0px mid-scroll
+  if (typeof container.replaceChildren === 'function') {
+    container.replaceChildren(nextCards);
+  } else {
+    container.innerHTML = '';
+    container.appendChild(nextCards);
   }
 
   // Restore any technical telemetry drawers that were open prior to the 60s re-render
@@ -1754,11 +1768,6 @@ export async function refreshLiveDashboard() {
     const drawer = cardEl?.querySelector('.drawer-content');
     if (drawer) drawer.classList.add('open');
   });
-
-  // Render Telemetry State Transitions & Visual Evidence Ledger [Issue #24]
-  if (allCatalogEvents.length > 0) {
-    container.appendChild(renderEventsTimeline(allCatalogEvents));
-  }
 
   // Global Status Banner Render
   const globalStat = aggregateGlobalStatus(evals, isTideLocked);
@@ -1794,11 +1803,12 @@ export async function refreshLiveDashboard() {
   // Bind synchronized crosshair & tooltip event listeners across all cards
   bindSparklineEvents(container);
 
-  // Smooth-scroll and focus target card if URL hash is present (Issue #17 Deep Linking)
-  if (typeof window !== 'undefined' && window.location && window.location.hash) {
+  // Smooth-scroll and focus target card once per URL hash (Issue #17 Deep Linking)
+  if (typeof window !== 'undefined' && window.location && window.location.hash && window.location.hash !== lastHandledHash) {
     try {
       const hashTarget = document.querySelector(window.location.hash);
       if (hashTarget) {
+        lastHandledHash = window.location.hash;
         hashTarget.scrollIntoView({ behavior: 'smooth' });
         hashTarget.focus();
       }

@@ -83,6 +83,29 @@ test('RefreshController: setScrubbing defers refresh and triggers upon release',
   ctrl.destroy();
 });
 
+test('RefreshController: scrubbing mid-countdown pauses without deferring an immediate refresh on release', async () => {
+  let refreshCount = 0;
+  const ctrl = new RefreshController({
+    intervalMs: 60000,
+    onRefresh: async () => { refreshCount++; }
+  });
+
+  ctrl.start();
+  ctrl.setScrubbing(true);
+
+  // Wait > 1s so the 1s interval ticks while remainingSec is still 60s
+  await new Promise((resolve) => setTimeout(resolve, 1150));
+
+  assert.equal(ctrl.getState().refreshDeferred, false);
+  assert.equal(ctrl.getState().remainingSec, 60);
+
+  // Releasing scrubbing mid-countdown must NOT trigger an immediate refresh
+  ctrl.setScrubbing(false);
+  assert.equal(refreshCount, 0);
+
+  ctrl.destroy();
+});
+
 test('RefreshController: destroy stops timer and cleans up', () => {
   const ctrl = new RefreshController({ intervalMs: 10000 });
   ctrl.start();

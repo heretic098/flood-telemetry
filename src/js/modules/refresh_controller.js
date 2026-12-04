@@ -143,21 +143,24 @@ export class RefreshController {
     this.timer = setInterval(async () => {
       const isInspecting = this.isScrubbing || this.isUserInspectingFn();
 
-      // If user is currently inspecting or scrubbing, defer refresh
+      if (this.remainingSec > 1) {
+        if (!isInspecting) {
+          this.remainingSec--;
+        }
+        this.updateDisplay();
+        return;
+      }
+
+      // Countdown reached 0: if user is currently inspecting or scrubbing, defer refresh until release
       if (isInspecting) {
         this.refreshDeferred = true;
         this.updateDisplay();
         return;
       }
 
-      if (this.remainingSec > 1) {
-        this.remainingSec--;
-        this.updateDisplay();
-      } else {
-        this.remainingSec = Math.max(1, Math.round(this.intervalMs / 1000));
-        this.updateDisplay();
-        await this.triggerManualRefresh();
-      }
+      this.remainingSec = Math.max(1, Math.round(this.intervalMs / 1000));
+      this.updateDisplay();
+      await this.triggerManualRefresh();
     }, 1000);
   }
 
