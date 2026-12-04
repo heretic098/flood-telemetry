@@ -193,6 +193,8 @@
     <div class="alert-banner" id="alert-banner" role="status" aria-live="polite">
       INITIALIZING RIVER TOPOLOGY TELEMETRY...
     </div>
+
+    <div id="tide-watch-strip" class="tide-watch-strip-mount hidden" role="region" aria-label="Dunball Tide Watch"></div>
   </header>
 
   <main class="topology-page-container" role="main" aria-label="River Network Topology Interactive Map">
@@ -316,6 +318,9 @@
               <!-- Rendered dynamically -->
             </div>
           </div>
+
+          <!-- Dunball Tidal Closure Outlook (52163 / E9094 only) -->
+          <div id="node-tide-outlook-section" class="inspector-tide-outlook-section hidden"></div>
 
           <!-- Correlated Upland Rainfall Hyetograph (Stacked Above River Stage Hydrograph) -->
           <div class="inspector-hyetograph-section hidden" id="node-hyetograph-section" aria-label="Correlated Upland Tipping-Bucket Raingauge Hyetograph">

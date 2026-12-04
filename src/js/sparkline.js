@@ -745,21 +745,21 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
     const w = Math.max(x2 - x1, 2);
 
     if (currentRange === '7d' || currentRange === '30d') {
-      return `<rect x="${x1.toFixed(1)}" y="${marginTop}" width="${w.toFixed(1)}" height="4" fill="rgba(230, 97, 1, 0.85)" rx="1"><title>Tide-Locked Period (Estuary Sea Level >= Inland Drain)</title></rect>`;
+      return `<rect x="${x1.toFixed(1)}" y="${marginTop}" width="${w.toFixed(1)}" height="4" fill="rgba(230, 97, 1, 0.85)" rx="1"><title>Closed by Tide (Sea level higher than inland drain)</title></rect>`;
     } else {
-      return `<rect x="${x1.toFixed(1)}" y="${marginTop}" width="${w.toFixed(1)}" height="${height - marginTop - marginBottom}" fill="rgba(230, 97, 1, 0.25)" stroke="rgba(230, 97, 1, 0.4)" stroke-width="0.5"><title>Tide-Locked Window: Sea Head Seals Passive Flap Gates</title></rect>`;
+      return `<rect x="${x1.toFixed(1)}" y="${marginTop}" width="${w.toFixed(1)}" height="${height - marginTop - marginBottom}" fill="rgba(230, 97, 1, 0.25)" stroke="rgba(230, 97, 1, 0.4)" stroke-width="0.5"><title>Closed by Tide: High sea level pushes one-way outfall doors shut</title></rect>`;
     }
   }).join('');
 
   const primaryName = options.primaryName || 'Inland';
   const secondaryName = options.secondaryName || 'Sea';
-  const primaryColor = options.primaryColor || '#38bdf8';
+  const primaryColor = options.primaryColor || '#34d399';
   const secondaryColor = options.secondaryColor || '#0284c7';
-  const statusPillText = options.statusPill !== undefined ? options.statusPill : (isTideLocked ? '🔒 Tide-Locked Window' : '✓ Gravity Discharge');
+  const statusPillText = options.statusPill !== undefined ? options.statusPill : (isTideLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge');
   const showTideLock = options.showTideLock !== undefined ? options.showTideLock : true;
 
   const streamHeader = options.streamLabel || 
-    `<span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Inland KSD (E9094)</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span>`;
+    `<span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094)</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span>`;
 
   return `
     <div class="sparkline-wrapper">

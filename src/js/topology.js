@@ -42,10 +42,13 @@ import { createRefreshController } from './modules/refresh_controller.js';
 import { setupOfflineBanner as setupResilienceBanner } from './modules/network_resilience.js';
 import { applyFreshnessPill } from './modules/dom_utils.js';
 import { buildStaffGaugePanel, loadFrame } from './modules/staff_gauge_panel.js';
+import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
 
 import {
   renderInspectorSparkline,
-  bindInspectorSparklineEvents
+  bindInspectorSparklineEvents,
+  renderDualSparkline,
+  bindSparklineEvents
 } from './sparkline.js';
 
 // Threshold labels derived from the single source of truth [RULE-SSOT-01]
@@ -296,6 +299,16 @@ function deselectNode() {
   const content = document.getElementById('inspector-content');
   if (placeholder) placeholder.classList.remove('hidden');
   if (content) content.classList.add('hidden');
+  const tideOutlookSection = document.getElementById('node-tide-outlook-section');
+  if (tideOutlookSection) {
+    tideOutlookSection.classList.add('hidden');
+    tideOutlookSection.innerHTML = '';
+  }
+  document.getElementById('node-dunball-provenance')?.remove();
+  const titleRow = document.querySelector('.inspector-sparkline-section .sparkline-title-row');
+  if (titleRow) {
+    titleRow.innerHTML = '<span>24h Stage Hydrograph Trend</span><span class="sparkline-station-badge" id="node-sparkline-badge">--</span>';
+  }
 }
 
 function syncUrlState() {
@@ -649,6 +662,16 @@ async function loadTopologyData(isSilentRefresh = false) {
     setCameraEventsCatalog(mergedCatalog);
 
     updateHeaderBanner();
+    const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
+    mountTideWatchStrip(document.getElementById('tide-watch-strip'), ti, {
+      onInspectDunball: () => {
+        inspectNode('52163', false);
+        const drawer = document.getElementById('node-inspector-drawer');
+        if (drawer && typeof drawer.scrollIntoView === 'function') {
+          drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
     renderSVGNetwork();
 
     if (selectedNodeId) {
@@ -660,6 +683,16 @@ async function loadTopologyData(isSilentRefresh = false) {
       topologyData = { nodes: DEFAULT_TOPOLOGY_NODES, edges: DEFAULT_TOPOLOGY_EDGES };
     }
     updateHeaderBanner();
+    const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
+    mountTideWatchStrip(document.getElementById('tide-watch-strip'), ti, {
+      onInspectDunball: () => {
+        inspectNode('52163', false);
+        const drawer = document.getElementById('node-inspector-drawer');
+        if (drawer && typeof drawer.scrollIntoView === 'function') {
+          drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
     renderSVGNetwork();
   }
 }
@@ -1287,7 +1320,7 @@ export function getNodeStatusVisual(node) {
       return { stroke: '#f59e0b', fill: '#78350f', symbol: '⚠️', label: 'STORM SURGE ALERT', badgeClass: 'badge-near-crest', sparklineColor: '#f59e0b' };
     }
     if (node.status === 'SLACK_RESTRICTED' || node.status === 'TIDE_LOCKED' || node.is_tide_locked) {
-      return { stroke: '#64748b', fill: '#1e293b', symbol: '🕒', label: 'TIDE-LOCKED', badgeClass: 'badge-tide-locked', sparklineColor: '#0284c7' };
+      return { stroke: '#64748b', fill: '#1e293b', symbol: '🕒', label: 'CLOSED BY TIDE', badgeClass: 'badge-tide-locked', sparklineColor: '#0284c7' };
     }
     return { stroke: '#0284c7', fill: '#0c4a6e', symbol: '🟢', label: 'DISCHARGING', badgeClass: 'badge-secure', sparklineColor: '#0284c7' };
   }
@@ -1320,13 +1353,13 @@ export function getNodeStatusVisual(node) {
       return { stroke: '#ef4444', fill: '#7f1d1d', symbol: '🔴', label: 'REVERSE LOCK', badgeClass: 'badge-overtopping' };
     case 'SLACK_RESTRICTED':
     case 'TIDE_LOCKED':
-      return { stroke: '#64748b', fill: '#1e293b', symbol: '🕒', label: 'TIDE-LOCKED', badgeClass: 'badge-tide-locked', sparklineColor: node.id === 'E9094' ? '#38bdf8' : '#0284c7' };
+      return { stroke: '#64748b', fill: '#1e293b', symbol: '🕒', label: 'CLOSED BY TIDE', badgeClass: 'badge-tide-locked', sparklineColor: node.id === 'E9094' ? '#34d399' : '#0284c7' };
     case 'CLOSED':
       return { stroke: '#64748b', fill: '#1e293b', symbol: '⛔', label: 'CLOSED', badgeClass: 'badge-tide-locked' };
     case 'SECURE':
     case 'NORMAL':
     default:
-      return { stroke: '#10b981', fill: '#064e3b', symbol: '🟢', label: 'SECURE', badgeClass: 'badge-secure', sparklineColor: node.id === 'E9094' ? '#38bdf8' : '#10b981' };
+      return { stroke: '#10b981', fill: '#064e3b', symbol: '🟢', label: 'SECURE', badgeClass: 'badge-secure', sparklineColor: node.id === 'E9094' ? '#34d399' : '#10b981' };
   }
 }
 
@@ -1441,6 +1474,7 @@ function inspectNode(nodeId, restoreFocus = false) {
   const crestLabel = document.getElementById('node-crest-label');
   const crestVal = document.getElementById('node-crest-val');
   const clearancePill = document.getElementById('node-clearance-pill');
+  const trackSection = document.getElementById('node-track-section');
   const trackMin = document.getElementById('node-track-min');
   const trackMax = document.getElementById('node-track-max');
   const progressbar = document.getElementById('node-progressbar');
@@ -1517,6 +1551,9 @@ function inspectNode(nodeId, restoreFocus = false) {
   });
   const durTimer = activeEvent?.duration_formatted ? ` • ⏱️ ${activeEvent.duration_formatted}` : '';
 
+  const isDunballTidalNode = node.id === '52163' || node.id === 'E9094';
+  if (trackSection) trackSection.classList.toggle('hidden', isDunballTidalNode);
+
   if (isRelativeGauge && stage !== null && datum !== undefined) {
     const channelDepth = Math.max(0, stage - datum);
     if (stageNum) stageNum.innerText = channelDepth.toFixed(2);
@@ -1557,11 +1594,15 @@ function inspectNode(nodeId, restoreFocus = false) {
     if (stage !== null) {
       const delta = stage - effectiveCrest;
       if (node.node_type === 'tidal_outfall' && delta < 0) {
+        const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
         const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
-        const inlandStage = typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (typeof inlandNode?.stage_mAOD === 'number' ? inlandNode.stage_mAOD : 2.38);
-        const isTideLocked = stage >= inlandStage;
+        const inlandFallback = STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62;
+        const inlandStage = typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (typeof inlandNode?.stage_mAOD === 'number' ? inlandNode.stage_mAOD : inlandFallback);
+        const isTideLocked = ti?.dunball_tide_lock
+          ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
+          : (stage >= inlandStage);
         if (isTideLocked) {
-          clearanceText = `🕒 Tide-Locked (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
+          clearanceText = `🕒 Closed by Tide (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
           if (clearancePill) clearancePill.className = 'clearance-pill pill-tide-locked';
         } else {
           clearanceText = `✓ Discharging (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
@@ -1658,31 +1699,36 @@ function inspectNode(nodeId, restoreFocus = false) {
         </div>
       `;
     } else if (node.id === '52163' || node.id === 'E9094') {
+      const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
       const seaNode = topologyData?.nodes?.find(n => n.id === '52163');
       const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
-      const seaVal = node.id === '52163' ? stage : (typeof node.sea_stage_mAOD === 'number' ? node.sea_stage_mAOD : (seaNode?.stage_mAOD ?? 2.95));
-      const inlandVal = node.id === 'E9094' ? stage : (typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (inlandNode?.stage_mAOD ?? 2.38));
-      const isTideLocked = (typeof seaVal === 'number' && typeof inlandVal === 'number') ? (seaVal >= inlandVal) : (node.status === 'SLACK_RESTRICTED');
-      const headDiff = (typeof inlandVal === 'number' && typeof seaVal === 'number') ? (inlandVal - seaVal) : 0;
-      const doorStateText = isTideLocked ? '🕒 TIDE-LOCKED (SEA HEAD)' : '🟢 GRAVITY DISCHARGE OPEN';
-      const doorStateColor = isTideLocked ? '#64748b' : '#0284c7';
+      const seaFallback = STATION_REGISTRY['52163']?.fallback_stage_mAOD ?? 0.84;
+      const inlandFallback = STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62;
+      const seaVal = node.id === '52163' ? stage : (typeof node.sea_stage_mAOD === 'number' ? node.sea_stage_mAOD : (seaNode?.stage_mAOD ?? seaFallback));
+      const inlandVal = node.id === 'E9094' ? stage : (typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (inlandNode?.stage_mAOD ?? inlandFallback));
+      const isTideLocked = ti?.dunball_tide_lock
+        ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
+        : ((typeof seaVal === 'number' && typeof inlandVal === 'number') ? (seaVal >= inlandVal) : (node.status === 'SLACK_RESTRICTED'));
+      const doorStateText = isTideLocked ? '🕒 CLOSED BY TIDE' : '🟢 OPEN';
+      const doorStateColor = isTideLocked ? '#e2e8f0' : '#34d399';
+      const outfallStatusText = isTideLocked ? 'Sea > KSD (Shut)' : 'KSD > Sea (Open)';
+      const nextLock = ti?.dunball_tide_lock?.next_lock || null;
+      const nextClosureText = nextLock && typeof nextLock.duration_min === 'number'
+        ? `≈ ${Math.round(nextLock.duration_min)} min`
+        : '--';
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">Dunball Sea Door State</span>
-          <strong class="stat-val" style="color: ${doorStateColor}; font-size:0.82rem;">${doorStateText}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">Head Differential (${renderJargonTerm('KSD')} ➔ Sea)</span>
-          <strong class="stat-val" style="font-size:0.82rem; font-family:monospace; color:${isTideLocked ? '#fbbf24' : '#38bdf8'};">${formatHeadDelta(headDiff)} (${inlandVal?.toFixed(2) ?? '--'}m ➔ ${seaVal?.toFixed(2) ?? '--'}m)</strong>
-        </div>
         <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Tidal Outfall Hydrostatics</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-weight:normal; color:#cbd5e1;">
-            ${isTideLocked
-              ? `High tide in Parrett Estuary (${seaVal?.toFixed(2)}mAOD) exceeds inland King's Sedgemoor Drain (${renderJargonTerm('KSD')}) (${inlandVal?.toFixed(2)}mAOD). Passive flap doors shut under reverse hydrostatic head.`
-              : `Estuary tide (${seaVal?.toFixed(2)}mAOD) is below inland ${renderJargonTerm('KSD')} (${inlandVal?.toFixed(2)}mAOD). Positive head opens Dunball flap ${renderJargonTerm('Clyse')} for gravity evacuation.`}
-          </strong>
+          <span class="stat-title">Dunball Sea Door State</span>
+          <strong class="stat-val" style="color: ${doorStateColor}; font-size:0.84rem;">${doorStateText}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-title">Tidal Outfall Status</span>
+          <strong class="stat-val" style="font-size:0.82rem; color:#f8fafc;">${outfallStatusText}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-title">Next Closure by Tide</span>
+          <strong class="stat-val" style="font-size:0.82rem; color:#f8fafc;">${escapeHTML(nextClosureText)}</strong>
         </div>
       `;
     } else if (isPolder) {
@@ -1985,7 +2031,29 @@ function inspectNode(nodeId, restoreFocus = false) {
     }
   }
 
-  if (sparklineBadge) sparklineBadge.innerText = `Gauge ${node.id}`;
+  const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
+  const tideOutlookSection = document.getElementById('node-tide-outlook-section');
+  if (tideOutlookSection) {
+    if (isDunballTidalNode) {
+      const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+      tideOutlookSection.innerHTML = renderTideOutlookPanel(ti, { mode: 'inspector', isMobile });
+      tideOutlookSection.classList.remove('hidden');
+    } else {
+      tideOutlookSection.classList.add('hidden');
+      tideOutlookSection.innerHTML = '';
+    }
+  }
+
+  const titleRow = document.querySelector('.inspector-sparkline-section .sparkline-title-row');
+  if (titleRow) {
+    if (isDunballTidalNode) {
+      titleRow.innerHTML = '<span>24h Level Chart — Sea Tide (52163) &amp; Inland KSD (E9094)</span><span class="sparkline-legend-tag">Shaded = Closed by Tide</span>';
+    } else {
+      titleRow.innerHTML = `<span>24h Stage Hydrograph Trend</span><span class="sparkline-station-badge" id="node-sparkline-badge">Gauge ${escapeHTML(node.id)}</span>`;
+    }
+  } else if (sparklineBadge) {
+    sparklineBadge.innerText = `Gauge ${node.id}`;
+  }
 
   // Render Sparkline
   if (sparklineBox) {
@@ -1994,6 +2062,45 @@ function inspectNode(nodeId, restoreFocus = false) {
 
     const historyMeasures = historyData?.measures || {};
     const statusMeasures = statusData?.measures || {};
+
+    if (isDunballTidalNode) {
+      const seaKey = Object.keys(historyMeasures).find(k => k.startsWith('52163-')) ||
+                     Object.keys(statusMeasures).find(k => k.startsWith('52163-')) ||
+                     '52163-level-tidal_level-i-15_min-mAOD';
+      const inlandKey = Object.keys(historyMeasures).find(k => k.startsWith('E9094-')) ||
+                        Object.keys(statusMeasures).find(k => k.startsWith('E9094-')) ||
+                        'E9094-level-stage-i-15_min-mAOD';
+      const seaRaw = historyMeasures[seaKey] || statusMeasures[seaKey] || [];
+      const inlandRaw = historyMeasures[inlandKey] || statusMeasures[inlandKey] || [];
+      const toDualSeries = (arr) => (Array.isArray(arr) ? arr : [])
+        .filter(r => r && typeof r.value === 'number' && Number.isFinite(r.value))
+        .slice(0, 96)
+        .map(r => ({ value: r.value, time: r.dateTime || '' }))
+        .reverse();
+      const seaSeries = toDualSeries(seaRaw);
+      const inlandSeries = toDualSeries(inlandRaw);
+      const seaNode = topologyData?.nodes?.find(n => n.id === '52163');
+      const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
+      const seaFallback = STATION_REGISTRY['52163']?.fallback_stage_mAOD ?? 0.84;
+      const inlandFallback = STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62;
+      const seaVal = node.id === '52163' ? stage : (seaNode?.stage_mAOD ?? seaFallback);
+      const inlandVal = node.id === 'E9094' ? stage : (inlandNode?.stage_mAOD ?? inlandFallback);
+      const dualLocked = ti?.dunball_tide_lock
+        ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
+        : (typeof seaVal === 'number' && typeof inlandVal === 'number' ? seaVal >= inlandVal : node.status === 'SLACK_RESTRICTED');
+
+      sparklineBox.innerHTML = renderDualSparkline(seaSeries, inlandSeries, dualLocked, {
+        secondaryName: 'Sea',
+        primaryName: 'Inland',
+        secondaryColor: '#0284c7',
+        primaryColor: '#34d399',
+        showTideLock: true,
+        currentRange: '24h',
+        statusPill: dualLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge',
+        streamLabel: `<span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094)</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span>`
+      });
+      bindSparklineEvents(sparklineBox, { refreshController });
+    } else {
     const measureKey = Object.keys(historyMeasures).find(k => k.startsWith(`${node.id}-`)) ||
                        Object.keys(statusMeasures).find(k => k.startsWith(`${node.id}-`)) ||
                        `${node.id}-level-stage-i-15_min-mAOD`;
@@ -2035,6 +2142,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         }
       })();
     }
+    }
   }
 
   if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -2043,7 +2151,29 @@ function inspectNode(nodeId, restoreFocus = false) {
   }
 
   if (narrative) {
-    narrative.innerHTML = getInspectorNarrative(node, stage, crest);
+    if (isDunballTidalNode) {
+      const seaNode = topologyData?.nodes?.find(n => n.id === '52163');
+      const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
+      const seaVal = node.id === '52163' ? stage : (typeof node.sea_stage_mAOD === 'number' ? node.sea_stage_mAOD : (seaNode?.stage_mAOD ?? null));
+      const inlandVal = node.id === 'E9094' ? stage : (typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (inlandNode?.stage_mAOD ?? null));
+      const lockState = ti?.dunball_tide_lock;
+      const isTideLocked = lockState
+        ? (lockState.status === 'TIDE_LOCKED')
+        : (typeof seaVal === 'number' && typeof inlandVal === 'number' ? seaVal >= inlandVal : node.status === 'SLACK_RESTRICTED');
+      const seaStr = typeof seaVal === 'number' ? `${seaVal.toFixed(2)} mAOD` : '--';
+      const inlandStr = typeof inlandVal === 'number' ? `${inlandVal.toFixed(2)} mAOD` : '--';
+      let summaryText = isTideLocked
+        ? `Sea level at Dunball (${seaStr}) is higher than the inland ${renderJargonTerm('KSD')} (${inlandStr}), holding the one-way outfall doors shut.`
+        : `Inland ${renderJargonTerm('KSD')} stage (${inlandStr}) sits ${typeof seaVal === 'number' && typeof inlandVal === 'number' ? (inlandVal - seaVal).toFixed(2) : '--'} m above sea level (${seaStr}), allowing gravity discharge through the Dunball outfall doors until the next incoming tide.`;
+      if (lockState?.compound_overtopping_setup?.watch_active) {
+        const lock48h = lockState.budget?.total_lock_48h;
+        const lock48hStr = typeof lock48h === 'number' ? ` (≈ ${lock48h.toFixed(1)} h over the next 48 h)` : '';
+        summaryText += ` High inland water levels and long tidal closures${lock48hStr} coincide.`;
+      }
+      narrative.innerHTML = summaryText;
+    } else {
+      narrative.innerHTML = getInspectorNarrative(node, stage, crest);
+    }
     narrative.className = `inspector-narrative status-border-${node.status.toLowerCase().replace('_', '-')}`;
   }
 
@@ -2138,6 +2268,25 @@ function inspectNode(nodeId, restoreFocus = false) {
         </span>
       </div>
     `).join('');
+  }
+
+  const provSection = document.getElementById('node-provenance-section');
+  document.getElementById('node-dunball-provenance')?.remove();
+  if (provSection && isDunballTidalNode) {
+    const isFailover = ti?.coastal_nowcast?.reference?.mode === 'FAILOVER';
+    const refText = isFailover
+      ? 'Ilfracombe (E72439) — backup gauge active while Hinkley Point (52106) is not updating.'
+      : 'Hinkley Point (52106).';
+    const dunballProv = document.createElement('div');
+    dunballProv.id = 'node-dunball-provenance';
+    dunballProv.className = 'dunball-provenance-note';
+    dunballProv.innerHTML = `
+      <p class="dunball-prov-ref"><strong>Coast reference gauge in use:</strong> ${escapeHTML(refText)}</p>
+      <p>Tide predictions are built from 5 years of Bristol Channel tide records; door timings were checked against a year of local Dunball readings (usually within ±18–24 min in summer, or up to ~1 hour in winter when drain levels change fast).</p>
+      <p class="dunball-prov-attr">Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0).</p>
+      <p class="dunball-prov-attr">Tidal reference constants derived from UK National Tide Gauge Network (EA / NTSLF / BODC) data (OGL v3.0).</p>
+    `;
+    provSection.appendChild(dunballProv);
   }
 
   const footerLinks = document.getElementById('node-footer-links');
@@ -2273,7 +2422,7 @@ export function getInspectorNarrative(node, stage, crest) {
     return `REVERSE LOCK (inferred): the Sowy level (52234) is above the River Parrett level (52233) at Monk's Leaze Clyse, so the clyse is expected to be shut against back-flow. Stage now ${stageStr}. Gate position is not broadcast.`;
   }
   if (node.status === 'SLACK_RESTRICTED') {
-    return `TIDE-LOCKED: High estuarine sea tide in Parrett Estuary exceeds inland drain level. Flap sluices shut tightly under hydrostatic backpressure.`;
+    return `CLOSED BY TIDE: Sea level in the Parrett Estuary is higher than the inland drain, pushing the one-way outfall doors shut until the tide drops.`;
   }
   return `NOMINAL / SECURE: Telemetry is live & active (96 readings synced today). River stage (${stageStr}) is in steady summer baseflow, securely below the alert threshold (${crestStr}).`;
 }

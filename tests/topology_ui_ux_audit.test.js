@@ -826,7 +826,7 @@ test('UI/UX Audit 6.5 (Issue #9): Frontend Progressive Disclosure Wiring (Levels
   // Level 0: Consequence Badges
   assert.ok(topologyJs.includes('PASSABLE') && topologyJs.includes('IMPASSABLE'), 'topology.js must handle road consequence states');
   assert.ok(topologyJs.includes('DUTY PUMPING') && topologyJs.includes('MOBILE ORDERED'), 'topology.js must handle polder consequence states');
-  assert.ok(topologyJs.includes('TIDE-LOCKED') && topologyJs.includes('DISCHARGING'), 'topology.js must handle tidal outfall consequence states');
+  assert.ok(topologyJs.includes('CLOSED BY TIDE') && topologyJs.includes('DISCHARGING'), 'topology.js must handle tidal outfall consequence states');
 
   // Level 1: Centimetre Rule Clearance, Trend Vectors, and Duration Timers
   assert.ok(topologyJs.includes('computeTrendVector'), 'topology.js must use computeTrendVector');
@@ -1348,5 +1348,71 @@ test('UI/UX Audit 7.2 (Issue #67 Fixes): Catchment/rainfall filter isolation, hy
     assert.equal(tooltipB.style.transform, 'none');
   } finally {
     globalThis.document = prevDocument;
+  }
+});
+
+test('UI/UX Audit 8.1 (v2.9.0 Dunball Tidal Closure Outlook): Cross-view mounts, touch targets, cleanup & banned-copy guard', () => {
+  const roadsHtml = fs.readFileSync(path.resolve('src/roads.html'), 'utf8');
+  const roadsJs = fs.readFileSync(path.resolve('src/js/roads.js'), 'utf8');
+  const tideOutlookUiJs = fs.readFileSync(path.resolve('src/js/modules/tide_outlook_ui.js'), 'utf8');
+
+  // 1. #tide-watch-strip mounts directly after #alert-banner across index, topology, and roads
+  for (const [name, html] of [['index.html', indexHtml], ['topology.html', topologyHtml], ['roads.html', roadsHtml]]) {
+    const alertIdx = html.indexOf('id="alert-banner"');
+    const stripIdx = html.indexOf('id="tide-watch-strip"');
+    assert.ok(alertIdx > 0 && stripIdx > alertIdx, `${name} must mount #tide-watch-strip after #alert-banner`);
+  }
+
+  // 2. #node-tide-outlook-section sits before .inspector-sparkline-section in topology.html
+  const outlookIdx = topologyHtml.indexOf('id="node-tide-outlook-section"');
+  const sparkIdx = topologyHtml.indexOf('class="inspector-sparkline-section"');
+  assert.ok(outlookIdx > 0 && sparkIdx > outlookIdx, 'topology.html must place #node-tide-outlook-section before .inspector-sparkline-section');
+
+  // 3. app.js preserves latestTidalIntelligence, updates Dunball Sea Door State, and wires tidalOutlookHtml
+  assert.ok(appJs.includes('latestTidalIntelligence'), 'app.js must track latestTidalIntelligence across period switches');
+  assert.ok(appJs.includes('🔒 CLOSED AGAINST HIGH TIDE') && appJs.includes('🟢 OPEN — DRAINING'), 'app.js must update dunballHeroBanner Sea Door State');
+  assert.ok(appJs.includes('tidalOutlookHtml'), 'app.js must render tidalOutlookHtml inside #card-52163');
+  assert.ok(appJs.includes('mountTideWatchStrip'), 'app.js must mount #tide-watch-strip');
+  assert.ok(roadsJs.includes('mountTideWatchStrip'), 'roads.js must mount #tide-watch-strip');
+
+  // 4. topology.js shared-DOM cleanup & Dunball dual chart / provenance wiring
+  assert.ok(topologyJs.includes('node-tide-outlook-section'), 'topology.js must manage #node-tide-outlook-section');
+  assert.ok(topologyJs.includes('node-dunball-provenance'), 'topology.js must append and clean up #node-dunball-provenance');
+  assert.ok(topologyJs.includes('24h Level Chart — Sea Tide (52163) &amp; Inland KSD (E9094)'), 'topology.js must set Dunball dual chart heading');
+  assert.ok(topologyJs.includes('24h Stage Hydrograph Trend'), 'topology.js must restore standard sparkline title for non-Dunball nodes');
+  assert.ok(topologyJs.includes('renderDualSparkline('), 'topology.js must render 24h dual sparkline for Dunball nodes');
+  assert.ok(topologyHtml.includes('methodology.html#threshold-provenance'), 'topology.html must preserve methodology.html#threshold-provenance');
+
+  // 5. Touch target >= 44px in styles.css
+  const ctaRule = stylesCss.match(/\.tide-watch-cta\s*\{[\s\S]*?\}/);
+  assert.ok(ctaRule && ctaRule[0].includes('min-height: 44px;'), '.tide-watch-cta must enforce min-height: 44px');
+  const infoRule = stylesCss.match(/\.tide-outlook-info-btn\s*\{[\s\S]*?\}/);
+  assert.ok(infoRule && infoRule[0].includes('min-height: 44px;') && infoRule[0].includes('min-width: 44px;'), '.tide-outlook-info-btn must enforce 44x44px hit target');
+  const toggleRule = stylesCss.match(/\.tide-budget-toggle\s*\{[\s\S]*?\}/);
+  assert.ok(toggleRule && toggleRule[0].includes('min-height: 44px;'), '.tide-budget-toggle must enforce min-height: 44px');
+
+  // 6. Jargon popover entry
+  assert.ok(JARGON_DEFINITIONS['Tidal Closure Outlook'], 'JARGON_DEFINITIONS must define Tidal Closure Outlook');
+
+  // 7. Zero banned terms in UI modules
+  const uiSources = [
+    ['tide_outlook_ui.js', tideOutlookUiJs],
+    ['app.js', appJs],
+    ['topology.js', topologyJs],
+    ['roads.js', roadsJs]
+  ];
+  const banned = [
+    'Head Differential',
+    'Level Difference',
+    'Tidal Outfall Hydrostatics',
+    'SURGE SEALED',
+    'reverse hydrostatic pressure',
+    'SAMPLE DATA',
+    'Open-Meteo'
+  ];
+  for (const [fileName, src] of uiSources) {
+    for (const term of banned) {
+      assert.equal(src.includes(term), false, `${fileName} must not contain banned term "${term}"`);
+    }
   }
 });

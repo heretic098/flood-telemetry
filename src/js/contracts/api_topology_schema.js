@@ -22,6 +22,10 @@ import {
 } from './schema_validator.js';
 
 import { FORBIDDEN_CALC_KEYS } from './api_status_schema.js';
+import {
+  tidalIntelligenceFieldSchema,
+  validateTidalIntelligence
+} from './api_tidal_intelligence_schema.js';
 
 export const CANONICAL_STRUCTURAL_CLASSES = Object.freeze([
   'spillway',
@@ -77,7 +81,8 @@ export const apiTopologySchema = object({
   status: string({ pattern: /^ok$/ }),
   catchment_id: string({ minLength: 1 }),
   updated_at: isoDate({ allowSqlite: true }),
-  chains: array(topologyChainSchema, { minLength: 1 })
+  chains: array(topologyChainSchema, { minLength: 1 }),
+  tidal_intelligence: tidalIntelligenceFieldSchema
 });
 
 /**
@@ -134,6 +139,10 @@ export function validateApiTopologyPayload(payload) {
         }
       }
     }
+  }
+
+  if (payload.tidal_intelligence !== undefined && payload.tidal_intelligence !== null) {
+    errors.push(...validateTidalIntelligence(payload.tidal_intelligence, 'api_topology.tidal_intelligence').errors);
   }
 
   // Enforce [RULE-CALC-01]

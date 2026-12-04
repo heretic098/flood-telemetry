@@ -88,13 +88,20 @@ sequenceDiagram
   - **Contract Freeze & Data-First Backfill Plan:** Freeze the API schema (`src/js/contracts/`) in Gate 2A so backend, frontend, and docs tracks can run in parallel. For any new time-series or historical source, scope a resumable backfill/seed script as part of ingestion (not a post-UI afterthought).
 - **Gate 2B (Penpot Pre-Implementation Prototype — Required for UI-Bearing Issues):**
   - Instead of writing throwaway DOM/CSS spikes (`[RULE-PROC-01]`), the `ui_ux_designer` subagent prototypes new screens, cross-screen widgets, or significant visual changes in Penpot (`02_*` boards) using tokens and library components from `01_Design_System_&_Tokens`.
-  - Cross-screen components (such as Dashboard summary strips or Topology headwater badges) may be prototyped as **isolated component boards** alongside the primary screen context, then split into their target templates during Gate 4.
+  - **Screenshot-Anchored Baselines for Modified Targets:** Whenever a change modifies an existing card or panel, the prototyping agent MUST capture the live target card/panel via `npm run snapshot` (desktop `1440px` and mobile `375px`) and embed the real PNG(s) in Penpot as the locked **Baseline** — never redraw the target card from memory as a simplified wireframe. Split the real screenshot at the exact DOM insertion seam and composite the new Penpot vector component directly between the real top and bottom slices so true height, visual weight, and spacing are immediately visible. Untouched surrounding cards and chrome may remain sparse schematic placeholders.
+  - **Keep Vector Work Focused on What Is New:** Spend full Penpot vector fidelity on the new or modified components (`02_Component_*` across all states and breakpoints) and composite them onto real screenshots of the modified target card/panel.
+  - **Mandatory 4-Line DOM Change Manifest:** Every Gate 2B board/spec modifying an existing view MUST include an explicit change manifest:
+    - **UNCHANGED:** existing sections preserved verbatim.
+    - **INSERTED AT:** exact DOM anchor (e.g. inside `#card-52163`, after `.hero-spillway-banner` and before `.sparkline-container`).
+    - **MODIFIED:** specific existing elements changed (or `None`).
+    - **REMOVED:** specific existing elements deleted (or `None — additive only`).
+    - **Anti-Deletion Rule:** Nothing omitted from a mockup or cropped out of a board may ever be deleted in code unless explicitly listed under `REMOVED` and signed off by the Human Operator.
   - Every UI prototype MUST cover a **4-State Matrix** on the canvas:
-    1. *Nominal / Baseline* state.
+    1. *Nominal / Baseline* state (anchored to real production screenshot).
     2. *Active / Elevated* telemetry state.
     3. *Degraded / Offline / Stale Telemetry* fallback (`[ARCH-RESI-01]`).
     4. *Responsive Breakpoints* (`1440px` desktop context and `375px` mobile viewport).
-  - Before submitting to Gate 3, the prototyping agent runs `penpotUtils.analyzeDescendants()` to verify zero containment/overflow violations and `>= 44x44px` interactive hit targets, then exports PNGs via `export_shape` and inspects them via `read_file`.
+  - **Gate 2B Baseline Parity Check:** Before submitting to Gate 3, the prototyping agent runs `penpotUtils.analyzeDescendants()` to verify zero containment/overflow violations and `>= 44x44px` interactive hit targets, exports PNGs via `export_shape`, and visually compares the Penpot baseline against `/tmp/flood-snapshots/*.png` via `read_file`. If the baseline diverges from production, stop and re-anchor it before cloning into state matrices.
 
 ### Gate 3: Review Panel Design Critique
 - The design is stress-tested by the review panel before production code is written.

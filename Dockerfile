@@ -19,6 +19,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY package*.json ./
 COPY litestream.yml /etc/litestream.yml
 COPY data/radar_catchment_grid_map.json ./data/radar_catchment_grid_map.json
+COPY data/tidal_constants.json ./data/tidal_constants.json
 COPY scripts/ ./scripts/
 COPY server.js ./
 COPY src/ ./src/

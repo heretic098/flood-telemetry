@@ -30,6 +30,11 @@ import {
   validateRainfallSummaryInvariants
 } from './api_rainfall_schema.js';
 
+import {
+  tidalIntelligenceFieldSchema,
+  validateTidalIntelligence
+} from './api_tidal_intelligence_schema.js';
+
 import { CANONICAL_ASSET_TYPES, CANONICAL_STATES } from '../db_migrations.js';
 
 export { FORBIDDEN_CALC_KEYS };
@@ -160,6 +165,7 @@ export const apiStatusSchema = object({
   }),
   ea_warnings: optional(eaWarningsSummarySchema),
   rainfall_summary: optional(rainfallSummarySchema),
+  tidal_intelligence: tidalIntelligenceFieldSchema,
   active_events: array(activeEventSchema),
   roads: object({
     counts: optional(roadCountsSchema),
@@ -207,6 +213,10 @@ export function validateApiStatusPayload(payload) {
     for (const err of rainfallForbidden) {
       if (!errors.includes(err)) errors.push(err);
     }
+  }
+
+  if (payload.tidal_intelligence !== undefined && payload.tidal_intelligence !== null) {
+    errors.push(...validateTidalIntelligence(payload.tidal_intelligence, 'api_status.tidal_intelligence').errors);
   }
 
   return {

@@ -32,8 +32,10 @@ import {
   validateApiStatusPayload,
   validateApiTopologyPayload,
   validateApiHistoryPayload,
-  validateApiRainfallPayload
+  validateApiRainfallPayload,
+  validateTidalIntelligence
 } from './src/js/contracts/index.js';
+import { buildTidalIntelligence } from './src/js/tidal_intelligence.js';
 
 import { CameraBufferWorker } from './src/js/api/camera_buffer.js';
 import { STAFF_GAUGE_CAMERA_MAP } from './src/js/staff_gauge_cameras.js';
@@ -78,6 +80,17 @@ const PARTIALS_DIR = path.join(PUBLIC_DIR, 'partials');
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'telemetry.db');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8')).version || '1.0.0';
 const ASSET_VERSION = encodeURIComponent(APP_VERSION);
+
+const TIDAL_CONSTANTS_PATH = path.join(__dirname, 'data', 'tidal_constants.json');
+let TIDAL_CONSTANTS = null;
+try {
+  if (fs.existsSync(TIDAL_CONSTANTS_PATH)) {
+    TIDAL_CONSTANTS = JSON.parse(fs.readFileSync(TIDAL_CONSTANTS_PATH, 'utf8'));
+  }
+} catch (err) {
+  console.warn('[Tidal Constants Warning] Could not load data/tidal_constants.json:', err.message);
+  TIDAL_CONSTANTS = null;
+}
 
 function collectRelativeJsFiles(dir, prefix = '') {
   if (!fs.existsSync(dir)) return [];
@@ -311,8 +324,132 @@ const MEASURE_IDS = [
   '52155-level-sump_level-i-15_min-mAOD',
   // Hinkley Point Tide Gauge (Issue #25). Ingest only for now: coastal tide gauge measure
   // polled/backfilled into historical_telemetry, not yet a STATION_REGISTRY / topology station.
-  '52106-level-tidal_level-i-15_min-mAOD'
+  '52106-level-tidal_level-i-15_min-mAOD',
+  // Ilfracombe Tide Gauge (v2.9.0, Issue #78): coastal nowcast & Hinkley failover reference (ingest-only).
+  'E72439-level-tidal_level-i-15_min-mAOD'
 ];
+
+const TIDAL_INTELLIGENCE_MEASURES = Object.freeze([
+  '52163-level-tidal_level-i-15_min-mAOD',
+  'E9094-level-stage-i-15_min-mAOD',
+  'E9531-level-stage-i-15_min-mAOD',
+  '52106-level-tidal_level-i-15_min-mAOD',
+  'E72439-level-tidal_level-i-15_min-mAOD',
+  '52127-level-stage-i-15_min-mAOD',
+  '52118-level-stage-i-15_min-mAOD',
+  '52119-level-stage-i-15_min-mASD'
+]);
+
+const TIDAL_INTELLIGENCE_TTL_MS = 60_000;
+let tidalIntelligenceCache = null;
+
+export function resetTidalIntelligenceCache() {
+  tidalIntelligenceCache = null;
+}
+
+export function getTidalIntelligenceMemoized({
+  nowMs = Date.now(),
+  stored = null,
+  dbInstance = db,
+  constants = TIDAL_CONSTANTS
+} = {}) {
+  const safeStored = stored && typeof stored === 'object' ? stored : getStoredTelemetry();
+  const storedMeasures = safeStored.measures || {};
+  const sinceIso = new Date(nowMs - 110 * 3600000).toISOString();
+  const placeholders = TIDAL_INTELLIGENCE_MEASURES.map(() => '?').join(', ');
+
+  let rows = [];
+  try {
+    rows = dbInstance.prepare(`
+      SELECT measure_id, date_time, value
+      FROM historical_telemetry
+      WHERE measure_id IN (${placeholders})
+        AND date_time >= ?
+      ORDER BY date_time ASC
+    `).all(...TIDAL_INTELLIGENCE_MEASURES, sinceIso);
+  } catch (err) {
+    console.warn('[Tidal Intelligence Warning] Could not query historical_telemetry:', err.message);
+    rows = [];
+  }
+
+  const byMeasure = new Map();
+  for (const mId of TIDAL_INTELLIGENCE_MEASURES) {
+    byMeasure.set(mId, new Map());
+  }
+
+  for (const r of rows) {
+    const map = byMeasure.get(r.measure_id);
+    if (!map) continue;
+    const ms = Date.parse(r.date_time);
+    const val = typeof r.value === 'number' ? r.value : Number(r.value);
+    if (Number.isFinite(ms) && Number.isFinite(val)) {
+      map.set(ms, { dateTime: r.date_time, value: val });
+    }
+  }
+
+  for (const mId of TIDAL_INTELLIGENCE_MEASURES) {
+    const map = byMeasure.get(mId);
+    const candidates = [storedMeasures[mId]];
+    if (mId === '52119-level-stage-i-15_min-mASD' && Array.isArray(STATION_REGISTRY['52119']?.alt_measure_ids)) {
+      for (const alt of STATION_REGISTRY['52119'].alt_measure_ids) {
+        candidates.push(storedMeasures[alt]);
+      }
+    }
+    for (const liveArr of candidates) {
+      if (!Array.isArray(liveArr)) continue;
+      for (const item of liveArr) {
+        if (!item || typeof item !== 'object') continue;
+        const dt = item.dateTime || item.date_time || item.date;
+        const ms = dt ? Date.parse(dt) : NaN;
+        const val = typeof item.value === 'number' ? item.value : Number(item.value);
+        if (Number.isFinite(ms) && Number.isFinite(val)) {
+          map.set(ms, { dateTime: dt, value: val });
+        }
+      }
+    }
+  }
+
+  const keyParts = [constants ? (constants.v || 'custom') : 'null'];
+  const series = {};
+  for (const mId of TIDAL_INTELLIGENCE_MEASURES) {
+    const map = byMeasure.get(mId);
+    const entries = [...map.entries()].sort((a, b) => a[0] - b[0]);
+    const latestDt = entries.length > 0 ? entries[entries.length - 1][1].dateTime : 'none';
+    keyParts.push(`${mId}:${latestDt}:${entries.length}`);
+    series[mId] = entries.map(([, pt]) => pt);
+  }
+
+  const key = keyParts.join('|');
+  if (
+    tidalIntelligenceCache &&
+    tidalIntelligenceCache.key === key &&
+    nowMs >= tidalIntelligenceCache.nowMs &&
+    nowMs < tidalIntelligenceCache.expiresAtMs
+  ) {
+    return tidalIntelligenceCache.block;
+  }
+
+  try {
+    const block = buildTidalIntelligence({
+      nowMs,
+      series,
+      constants,
+      registry: STATION_REGISTRY
+    });
+    const validation = validateTidalIntelligence(block);
+    if (!validation.valid) {
+      console.error('[Contract Violation] tidal_intelligence:', validation.errors.slice(0, 2).join('; '));
+      tidalIntelligenceCache = { key, nowMs, expiresAtMs: nowMs + TIDAL_INTELLIGENCE_TTL_MS, block: null };
+      return null;
+    }
+    tidalIntelligenceCache = { key, nowMs, expiresAtMs: nowMs + TIDAL_INTELLIGENCE_TTL_MS, block };
+    return block;
+  } catch (err) {
+    console.error('[Tidal Intelligence Error] Failed to build tidal_intelligence:', err.message);
+    tidalIntelligenceCache = { key, nowMs, expiresAtMs: nowMs + TIDAL_INTELLIGENCE_TTL_MS, block: null };
+    return null;
+  }
+}
 
 /**
  * Environment variable trigger helper
@@ -488,6 +625,12 @@ export async function syncMeasure(measureId, limit = 96, fetchFn = globalThis.fe
 }
 
 let isSyncRunning = false;
+const INCOMPLETE_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+let lastIncompleteSyncAttemptMs = 0;
+
+export function resetIncompleteSyncCooldown() {
+  lastIncompleteSyncAttemptMs = 0;
+}
 
 export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThis.fetch) {
   if (isSyncRunning) {
@@ -967,7 +1110,9 @@ const server = http.createServer(async (req, res) => {
   // API Route: Topology schematic payload
   if (pathname === '/api/topology' || pathname === '/api/topology/') {
     const stored = getStoredTelemetry();
+    const nowMs = Date.now();
     const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig);
+    topologyPayload.tidal_intelligence = getTidalIntelligenceMemoized({ nowMs, stored });
 
     const topologyValidation = validateApiTopologyPayload(topologyPayload);
     if (!topologyValidation.valid) {
@@ -1344,11 +1489,23 @@ const server = http.createServer(async (req, res) => {
   // API Route: Status with all 7 UI/UX Status Tokens & Weir Math
   if (pathname.startsWith('/api/status')) {
     let stored = getStoredTelemetry();
+    const storedMeasureCount = Object.keys(stored.measures).length;
 
-    if (Object.keys(stored.measures).length < MEASURE_IDS.length || req.url.includes('refresh=true')) {
+    if (storedMeasureCount === 0 || req.url.includes('refresh=true')) {
       await syncAllTelemetry();
       stored = getStoredTelemetry();
+    } else if (storedMeasureCount < MEASURE_IDS.length) {
+      const nowSyncMs = Date.now();
+      if (nowSyncMs - lastIncompleteSyncAttemptMs >= INCOMPLETE_SYNC_COOLDOWN_MS) {
+        lastIncompleteSyncAttemptMs = nowSyncMs;
+        syncAllTelemetry().catch((err) => {
+          console.warn('[SQLite Ingest Warning] Background incomplete-measure sync failed:', err.message);
+        });
+      }
     }
+
+    const nowMs = Date.now();
+    const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
 
     const measures = stored.measures;
     const hookbridgeStage = extractStationStage(measures, '52118');
@@ -1360,8 +1517,10 @@ const server = http.createServer(async (req, res) => {
     const midelneyStage = extractStationStage(measures, '52153');
     const dunballInlandStage = extractStationStage(measures, 'E9094');
     const seaStage = extractStationStage(measures, '52163');
-    const isTideLocked = seaStage >= dunballInlandStage;
-    const regime = getSeasonalRegime(new Date());
+    const isTideLocked = tidalIntelligence?.dunball_tide_lock
+      ? (tidalIntelligence.dunball_tide_lock.status === 'TIDE_LOCKED')
+      : (seaStage >= dunballInlandStage);
+    const regime = getSeasonalRegime(new Date(nowMs));
 
     const hookbridgeOverspill = { ...evaluateSpillway(hookbridgeStage, curryMoorStage, HYDRO_THRESHOLDS.HOOKBRIDGE.CREST_MAOD), name: "Curry Moor System" };
     const athelneyOverspill = { ...evaluateSpillway(curryMoorStage, northMoorStage, ASSET_DEFINITIONS.cuts_road.crown_elevation_mAOD), name: "Athelney Spillway & Cuts Road" };
@@ -1376,7 +1535,6 @@ const server = http.createServer(async (req, res) => {
     );
 
     // Source active sessions directly from canonical telemetry_events ledger [RULE-ENT-01]
-    const nowMs = Date.now();
     const activeEvents = getActiveTelemetryEvents(db, nowMs);
 
     // Evaluate highway passability across 8 Somerset Levels corridors [Issue #12, Issue #39]
@@ -1389,7 +1547,7 @@ const server = http.createServer(async (req, res) => {
       status: "ok",
       source: "sqlite",
       system_timestamps: {
-        client_poll_at: new Date().toISOString(),
+        client_poll_at: new Date(nowMs).toISOString(),
         db_synced_at: normalizeToIsoString(stored.db_synced_at),
         latest_ea_reading_at: normalizeToIsoString(stored.latest_ea_reading_at)
       },
@@ -1402,6 +1560,7 @@ const server = http.createServer(async (req, res) => {
       active_events: activeEvents,
       ea_warnings: eaWarningsSummary,
       rainfall_summary: rainfallSnapshot.rainfall_summary,
+      tidal_intelligence: tidalIntelligence,
       roads: roadNetwork,
       road_corridors: roadNetwork.corridors_list,
       measures_summary: stored.measures_summary,

@@ -23,6 +23,7 @@ import { initJargonPopovers } from './jargon_popover.js';
 import { createRefreshController } from './modules/refresh_controller.js';
 import { setupOfflineBanner as setupResilienceBanner } from './modules/network_resilience.js';
 import { escapeHTML, escapeAttr, applyFreshnessPill } from './modules/dom_utils.js';
+import { mountTideWatchStrip } from './modules/tide_outlook_ui.js';
 
 // Station mappings for deep-linking road corridors to the River Topology Map
 export const ROAD_TOPOLOGY_STATION_MAP = {
@@ -363,6 +364,11 @@ export async function refreshRoadsView() {
       fetchTelemetryData(),
       fetchRecentRoadEvents(30)
     ]);
+    mountTideWatchStrip(
+      document.getElementById('tide-watch-strip'),
+      statusData?.tidal_intelligence ?? null,
+      { targetHref: 'topology.html?station=52163' }
+    );
     const activeEventsMap = new Map();
     const evidenceByAsset = new Map();
 

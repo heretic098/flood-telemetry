@@ -106,10 +106,10 @@ export function evaluateGateState(h_up, h_down, Z_sill) {
   if (h_down >= h_up) {
     return {
       code: "TIDE_LOCKED",
-      label: "TIDE-LOCKED",
+      label: "CLOSED BY TIDE",
       badgeClass: "badge-tide-locked",
       symbol: "🕒",
-      text: "Tide-Locked (Sea doors closed against high tide)"
+      text: "Closed by Tide (Sea doors pushed shut by high tide)"
     };
   } else if (deltaH >= 0.20) {
     return {
@@ -163,7 +163,7 @@ export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false) {
   }
 
   if (isTideLocked) {
-    bannerText += " | DUNBALL TIDE-LOCKED";
+    bannerText += " | DUNBALL CLOSED BY TIDE";
   } else {
     bannerText += " | GRAVITY DISCHARGE ACTIVE";
   }
@@ -1296,6 +1296,7 @@ export function isTidalStationOrMeasure(stationOrMeasureId) {
   if (!trimmed) return false;
   if (trimmed.includes('-tidal_level-')) return true;
   if (trimmed === '52106') return true; // Hinkley Point coastal tide gauge (ingest-only)
+  if (trimmed === 'E72439') return true; // Ilfracombe coastal tide gauge (ingest-only)
   const regEntry = (typeof STATION_REGISTRY === 'object' && STATION_REGISTRY !== null)
     ? STATION_REGISTRY[trimmed]
     : null;
@@ -3436,6 +3437,29 @@ export const ASSET_DEFINITIONS = Object.freeze({
       ];
     })
   )
+});
+
+/**
+ * Plausible coastal tide gauge elevation bounds (mAOD) for Hinkley Point (52106)
+ * and Ilfracombe (E72439) [v2.9.0].
+ */
+export const COASTAL_GAUGE_BOUNDS = Object.freeze({
+  '52106': Object.freeze({ min: -8.0, max: 7.5 }),
+  E72439: Object.freeze({ min: -8.0, max: 7.5 })
+});
+
+/**
+ * Single Source of Truth constants for the v2.9.0 2-factor Compound Watch & KSD Ratchet
+ * ([RULE-SSOT-01], [RULE-THRESH-01]). References ASSET_DEFINITIONS and STATION_REGISTRY directly.
+ */
+export const COMPOUND_WATCH_CONSTANTS = Object.freeze({
+  ANTECEDENT_MIN_ELEVATED_STATIONS: 2, // >= 2 of 3 gauges elevated (ENGINE_CONSTANT_PROPOSED)
+  ANTECEDENT_STATIONS: Object.freeze({
+    E9094: Object.freeze({ threshold_mAOD: 3.00, source: 'TIDAL_CONSTANTS' }), // data/tidal_constants.json compound.ant_m.E9094; fallback 2.62, alert 3.50
+    '52127': Object.freeze({ threshold_mAOD: ASSET_DEFINITIONS.curry_moor.mobile_ordered_mAOD, source: 'STATION_REGISTRY' }), // Tier 2 EA Trigger Plan (5.80m); fallback 4.47
+    '52118': Object.freeze({ threshold_mAOD: STATION_REGISTRY['52118'].alert_level_mAOD, source: 'STATION_REGISTRY' }) // Tier 3 EA stageScale.typicalRangeHigh (7.15m); fallback 4.50, crest 7.45
+  }),
+  RATCHET_MIN_CYCLES_REQUIRED: 3
 });
 
 /**

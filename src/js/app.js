@@ -16,6 +16,7 @@ import { renderMicroSparkline, renderSingleSparkline as renderSingleSparklineCor
 import { getStaffGaugeCameraForStation } from './staff_gauge_cameras.js';
 import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode } from './modules/staff_gauge_panel.js';
 import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog } from './modules/ea_warnings_panel.js';
+import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
 
 export function renderHeroSpillwayBanner(opts) {
   const isAlert = opts.isAlert || opts.isOvertopping;
@@ -109,6 +110,7 @@ export function renderHeroSpillwayBanner(opts) {
 let hydroConfig = null;
 let activeCatchmentId = 'somerset';
 let latestRainfallData = null;
+let latestTidalIntelligence = null;
 
 // Fetch live readings from the Environment Agency REST API
 // Fetch 96 readings = 24 hours of 15-minute telemetry backfill
@@ -537,13 +539,27 @@ export async function refreshLiveDashboard() {
   if (refreshBtn) refreshBtn.setAttribute('aria-busy', 'true');
 
   try {
-    const [dbData, fetchedRainfall] = await Promise.all([
+    const statusTidalPromise = (currentActiveRange !== '24h' && !latestTidalIntelligence)
+      ? fetch('/api/status').then(r => (r.ok ? r.json() : null)).catch(() => null)
+      : Promise.resolve(null);
+    const [dbData, fetchedRainfall, statusFallbackData] = await Promise.all([
       fetchAllTelemetryFromDB(),
-      fetchRainfallFromDB()
+      fetchRainfallFromDB(),
+      statusTidalPromise
     ]);
     if (fetchedRainfall) {
       latestRainfallData = fetchedRainfall;
     }
+    if (dbData && Object.prototype.hasOwnProperty.call(dbData, 'tidal_intelligence')) {
+      latestTidalIntelligence = dbData.tidal_intelligence ?? null;
+    } else if (statusFallbackData && Object.prototype.hasOwnProperty.call(statusFallbackData, 'tidal_intelligence')) {
+      latestTidalIntelligence = statusFallbackData.tidal_intelligence ?? null;
+    }
+    mountTideWatchStrip(
+      document.getElementById('tide-watch-strip'),
+      latestTidalIntelligence,
+      { targetHref: 'topology.html?station=52163' }
+    );
     const effectiveRainfallData = fetchedRainfall || latestRainfallData;
     updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null);
     updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null);
@@ -1468,12 +1484,11 @@ export async function refreshLiveDashboard() {
     (dunballPumpGaugeEval.mode === 'EMERGENCY_MOBILE_ACTIVE' ? '🔴 MOBILE ACTIVE' : '🚨 CRITICAL'))));
 
   const dunballStatusBadge = isTideLocked ? 
-    { label: "TIDE-LOCKED", badgeClass: "badge-tide-locked", symbol: "🕒" } :
+    { label: "CLOSED BY TIDE", badgeClass: "badge-tide-locked", symbol: "🕒" } :
     (dunballIsStale ?
       { label: `DISCHARGING (UNCONFIRMED - ${dunballStaleInfo.isOffline ? 'OFFLINE' : 'STALE'})`, badgeClass: dunballStaleInfo.badgeClass || "badge-stale", symbol: dunballStaleInfo.isOffline ? "⚠️" : "🕒" } :
       { label: "DISCHARGING", badgeClass: "badge-secure", symbol: "✓" });
 
-  const tideDiff = dunballInland - dunballSea;
   const dunballHeroBanner = renderHeroSpillwayBanner({
     icon: '🚪',
     title: 'Dunball Sea Outfall Doors',
@@ -1481,16 +1496,10 @@ export async function refreshLiveDashboard() {
     mainMetricValue: dunballSea.toFixed(2),
     mainMetricUnit: 'm AOD (Parrett Estuary)',
     clearanceText: `Inland ${renderJargonTerm('KSD')}: ${dunballInland.toFixed(2)}m AOD`,
-    minLevel: Math.min(dunballSea, dunballInland) - 0.5,
-    maxLevel: Math.max(dunballSea, dunballInland) + 0.5,
-    currentLevel: dunballSea,
-    minLabel: `Inland: ${dunballInland.toFixed(2)}m`,
-    maxLabel: `Tide: ${dunballSea.toFixed(2)}m AOD`,
     isAlert: dunballSea >= 6.50,
     staleInfo: dunballStaleInfo,
     stats: [
-      { label: 'Sea Door State', htmlValue: isTideLocked ? '🟡 TIDE-LOCKED' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 GRAVITY DISCHARGE OPEN') },
-      { label: 'Head Differential', value: formatHeadDelta(tideDiff) }
+      { label: 'Sea Door State', htmlValue: isTideLocked ? '🔒 CLOSED AGAINST HIGH TIDE' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 OPEN — DRAINING') }
     ],
     camLink: {
       url: 'https://thecfh.org/parretttonewsom.php#dunball',
@@ -1514,19 +1523,19 @@ export async function refreshLiveDashboard() {
     metricText: `Sea Tide: ${dunballSea.toFixed(2)}m AOD`,
     clearanceText: `Inland Drain: ${dunballInland.toFixed(2)}m AOD`,
     narrative: isTideLocked ? 
-      `High sea tide in Parrett Estuary (${dunballSea.toFixed(2)}m) exceeds inland drain (${dunballInland.toFixed(2)}m). Passive flap doors shut under reverse hydrostatic pressure.` :
+      `Sea level (${dunballSea.toFixed(2)}m) is higher than the inland drain (${dunballInland.toFixed(2)}m), pushing the one-way outfall doors shut until the tide drops.` :
       (dunballIsStale ?
         `Telemetry unconfirmed (${dunballStaleInfo.badgeText}). Flap doors inferred from fallback baseline.` :
-        `Seawater level below inland drain. Positive head differential opens flap doors for gravity discharge.`),
+        `Sea level (${dunballSea.toFixed(2)}m) is lower than the inland drain (${dunballInland.toFixed(2)}m), so the drain can flow out to the estuary.`),
     pills: [
       {
-        html: `<strong>Dunball Flap Doors:</strong> ${isTideLocked ? '🕒 TIDE-LOCKED (SEA HEAD)' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 GRAVITY DISCHARGING')}`,
+        html: `<strong>Dunball Flap Doors:</strong> ${isTideLocked ? '🕒 CLOSED BY TIDE' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 GRAVITY DISCHARGING')}`,
         tooltip: `📍 Dunball Primary ${renderJargonTerm('Clyse')} Outfall`
       },
-      `<strong>Dunball ${renderJargonTerm('Penning')} Barrier:</strong> ${isTideLocked ? '🔒 PENNING / SURGE SEALED' : '🟢 OPEN FOR DISCHARGE'}`,
+      `<strong>Dunball ${renderJargonTerm('Penning')} Barrier:</strong> ${isTideLocked ? '🔒 CLOSED AGAINST HIGH TIDE' : '🟢 OPEN — DRAINING'}`,
       {
         html: `<strong>Emergency High-Volume Pumps:</strong> ${dunballPumpPillMode} (KSD ${dunballInland.toFixed(2)}m • ${dunballTriggerDelta.statusText})`,
-        tooltip: `📍 Dunball Mobile Pumps: Driven by inland King's Sedgemoor Drain stage (E9094) during tide-lock.`
+        tooltip: `📍 Dunball Mobile Pumps: Driven by inland King's Sedgemoor Drain stage (E9094) when closed by tide.`
       }
     ],
     camLinks: [
@@ -1536,17 +1545,21 @@ export async function refreshLiveDashboard() {
       secondaryName: 'Sea',
       primaryName: 'Inland',
       secondaryColor: '#0284c7',
-      primaryColor: '#38bdf8',
+      primaryColor: '#34d399',
       showTideLock: true,
-      statusPill: isTideLocked ? '🔒 Tide-Locked Window' : '✓ Gravity Discharge',
-      streamLabel: `<span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Inland KSD (E9094) [Gravity Drain]</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163) [Parrett Estuary]</span>`
+      statusPill: isTideLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge',
+      streamLabel: `<span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094) [Gravity Drain]</span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163) [Parrett Estuary]</span>`
+    }),
+    tidalOutlookHtml: renderTideOutlookPanel(latestTidalIntelligence, {
+      mode: 'dashboard',
+      isMobile: typeof window !== 'undefined' && window.innerWidth <= 768
     }),
     pumpGauge: renderPumpTriggerGauge(dunballPumpGaugeEval, {
       stationId: 'E9094',
       stationName: "King's Sedgemoor Drain",
       riverName: 'Parrett Estuary',
       currentLevel: dunballInland,
-      color: '#38bdf8',
+      color: '#34d399',
       isStale: dunballInlandFreshness.isStale,
       roleTag: 'Internal Gravity Drain'
     }),
@@ -1565,7 +1578,7 @@ export async function refreshLiveDashboard() {
         id: "E9094",
         value: `${dunballInland.toFixed(2)}m AOD`,
         history: inlandHistory.map(h => h.value),
-        color: "#38bdf8",
+        color: "#34d399",
         link: "https://check-for-flooding.service.gov.uk/station/9499",
         staleTag: dunballInlandFreshness.isStale ? (dunballInlandFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${dunballInlandFreshness.ageHours}h)`) : null
       }
@@ -2088,6 +2101,7 @@ export function createMoorCard(opts) {
 
       <div class="sparkline-container">${opts.sparkline}</div>
       <div class="narrative-text">${opts.narrative}</div>
+      ${opts.tidalOutlookHtml || ''}
     </div>
     <div>
       <div class="infra-footer">

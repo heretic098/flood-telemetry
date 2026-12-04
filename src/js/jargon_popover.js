@@ -48,6 +48,21 @@ export const JARGON_DEFINITIONS = {
     term: 'Catchment Lag',
     title: 'Catchment Lag (Upland-to-Levels Delay)',
     definition: 'The time delay between rain falling on the Brendon, Blackdown, and Dorset hills and the resulting river rise arriving on the Somerset Levels downstream. How quickly rivers respond varies with storm intensity and prior ground saturation.'
+  },
+  'Spring & Neap Tides': {
+    term: 'Spring & Neap Tides',
+    title: 'Spring & Neap Tides (Fortnightly Tide Cycle)',
+    definition: "Every two weeks, tides swing between spring tides (the biggest high tides, around full and new moons — keeping Dunball's outfall doors closed longer) and neap tides (smaller high tides, around half moons — giving inland drains longer windows to empty)."
+  },
+  'Closed by Tide': {
+    term: 'Closed by Tide',
+    title: 'Closed by Tide (Often Called "Tide-Locked")',
+    definition: "When high tide in the Parrett Estuary rises above the inland King's Sedgemoor Drain, sea water pushes Dunball's one-way outfall doors shut so the drain cannot empty by gravity until the tide drops."
+  },
+  'Tidal Closure Outlook': {
+    term: 'Tidal Closure Outlook',
+    title: 'Tidal Closure Outlook (Advisory Estimate)',
+    definition: "Estimated door-closure timings and 3-day closure hours built from UK astronomical tide predictions (Hinkley Point 52106, or backup coastal gauge Ilfracombe E72439 if 52106 stops updating) and local Dunball readings (OGL v3.0). Strong onshore winds or low air pressure can keep the outfall doors closed longer. Advisory only — not an official Environment Agency flood warning."
   }
 };
 
