@@ -138,7 +138,8 @@ Sparklines must NEVER be rendered as inert, dead SVG paths:
    - Stacked or paired data tracks (e.g. radar coverage + EA rain gauges) MUST share **100% symmetrical hover, click-to-pin, and crosshair behavior** and update the exact same linked views (both map and summary cards) in lockstep.
    - Summary cards paired with historical timelines MUST include a recent-storm window (e.g. `48h`) alongside live/24h values so recent rainfall does not appear "dry", and MUST update to show the selected timestamp's values during hover/replay.
 5. **Plain-English Resident Copy & Dead-Label Hygiene (`[UI-COPY-01]`):**
-   - Visible UI labels, cues, headings, and tooltips MUST use plain British English clear to non-technical residents. Avoid technical or internal jargon (`scrub`, `hyetograph`, `pillar`, `Two-Pillar`, `ingested`) in user-facing copy; prefer everyday terms (`hover or tap`, `replay`, `rainfall over time`).
+   - Visible UI labels, cues, headings, and tooltips MUST use plain British English clear to non-technical residents. Avoid technical/engineering jargon, vague hedges, or mockup/placeholder artifacts (`scrub`, `hyetograph`, `pillar`, `Two-Pillar`, `ingested`, `reverse hydrostatic pressure`, `head differential`, `surge sealed`, `give or take`, `sample data`, raw version tags like `v2.9.0`) in user-facing copy; prefer everyday terms (`hover or tap`, `replay`, `rainfall over time`, `closed by tide`).
+   - Enforce **adjacent time-window label consistency** (e.g., never pair `NEXT 3 DAYS` with `Next 48h` without matching horizons) and **spatial layout fidelity** (e.g., multi-region tile grids such as rainfall catchment tiles must mirror the geographic layout of the moors/map).
    - When retiring an internal concept or label during a refactor, grep `src/` and `tests/` to remove all lingering references.
 
 ---
@@ -175,8 +176,9 @@ For new UI views, cross-screen widgets, interactive charts, or status badge addi
    - Reuse shared shell, badge, and token primitives from `01_Design_System_&_Tokens` (synchronized 1:1 with `:root` tokens in `src/css/styles.css`).
    - Prototype new work on dedicated prototype pages (`02_*`), covering a **4-State Matrix**: Nominal, Active/Elevated, Degraded/Offline (`[ARCH-RESI-01]`), and Responsive Breakpoints (`1440px` desktop + `375px` mobile).
    - Cross-screen widgets (e.g. Main Dashboard strips or Topology headwater badges) may be prototyped as isolated component boards before being split into target templates during implementation.
-3. **Programmatic Canvas Verification & Visual Parity:**
-   - Run `penpotUtils.analyzeDescendants()` via `execute_code` to confirm zero containment/overflow violations and `>= 44x44px` interactive hit targets (`§6.4`).
+3. **Programmatic Canvas Verification, Pre-Flight Audit & Visual Parity:**
+   - Run `penpotUtils.analyzeDescendants()` via `execute_code` to confirm zero containment/overflow violations (clipping) and `>= 44x44px` interactive hit targets (`§6.4`).
+   - **Pre-Flight Check Before Operator Inspection:** Before presenting any Penpot board to the Human Operator, inspect `export_shape(..., format="png")` side-by-side against `/tmp/flood-snapshots/*.png` via `read_file` to ensure zero unexplained opacity/layout drift from the real DOM baseline, and strip all placeholder/version strings (`sample data`, `v2.9.0`).
    - Export candidate boards via `export_shape(..., format="png")` and inspect via `read_file` for Gate 3 Panel/Operator sign-off.
    - After Gate 4 implementation, verify Headless Chrome `npm run snapshot` PNGs visually match the approved Penpot exports.
 

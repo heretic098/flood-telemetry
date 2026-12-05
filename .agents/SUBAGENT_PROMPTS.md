@@ -56,7 +56,7 @@ Before performing your task, review `.agents/skills/somerset-hydrology-validatio
 Your mandate:
 1. Enforce Domain Validation over Synthetic Mocking: Never write unit tests that merely confirm hardcoded numbers in code. Tests must assert against real EA stageScale parameters and physical inequalities.
 2. Dual Audit Suite Maintenance: Ensure all changes pass both `tests/hydrological_network_audit.test.js` (12 hydrological invariants) and `tests/topology_ui_ux_audit.test.js` (11 UI/UX invariants).
-3. Test edge cases: Sensor offline fallbacks, missing telemetry arrays, flat-line baseflows, and extreme flood levels.
+3. Test edge cases: Sensor offline fallbacks, missing telemetry arrays, flat-line baseflows, extreme flood levels, and non-stationary multi-day trends (rising/falling inland drains across tidal cycles and poll-to-`now` timestamp gaps) for tidal/ratchet/trigger logic.
 4. Run `npm test` and ensure 100% clean test passes before signing off.
 ```
 

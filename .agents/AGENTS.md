@@ -97,6 +97,8 @@ The platform is a community-driven flood telemetry tool coded by autonomous AI a
 
 16. **[RULE-FLOW-01] Mandatory Engineering Process Execution (`docs/ENGINEERING_PROCESS.md`):**
     - Before starting any multi-step feature, new third-party dataset integration, UI change, or production release, agents MUST read and follow [docs/ENGINEERING_PROCESS.md](docs/ENGINEERING_PROCESS.md) (Gates 1–5): shift-left licensing at Gate 1, backfill/seed real multi-day telemetry before UI verification at Gate 4, batch independent reviews into a single pass at Gate 5, and run pre-flight CLI auth checks (`gh auth status`, `flyctl auth whoami`) before any ship/deploy sequence.
+    - **No Unreviewed Commits or Deploys:** Even for small CSS, copy, or bugfix patches, NEVER `git commit`, `git push`, or `flyctl deploy` before completing Gate 5 review (`code_reviewer` / relevant domain reviewers), passing `npm run test:clean:quiet` + `npm run snapshot`, checking whether `package.json` needs a version bump, and receiving explicit Human Operator sign-off.
+    - **Turn-Zero Skill Injection:** Whenever spawning `/teamwork` or domain subagents, inject `.agents/AGENTS.md`, `.agents/SUBAGENT_PROMPTS.md`, and the relevant `.agents/skills/*/SKILL.md` paths in the initial prompt.
 
 ---
 

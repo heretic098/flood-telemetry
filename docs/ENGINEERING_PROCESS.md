@@ -126,6 +126,8 @@ sequenceDiagram
 - The Cynical Reviewer reviews the PR with zero trust, verifies clean-room test outputs, inspects `/tmp/flood-snapshots/*.png` via `read_file`, compares UI-bearing changes against their **approved Gate 3 Penpot PNG exports** for visual/copy parity, and issues a structured **PASS / FAIL / WARN** report.
 - **Single-Pass Batched Audit:** Run all required independent reviews (Cynical Code, Security, UI/UX, Legal) in parallel against the complete implementation and apply all amendments in one consolidated fix pass rather than staggered review/fix loops.
 - **Pre-Flight Release Auth Check:** Before starting any git push, Fly.io deploy, or production backfill sequence, run `gh auth status` and `flyctl auth whoami` upfront so expired credentials are refreshed once before execution begins.
+- **Mandatory Sign-Off & Version Check Before Ship:** No matter how small the change (including CSS/copy polish), do **not** run `git commit`, `git push`, or `flyctl deploy` until Gate 5 reviews pass, `package.json` version bump (`patch`/`minor`/unchanged) is explicitly confirmed, and the Human Operator gives the go-ahead.
+- **Post-Deploy Live Sanity Check:** After every `flyctl deploy`, inspect live `/api/status` and rendered UI (via `/browser` or `curl`) to verify version string, physical consistency (e.g. monotonic trends, expected active states), and zero stale assumptions.
 
 ---
 

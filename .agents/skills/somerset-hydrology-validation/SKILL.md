@@ -156,7 +156,16 @@ Before proposing, adding, or modifying ANY structural elevation or operational t
 
 ---
 
-## 9. Verification Command
+## 9. Non-Stationary Signal Testing & Post-Deploy Sanity Audit
+
+1. **Test Against Non-Stationary Real-World Signals:**
+   - Unit tests for tidal, ratchet, and sluice-proxy logic MUST include non-stationary multi-day series (rising/falling inland drains across tidal cycles, poll-to-`now` timestamp gaps, and flat summer/winter baseflow) alongside periodic curves. Never rely solely on clean synthetic sine waves.
+2. **Live Physics Sanity Check:**
+   - Immediately after any deploy, compare `/api/status` outputs against physical expectations (e.g., if `tide_range_trend` is `BUILDING_TO_SPRINGS`, daily closure hours must not drop abruptly from truncation or wrap artefacts; steady `1.20 mAOD` baseflow must not trigger `RATCHETING_UP`).
+
+---
+
+## 10. Verification Command
 
 Always verify all hydrological domain rules before finishing:
 ```bash
