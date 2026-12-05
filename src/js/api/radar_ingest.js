@@ -22,7 +22,7 @@ const DEFAULT_GRID_MAP_PATH = path.resolve(__dirname, '../../../data/radar_catch
 
 export const MET_OFFICE_S3_BASE_URL = 'https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com';
 export const DEFAULT_RADAR_STALE_MINUTES = 45;
-export const DEFAULT_RADAR_FRAME_RETENTION_HOURS = 48;
+export const DEFAULT_RADAR_FRAME_RETENTION_HOURS = 168;
 export const CANONICAL_ZONE_IDS = Object.freeze([
   'tone_upland',
   'parrett_upland',
@@ -779,17 +779,21 @@ export function getRadarTelemetrySnapshot(dbInstance, options = {}) {
     };
   }
 
-  // Compact 1 km grid replay frames (last 24h, up to 96 frames)
-  const since24hIso = new Date(nowMs - 24 * 3600000).toISOString();
-  const frameRows = dbInstance.prepare(`
+  // Compact 1 km grid replay frames:
+  // - replay_frames_24h: last 24h at native 15-min cadence (up to 96 frames) for backwards compatibility & 3h replay
+  // - replay_frames: period-aware frames up to 7d (168h), downsampled to 1 representative frame per bucket when bucket_minutes > 15
+  const replayWindowHours = Math.min(Math.max(24, periodCfg.window_hours || 24), 168);
+  const sinceReplayIso = new Date(nowMs - replayWindowHours * 3600000).toISOString();
+  const since24hMs = nowMs - 24 * 3600000;
+  const rawFrameRows = dbInstance.prepare(`
     SELECT observed_at, grid_tiers, gauge_rates_json
     FROM historical_radar_frames
     WHERE observed_at >= ?
     ORDER BY observed_at ASC
-    LIMIT 96
-  `).all(since24hIso);
+    LIMIT 700
+  `).all(sinceReplayIso);
 
-  const replayFrames = frameRows.map((fr) => {
+  const parseFrameRow = (fr) => {
     let gaugeRates = {};
     try {
       gaugeRates = JSON.parse(fr.gauge_rates_json);
@@ -801,9 +805,45 @@ export function getRadarTelemetrySnapshot(dbInstance, options = {}) {
       grid_tiers: fr.grid_tiers,
       gauge_rates: gaugeRates
     };
-  });
+  };
 
-  const latestFrame = replayFrames.length > 0 ? replayFrames[replayFrames.length - 1] : null;
+  const countWetCellsInGridTiers = (gridTiers) => {
+    if (typeof gridTiers !== 'string') return 0;
+    let wet = 0;
+    for (let i = 0; i < gridTiers.length; i++) {
+      const ch = gridTiers[i];
+      if (ch === '1' || ch === '2' || ch === '3' || ch === '4') wet++;
+    }
+    return wet;
+  };
+
+  const replayFrames24h = rawFrameRows
+    .filter((fr) => Date.parse(fr.observed_at) >= since24hMs)
+    .slice(-96)
+    .map(parseFrameRow);
+
+  let replayFrames = replayFrames24h;
+  if (periodCfg.bucket_minutes > 15 && rawFrameRows.length > 0) {
+    const frameBucketMs = periodCfg.bucket_minutes * 60000;
+    const byBucket = new Map();
+    for (const fr of rawFrameRows) {
+      const ms = Date.parse(fr.observed_at);
+      if (!Number.isFinite(ms)) continue;
+      const bStart = Math.floor(ms / frameBucketMs) * frameBucketMs;
+      const wetCount = countWetCellsInGridTiers(fr.grid_tiers);
+      const existing = byBucket.get(bStart);
+      if (!existing || wetCount > existing.wetCount) {
+        byBucket.set(bStart, { fr, wetCount });
+      }
+    }
+    replayFrames = Array.from(byBucket.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([, entry]) => parseFrameRow(entry.fr));
+  }
+
+  const latestFrame = replayFrames24h.length > 0
+    ? replayFrames24h[replayFrames24h.length - 1]
+    : (replayFrames.length > 0 ? replayFrames[replayFrames.length - 1] : null);
   const basinWetPct = basinValidCells > 0
     ? Number(((basinWetCells / basinValidCells) * 100).toFixed(1))
     : 0.0;
@@ -856,7 +896,8 @@ export function getRadarTelemetrySnapshot(dbInstance, options = {}) {
       }))
     },
     latest_frame: latestFrame,
-    replay_frames_24h: replayFrames,
+    replay_frames_24h: replayFrames24h,
+    replay_frames: replayFrames,
     catchments,
     history_30d: history30d,
     history_90d_weekly: history90dWeekly,

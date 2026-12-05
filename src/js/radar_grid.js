@@ -50,6 +50,13 @@ function formatUtcHHMM(iso) {
   return d.toISOString().slice(11, 16);
 }
 
+function formatFrameTimestamp(iso, period) {
+  const hhmm = formatUtcHHMM(iso);
+  if (!period || period === '24h') return hhmm;
+  const datePart = formatShortDate(iso);
+  return datePart ? `${datePart} ${hhmm}` : hhmm;
+}
+
 function formatShortDate(isoDate) {
   if (!isoDate || isoDate.length < 10) return '';
   const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
@@ -484,7 +491,7 @@ function buildRainfallTimelineHtml(payload, activeZone) {
         const tier = classifyRateTier(avgRate);
         const hPct = Math.max(6, Math.round(wetPct));
         const hex = RADAR_RATE_PALETTE[tier].hex;
-        return `<button type="button" class="timeline-bar-col" data-ts="${escapeHtml(b.timestamp)}" data-idx="${idx}" data-wet="${wetPct.toFixed(0)}" data-rate="${avgRate.toFixed(1)}" data-peak="${b.peakMax.toFixed(1)}" aria-label="${formatUtcHHMM(b.timestamp)} UTC: ${wetPct.toFixed(0)}% wet, avg ${avgRate.toFixed(1)} mm/h"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
+        return `<button type="button" class="timeline-bar-col" data-ts="${escapeHtml(b.timestamp)}" data-idx="${idx}" data-wet="${wetPct.toFixed(0)}" data-rate="${avgRate.toFixed(1)}" data-peak="${b.peakMax.toFixed(1)}" aria-label="${formatFrameTimestamp(b.timestamp, payload.period)} UTC: ${wetPct.toFixed(0)}% wet, avg ${avgRate.toFixed(1)} mm/h"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
       }).join('');
 
       radarStripHtml = `
@@ -508,7 +515,7 @@ function buildRainfallTimelineHtml(payload, activeZone) {
       const rateApprox = b.mean_mm * (60 / Math.max(15, payload.bucket_minutes || 15));
       const tier = classifyRateTier(rateApprox);
       const hex = RADAR_RATE_PALETTE[tier].hex;
-      return `<button type="button" class="timeline-bar-col is-ea" data-ts="${escapeHtml(b.timestamp)}" data-mm="${b.mean_mm.toFixed(2)}" aria-label="${formatUtcHHMM(b.timestamp)} UTC: ${b.mean_mm.toFixed(2)} mm"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
+      return `<button type="button" class="timeline-bar-col is-ea" data-ts="${escapeHtml(b.timestamp)}" data-mm="${b.mean_mm.toFixed(2)}" aria-label="${formatFrameTimestamp(b.timestamp, payload.period)} UTC: ${b.mean_mm.toFixed(2)} mm"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
     }).join('')
     : '<p class="timeline-empty-note">No recent EA gauge readings in this window.</p>';
 
@@ -702,11 +709,14 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
     stopRadarReplayLoop();
     state.replayIndex = null;
   }
-  const frames = radarLive ? (radar.replay_frames_24h || [radar.latest_frame]) : [];
+  const frames = radarLive
+    ? (radar.replay_frames || radar.replay_frames_24h || [radar.latest_frame])
+    : [];
+  const liveFrame = radarLive ? (radar.latest_frame || frames[frames.length - 1]) : null;
   const activeFrame = radarLive
-    ? (state.replayIndex !== null && frames[state.replayIndex] ? frames[state.replayIndex] : frames[frames.length - 1])
+    ? (state.replayIndex !== null && frames[state.replayIndex] ? frames[state.replayIndex] : liveFrame)
     : null;
-  const isInspectingPast = state.replayIndex !== null && state.replayIndex < frames.length - 1;
+  const isInspectingPast = state.replayIndex !== null && frames[state.replayIndex]?.observed_at !== liveFrame?.observed_at;
 
   const activeEaCount = (payload.stations || []).filter((s) => s && !s.is_stale).length;
   const totalEaCount = (payload.stations || []).length || 14;
@@ -729,7 +739,7 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
       <div class="radar-grid-card">
         <div class="radar-grid-topbar">
           <span class="radar-grid-badge${isInspectingPast ? ' is-replay' : ''}" id="radar-grid-status-badge">
-            ${isInspectingPast ? `Inspecting ${formatUtcHHMM(activeFrame.observed_at)} UTC` : `Latest radar • ${formatUtcHHMM(activeFrame.observed_at)} UTC (obs, ~10–15m lag)`}
+            ${isInspectingPast ? `Inspecting ${formatFrameTimestamp(activeFrame.observed_at, payload.period)} UTC` : `Latest radar • ${formatUtcHHMM(activeFrame.observed_at)} UTC (obs, ~10–15m lag)`}
           </span>
           <div class="radar-replay-controls">
             <button type="button" class="radar-replay-btn" id="btn-radar-replay" aria-pressed="${state.replayTimer ? 'true' : 'false'}">
@@ -854,6 +864,13 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
   // 7. Replay 3h play/pause button (updates only the 1 km grid SVG & badge to preserve focus)
   const replayBtn = root.querySelector('#btn-radar-replay');
   if (replayBtn && frames.length > 1) {
+    const getReplayStartIdx = (frameList) => {
+      const lastMs = Date.parse(frameList[frameList.length - 1]?.observed_at || '');
+      if (!Number.isFinite(lastMs)) return Math.max(0, frameList.length - 12);
+      const cutoff = lastMs - 3 * 3600000;
+      const idx = frameList.findIndex((f) => Date.parse(f.observed_at) >= cutoff);
+      return idx >= 0 ? Math.min(idx, frameList.length - 2) : Math.max(0, frameList.length - 12);
+    };
     replayBtn.addEventListener('click', () => {
       if (state.replayTimer) {
         stopRadarReplayLoop();
@@ -861,7 +878,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
         replayBtn.setAttribute('aria-pressed', 'false');
         return;
       }
-      const startIdx = Math.max(0, frames.length - 12); // last 3 hours (12 x 15-min frames)
+      const startIdx = getReplayStartIdx(frames);
       state.replayIndex = startIdx;
       replayBtn.textContent = '⏸ Pause';
       replayBtn.setAttribute('aria-pressed', 'true');
@@ -872,12 +889,12 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
           stopRadarReplayLoop();
           return;
         }
-        const curFrames = state.lastPayload.radar?.replay_frames_24h || [];
+        const curFrames = state.lastPayload.radar?.replay_frames || state.lastPayload.radar?.replay_frames_24h || [];
         if (curFrames.length < 2) {
           stopRadarReplayLoop();
           return;
         }
-        const minIdx = Math.max(0, curFrames.length - 12);
+        const minIdx = getReplayStartIdx(curFrames);
         state.replayIndex = (state.replayIndex === null || state.replayIndex >= curFrames.length - 1)
           ? minIdx
           : state.replayIndex + 1;
@@ -923,6 +940,9 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
     if (gridCard) gridCard.classList.remove('is-timeline-scrubbing');
   };
 
+  const liveFrame = payload.radar?.latest_frame || frames[frames.length - 1];
+  const maxMatchDiffMs = Math.max(3600000, (Number(payload.bucket_minutes) || 15) * 60000);
+
   const inspectTimestamp = (ts, isClick) => {
     if (!ts) return;
     if (isClick) {
@@ -931,7 +951,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
         clearScrubHighlights();
         if (frames.length > 0 && !state.replayTimer) {
           state.replayIndex = null;
-          swapRadarGridFrameInPlace(root, payload, frames[frames.length - 1], false, onSelectZone);
+          swapRadarGridFrameInPlace(root, payload, liveFrame, false, onSelectZone);
         }
         if (timelineReadout) {
           timelineReadout.textContent = 'Hover or tap any time bar above to inspect radar coverage and replay the 1 km grid.';
@@ -959,7 +979,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
         : 'Radar: —';
       const eaPart = matchingEa ? ` • EA Gauge Avg: ${matchingEa.dataset.mm} mm` : '';
       const pinHint = pinnedBarTs === ts ? ' [Pinned — click again to return to latest]' : '';
-      timelineReadout.textContent = `${formatUtcHHMM(ts)} UTC — ${radarPart}${eaPart}${pinHint}`;
+      timelineReadout.textContent = `${formatFrameTimestamp(ts, payload.period)} UTC — ${radarPart}${eaPart}${pinHint}`;
     }
 
     if (frames.length > 0 && !state.replayTimer) {
@@ -973,9 +993,9 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
           bestIdx = i;
         }
       }
-      if (bestDiff <= 3600000 && bestIdx !== state.replayIndex && frames[bestIdx]) {
+      if (bestDiff <= maxMatchDiffMs && bestIdx !== state.replayIndex && frames[bestIdx]) {
         state.replayIndex = bestIdx;
-        swapRadarGridFrameInPlace(root, payload, frames[bestIdx], bestIdx < frames.length - 1, onSelectZone);
+        swapRadarGridFrameInPlace(root, payload, frames[bestIdx], frames[bestIdx]?.observed_at !== liveFrame?.observed_at, onSelectZone);
       }
     }
   };
@@ -993,7 +1013,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
       clearScrubHighlights();
       if (frames.length > 0 && state.replayIndex !== null) {
         state.replayIndex = null;
-        swapRadarGridFrameInPlace(root, payload, frames[frames.length - 1], false, onSelectZone);
+        swapRadarGridFrameInPlace(root, payload, liveFrame, false, onSelectZone);
       }
     });
   };
@@ -1029,7 +1049,7 @@ function swapRadarGridFrameInPlace(root, payload, frame, isPast, onSelectZone = 
   }
   if (badge) {
     badge.textContent = isPast
-      ? `Inspecting ${formatUtcHHMM(frame.observed_at)} UTC`
+      ? `Inspecting ${formatFrameTimestamp(frame.observed_at, payload.period)} UTC`
       : `Latest radar • ${formatUtcHHMM(frame.observed_at)} UTC (obs, ~10–15m lag)`;
     badge.classList.toggle('is-replay', Boolean(isPast));
   }

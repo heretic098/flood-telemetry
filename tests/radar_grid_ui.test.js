@@ -142,3 +142,87 @@ test('2. 2x2 radar catchment cards and inline raingauge groups place Lowland Moo
 
   resetRadarGridStateForTests();
 });
+
+test('72h view: getRadarTelemetrySnapshot returns 72h replay_frames and hovering a 48h-old bar updates the 1km grid', () => {
+  resetRadarGridStateForTests();
+  const db = new Database(':memory:');
+  runMigrations(db);
+  const gridMap = loadRadarCatchmentGridMap();
+  const nowMs = Date.parse('2026-11-28T14:30:00.000Z');
+  const past48hTs = '2026-11-26T14:15:00.000Z';
+  const latestTs = '2026-11-28T14:30:00.000Z';
+
+  // Seed a wet frame 48h ago and a dry frame now
+  const wetSlice = new Float32Array(gridMap.bbox.rows * gridMap.bbox.cols);
+  for (let i = 0; i < wetSlice.length; i++) wetSlice[i] = 7.5;
+  ingestRadarFrame(db, aggregateSomersetSliceToCatchments(wetSlice, gridMap, past48hTs));
+
+  const drySlice = new Float32Array(gridMap.bbox.rows * gridMap.bbox.cols);
+  ingestRadarFrame(db, aggregateSomersetSliceToCatchments(drySlice, gridMap, latestTs));
+
+  const radar72h = getRadarTelemetrySnapshot(db, { nowMs, period: '72h', gridMap });
+  db.close();
+
+  assert.equal(radar72h.replay_frames_24h.length, 1, 'replay_frames_24h stays scoped to 24h');
+  assert.equal(radar72h.replay_frames.length, 2, 'replay_frames includes the 48h-old frame in 72h mode');
+  assert.equal(radar72h.replay_frames[0].observed_at, past48hTs);
+
+  const agg = aggregateCatchmentRainfall({
+    '52100': [
+      { dateTime: past48hTs, value: 2.2 },
+      { dateTime: latestTs, value: 0.0 }
+    ]
+  }, { nowMs, period: '72h' });
+
+  const payload = {
+    status: 'ok',
+    period: '72h',
+    bucket_minutes: 60,
+    bucket_label: '1h',
+    rainfall_summary: agg.rainfall_summary,
+    catchments: agg.catchments,
+    stations: agg.stations,
+    radar: radar72h,
+    forecast: null
+  };
+
+  // Minimal DOM mock to verify mouseenter on the 48h-old EA bar swaps the SVG & badge
+  const wrapEl = { innerHTML: '' };
+  const badgeEl = { textContent: '', classList: { toggle: () => {} } };
+  const readoutEl = { textContent: '' };
+  const eaListeners = {};
+  const eaBarOld = {
+    dataset: { ts: '2026-11-26T14:00:00.000Z', mm: '2.20' },
+    classList: { add: () => {}, remove: () => {} },
+    addEventListener: (ev, fn) => { eaListeners[ev] = fn; }
+  };
+  const eaTrackEl = {
+    querySelectorAll: () => [eaBarOld],
+    addEventListener: () => {}
+  };
+  const rootEl = {
+    id: 'radar-spatial-root',
+    innerHTML: '',
+    querySelectorAll: () => [],
+    querySelector: (sel) => {
+      if (sel === '#radar-grid-svg-wrap') return wrapEl;
+      if (sel === '#radar-grid-status-badge') return badgeEl;
+      if (sel === '#timeline-readout-bar') return readoutEl;
+      if (sel === '#ea-timeline-track') return eaTrackEl;
+      return null;
+    }
+  };
+  globalThis.document = {
+    getElementById: (id) => (id === 'radar-spatial-root' ? rootEl : null)
+  };
+
+  renderSpatialRadarSections(payload, 'all', null);
+  assert.equal(typeof eaListeners.mouseenter, 'function');
+
+  eaListeners.mouseenter();
+  assert.ok(badgeEl.textContent.includes('Inspecting 26 Nov 14:15 UTC'), `Unexpected badge: ${badgeEl.textContent}`);
+  assert.ok(wrapEl.innerHTML.includes('fill="#f0abfc"'), '48h-old heavy rain grid rendered on hover');
+  assert.ok(readoutEl.textContent.includes('26 Nov 14:00 UTC'), `Unexpected readout: ${readoutEl.textContent}`);
+
+  resetRadarGridStateForTests();
+});
