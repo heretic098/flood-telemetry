@@ -68,8 +68,8 @@ export const COSMOS_UK_PROVENANCE = Object.freeze({
   api_url: 'https://cosmos-api.ceh.ac.uk/',
   licence: 'Open Government Licence v3.0 (OGL v3.0)',
   licence_url: 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/',
-  attribution: 'Contains UKCEH COSMOS-UK data © UK Centre for Ecology & Hydrology, licensed under the Open Government Licence v3.0 (OGL v3.0).',
-  qc_caveat: 'Last 10 days unchecked / subject to routine UKCEH QC.',
+  attribution: 'COSMOS-UK data owned by UK Centre for Ecology and Hydrology, licensed under OGL v3.0. COSMOS-UK is supported by the Natural Environment Research Council award number NE/R016429/1 as part of the UK-SCAPE programme delivering National Capability.',
+  qc_caveat: 'Data is updated once per day and is available up to the end of yesterday (23:59 UTC). Last 10 days unchecked / subject to routine UKCEH weekly quality control checks.',
   excluded_sites: EXCLUDED_COSMOS_SITES,
   excluded_note: 'TADHM (Tadham Moor) is confirmed inactive/empty and excluded from live telemetry.',
   sensor_classification: 'ambient_environmental_sensor',
@@ -425,7 +425,7 @@ export function parseCosmosDailyCsv(csvText, expectedSiteId, nowMs = Date.now())
 
 /**
  * Sanitizes groundwater borehole elevation in mAOD.
- * Note: Dorset chalk boreholes lie between ~100 and ~175 mAOD, so bounds are [-10, 350] mAOD.
+ * Note: Dorset chalk boreholes lie between ~101 and ~173 mAOD, so bounds are [0, 250] mAOD.
  *
  * @param {any} rawVal
  * @returns {number|null}
@@ -433,7 +433,7 @@ export function parseCosmosDailyCsv(csvText, expectedSiteId, nowMs = Date.now())
 export function sanitizeBoreholeLevel(rawVal) {
   if (rawVal === null || rawVal === undefined || rawVal === '') return null;
   const num = typeof rawVal === 'number' ? rawVal : Number(rawVal);
-  if (!Number.isFinite(num) || num < -10 || num > 350) return null;
+  if (!Number.isFinite(num) || num < 0 || num > 250) return null;
   return Number(num.toFixed(3));
 }
 
@@ -890,6 +890,7 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
     const isStale = ageMinutes === null || ageMinutes > BOREHOLE_STALE_AFTER_HOURS * 60;
 
     let delta24hM = null;
+    let delta7dM = null;
     if (latest && Number.isFinite(latestMs)) {
       const target24hMs = latestMs - 24 * 3600_000;
       const prior24h = rows.find(r => {
@@ -898,6 +899,15 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
       });
       if (prior24h) {
         delta24hM = Number((latest.level_mAOD - prior24h.level_mAOD).toFixed(3));
+      }
+
+      const target7dMs = latestMs - 7 * 86_400_000;
+      const prior7d = rows.find(r => {
+        const ms = Date.parse(r.date_time);
+        return Number.isFinite(ms) && ms <= target7dMs + 6 * 3600_000 && ms >= target7dMs - 12 * 3600_000;
+      });
+      if (prior7d) {
+        delta7dM = Number((latest.level_mAOD - prior7d.level_mAOD).toFixed(3));
       }
     }
 
@@ -911,6 +921,7 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
       latest_timestamp: latest ? latest.date_time : null,
       level_mAOD: latest ? latest.level_mAOD : null,
       delta_24h_m: delta24hM,
+      delta_7d_m: delta7dM,
       typical_range_low_mAOD: stMeta.typical_range_low_mAOD,
       typical_range_high_mAOD: stMeta.typical_range_high_mAOD,
       range_band: classifyBoreholeBand(latest ? latest.level_mAOD : null, stMeta),

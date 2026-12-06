@@ -328,8 +328,8 @@ test('ZIP & CSV Parser: extracts standard & bit-3 data-descriptor ZIPs, preserve
 test('Borehole Sanitizer: accepts Dorset chalk elevations >100 mAOD and rejects out-of-bounds spikes', () => {
   assert.equal(sanitizeBoreholeLevel(106.34), 106.34);
   assert.equal(sanitizeBoreholeLevel(153.321), 153.321);
-  assert.equal(sanitizeBoreholeLevel(-11), null);
-  assert.equal(sanitizeBoreholeLevel(500), null);
+  assert.equal(sanitizeBoreholeLevel(-1), null);
+  assert.equal(sanitizeBoreholeLevel(251), null);
   assert.equal(sanitizeBoreholeLevel('NaN'), null);
   assert.equal(sanitizeBoreholeLevel(null), null);
 });
@@ -370,7 +370,17 @@ test('Resilient Ingestion & Stale Fallback: healthy sync populates SQLite, and 4
   const kr = ctxHealthy.dorset_boreholes.stations.find(b => b.station_id === '44239');
   assert.equal(kr.level_mAOD, 106.34);
   assert.equal(kr.delta_24h_m, 0.13);
+  assert.equal(kr.delta_7d_m, null);
   assert.equal(kr.range_band, 'WITHIN_TYPICAL');
+
+  // Seed a 7-day-old borehole row and verify delta_7d_m computation
+  const sevenDaysAgoIso = new Date(fixedNow - 7 * 86_400_000 - 15 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  db.prepare(`
+    INSERT OR REPLACE INTO groundwater_boreholes (station_id, measure_id, date_time, level_mAOD)
+    VALUES (?, ?, ?, ?)
+  `).run('44239', '44239-level-groundwater-i-15_min-mAOD', sevenDaysAgoIso, 105.94);
+  const ctxWith7d = getSoilAndGroundwaterContext(db, { nowMs: fixedNow });
+  assert.equal(ctxWith7d.dorset_boreholes.stations.find(b => b.station_id === '44239').delta_7d_m, 0.4);
 
   // Cooldown check: non-forced call 1 hour later must skip redundant upstream polling
   const reqCountBeforeCooldown = mockUpstream.requests.length;

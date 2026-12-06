@@ -215,7 +215,7 @@ Upstream tipping-bucket raingauge (TBR) telemetry provides early-warning catchme
 ## 9. Open Source & Licensing
 
 - Upstream Hydrological Data: UK Environment Agency under the Open Government Licence v3.0 (OGL v3.0). Contains Environment Agency information © Crown copyright and database right.
-- Upstream Soil Moisture & Potential Evaporation: UK Centre for Ecology & Hydrology (UKCEH COSMOS-UK) under OGL v3.0. Contains UKCEH COSMOS-UK data © UK Centre for Ecology & Hydrology (last 10 days unchecked / subject to routine UKCEH QC).
+- Upstream Soil Moisture & Potential Evaporation: UK Centre for Ecology & Hydrology (UKCEH COSMOS-UK) under OGL v3.0. COSMOS-UK data owned by UK Centre for Ecology and Hydrology (supported by NERC award NE/R016429/1, UK-SCAPE programme; last 10 days unchecked / subject to routine UKCEH weekly QC).
 - Upstream Spatial Rain Radar: Contains Met Office data © British Crown copyright 2026, the Met Office, made available via the Registry of Open Data on AWS (`https://registry.opendata.aws/met-office-uk-radar-observations/`), licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Adapted: clipped to Somerset and classified into intensity tiers; adapted radar outputs in the `/api/rainfall` `radar` block are licensed under CC BY-SA 4.0.
 - Platform Code & Schemas: Released under the Apache License 2.0.
 - Machine Endpoints:
