@@ -6533,7 +6533,7 @@ a.basin-rain-pill:focus-visible {
 
 .rainfall-summary-strip {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0.65rem;
   margin-bottom: 1rem;
 }
@@ -6781,6 +6781,163 @@ a.basin-rain-pill:focus-visible {
   color: #cbd5e1;
 }
 
+/* Issue #95 / #96: Catchment Sponge (API_30) & UKCEH COSMOS-UK Soil Moisture */
+.sponge-inline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.14rem 0.52rem;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.sponge-regime-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.sponge-mm-val {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-left: 0.3rem;
+}
+
+.sponge-dry {
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid var(--precip-0);
+  color: #f8fafc;
+}
+
+.sponge-moist {
+  background: rgba(30, 27, 75, 0.85);
+  border: 1px solid var(--precip-1);
+  color: #f8fafc;
+}
+
+.sponge-saturated {
+  background: rgba(46, 16, 101, 0.85);
+  border: 1px solid var(--precip-3);
+  color: #f8fafc;
+}
+
+.sponge-partial {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #94a3b8;
+  color: #f8fafc;
+}
+
+.rainfall-kpi-sponge .rainfall-kpi-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+
+.rainfall-kpi-sponge.sponge-dry {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: var(--precip-0);
+}
+
+.rainfall-kpi-sponge.sponge-moist {
+  background: rgba(30, 27, 75, 0.65);
+  border-color: var(--precip-1);
+}
+
+.rainfall-kpi-sponge.sponge-saturated {
+  background: rgba(46, 16, 101, 0.58);
+  border-color: var(--precip-3);
+}
+
+.rainfall-kpi-sponge.sponge-partial {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: #94a3b8;
+}
+
+.rainfall-cosmos-strip {
+  background: rgba(30, 27, 75, 0.42);
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.rainfall-cosmos-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: #e0e7ff;
+}
+
+.rainfall-cosmos-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+  padding: 0.1rem 0.45rem;
+}
+
+.rainfall-cosmos-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.rainfall-cosmos-site {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.rainfall-cosmos-site-name {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #e0e7ff;
+}
+
+.rainfall-cosmos-site-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #f8fafc;
+}
+
+.rainfall-cosmos-date {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.rainfall-cosmos-caveat {
+  margin: 0;
+  font-size: 0.73rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
 .rainfall-card-footer {
   margin-top: 1rem;
   padding-top: 0.75rem;
@@ -6922,6 +7079,12 @@ a.basin-rain-pill:focus-visible {
 @media (max-width: 640px) {
   .rainfall-summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rainfall-kpi-sponge {
+    grid-column: 1 / -1;
+  }
+  .rainfall-cosmos-grid {
+    grid-template-columns: 1fr;
   }
   .rainfall-zone-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));

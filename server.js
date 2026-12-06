@@ -71,7 +71,8 @@ import {
   ingestRainfallBatch,
   fetchAndIngestRainfallMeasure,
   syncRainfallMeasure,
-  getRainfallTelemetrySnapshot
+  getRainfallTelemetrySnapshot,
+  getCatchmentSaturationSnapshot
 } from './src/js/api/rainfall_ingest.js';
 import {
   pollLatestMetOfficeRadar,
@@ -1029,6 +1030,10 @@ function renderSummaryMarkdown(stored = getStoredTelemetry(), dbInstance = db) {
   }).join('\n');
 
   const soilCtx = getSoilAndGroundwaterContext(dbInstance, { nowMs });
+  const satCtx = getCatchmentSaturationSnapshot(dbInstance, { nowMs, measures: safeStored.measures });
+  const satSummaryText = satCtx.is_cold_start
+    ? `Partial Window (${satCtx.window_days_available}/30 valid days; regime suppressed — paired with upland baseflow)`
+    : `${satCtx.regime} (${satCtx.api_30_mm.toFixed(1)} mm; ${satCtx.window_days_available}/30d observed${satCtx.is_normalized ? ', weight-normalized' : ''})`;
   const cosmosSummaryLines = (soilCtx.cosmos_uk?.sites || []).map(s => {
     const vwc = typeof s.latest_vwc_pct === 'number' ? `${s.latest_vwc_pct.toFixed(1)}% VWC` : 'VWC N/A';
     const pe = typeof s.latest_pe_mm_day === 'number' ? `${s.latest_pe_mm_day.toFixed(1)} mm/day PE` : 'PE N/A';
@@ -1081,6 +1086,7 @@ ${roadRows}
 - **Hydrostatic Differential Head:** ${(dunballInlandStage - seaStage).toFixed(2)}m (${isTideLocked ? 'Sea stage higher than drain; gravity flapper closed to prevent estuarine backflow' : 'Inland stage higher than sea; gravity discharge active'})
 
 ## Soil Moisture & Regional Chalk Borehole Context (OGL v3.0)
+- **Catchment Sponge (API_30, k=0.90, Basin_4z):** ${satSummaryText}
 - *UKCEH COSMOS-UK Caveat:* Last 10 days unchecked / subject to routine UKCEH QC (TADHM Tadham Moor excluded: inactive).
 ${cosmosSummaryLines}
 ${boreholeSummaryLines}
@@ -1187,6 +1193,7 @@ const server = http.createServer(async (req, res) => {
     const nowMs = Date.now();
     const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig);
     topologyPayload.tidal_intelligence = getTidalIntelligenceMemoized({ nowMs, stored });
+    topologyPayload.catchment_saturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
 
     const topologyValidation = validateApiTopologyPayload(topologyPayload);
     if (!topologyValidation.valid) {
@@ -1210,8 +1217,9 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/rainfall' || pathname === '/api/rainfall/') {
     try {
       const nowMs = Date.now();
+      const stored = getStoredTelemetry();
       const requestedPeriod = urlObj.searchParams.get('period');
-      const snapshot = getRainfallTelemetrySnapshot(db, { nowMs, period: requestedPeriod });
+      const snapshot = getRainfallTelemetrySnapshot(db, { nowMs, period: requestedPeriod, measures: stored.measures });
       const radarSnapshot = getRadarTelemetrySnapshot(db, { nowMs, period: snapshot.period });
 
       const rainfallPayload = {
@@ -1227,6 +1235,7 @@ const server = http.createServer(async (req, res) => {
         latest_rainfall_reading_at: snapshot.latest_rainfall_reading_at,
         provenance: RAINGAUGE_PROVENANCE,
         rainfall_summary: snapshot.rainfall_summary,
+        catchment_saturation: snapshot.catchment_saturation,
         catchments: snapshot.catchments,
         stations: snapshot.stations,
         gauge_history_30d: snapshot.gauge_history_30d,
@@ -1643,7 +1652,7 @@ const server = http.createServer(async (req, res) => {
     const eaWarningStates = getActiveEAWarningStatesMap(db);
     const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
     const eaWarningsSummary = getEAWarningsSummary(db);
-    const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs });
+    const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs, measures: stored.measures });
 
     const statusPayload = {
       status: "ok",
@@ -1662,6 +1671,7 @@ const server = http.createServer(async (req, res) => {
       active_events: activeEvents,
       ea_warnings: eaWarningsSummary,
       rainfall_summary: rainfallSnapshot.rainfall_summary,
+      catchment_saturation: rainfallSnapshot.catchment_saturation,
       soil_groundwater_context: getSoilAndGroundwaterContext(db, { nowMs }),
       tidal_intelligence: tidalIntelligence,
       roads: roadNetwork,

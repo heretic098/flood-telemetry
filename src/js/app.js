@@ -1,4 +1,4 @@
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity } from './hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { createRefreshController } from './modules/refresh_controller.js';
@@ -629,8 +629,9 @@ export async function refreshLiveDashboard() {
       { targetHref: 'topology.html?station=52163' }
     );
     const effectiveRainfallData = fetchedRainfall || latestRainfallData;
-    updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null);
-    updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null);
+    const fallbackSaturation = dbData?.catchment_saturation || statusFallbackData?.catchment_saturation || null;
+    updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation);
+    updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation);
     const dbMeasures = dbData ? dbData.measures : null;
     const sysTimestamps = dbData ? dbData.system_timestamps : null;
     const measuresSummary = dbData ? dbData.measures_summary : null;
@@ -3034,14 +3035,33 @@ export function getRainfallBadgeMeta(rainfallData, fallbackSummary = null) {
   };
 }
 
+function formatOverviewSpongeMeta(saturation) {
+  if (!saturation || typeof saturation !== 'object') return null;
+  const days = Number(saturation.window_days_available) || 0;
+  if (saturation.is_cold_start || typeof saturation.api_30_mm !== 'number' || !Number.isFinite(saturation.api_30_mm)) {
+    return {
+      pillHtml: `<span class="sponge-inline-pill sponge-partial">🕒 Sponge: ${days}/30d (Cold start)</span>`,
+      tooltip: `Catchment Sponge (API₃₀): ${days}/30 days observed (cold start; paired with upland baseflow)`
+    };
+  }
+  const regimeMeta = classifyApi30Regime(saturation.api_30_mm);
+  const mmRounded = Math.round(saturation.api_30_mm);
+  const partialTag = saturation.is_normalized ? ` • ${days}/30d` : '';
+  return {
+    pillHtml: `<span class="sponge-inline-pill ${escapeAttr(regimeMeta.badge_class)}">${escapeHTML(regimeMeta.icon)} Sponge: ${escapeHTML(regimeMeta.label)} (API₃₀ ${mmRounded} mm${escapeHTML(partialTag)})</span>`,
+    tooltip: `Catchment Sponge (API₃₀): ${regimeMeta.display_label} (${saturation.api_30_mm.toFixed(1)} mm, ${days}/30d) — ${regimeMeta.description}`
+  };
+}
+
 /**
  * Updates the Level 0 neutral meteorological badge in the secondary header bar (#basin-rain-pill).
  * Rainfall never enters the primary life-safety #alert-banner.
  *
  * @param {object|null|undefined} rainfallData
  * @param {object|null|undefined} [fallbackSummary=null]
+ * @param {object|null|undefined} [fallbackSaturation=null]
  */
-export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null) {
+export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null, fallbackSaturation = null) {
   if (typeof document === 'undefined') return;
   const pill = document.getElementById('basin-rain-pill');
   if (!pill) return;
@@ -3051,6 +3071,11 @@ export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null)
   const val1h = meta.isAllStale ? '—' : `${meta.basin1h.toFixed(1)}mm`;
   const val24h = meta.isAllStale ? '—' : `${meta.basin24h.toFixed(1)}mm`;
   pill.textContent = `🌧️ Basin Rain: ${val1h} (1h) | ${val24h} (24h) • ${meta.headerSuffix}`;
+
+  const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
+  const sponge = formatOverviewSpongeMeta(sat);
+  const baseTitle = 'Basin-wide average rainfall across 14 Environment Agency Tipping-Bucket Raingauges (OGL v3.0) — open full Catchment Rainfall view';
+  pill.title = sponge ? `${baseTitle} • ${sponge.tooltip}` : baseTitle;
 }
 
 /**
@@ -3058,8 +3083,9 @@ export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null)
  *
  * @param {object|null|undefined} rainfallData
  * @param {object|null|undefined} [fallbackSummary=null]
+ * @param {object|null|undefined} [fallbackSaturation=null]
  */
-export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null) {
+export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null, fallbackSaturation = null) {
   if (typeof document === 'undefined') return;
   const banner = document.getElementById('rainfall-summary-banner');
   const textEl = document.getElementById('rainfall-banner-text');
@@ -3071,11 +3097,14 @@ export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null
   const radarCue = radarLive
     ? ` • Radar: ${escapeHTML(radarLive.coverage_label)} (${Math.round(radarLive.wet_pct)}%)`
     : '';
+  const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
+  const sponge = formatOverviewSpongeMeta(sat);
+  const spongeCue = sponge ? ` ${sponge.pillHtml}` : '';
   if (meta.isAllStale) {
-    textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}`;
+    textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}${spongeCue}`;
     return;
   }
-  textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}`;
+  textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}${spongeCue}`;
 }
 
 if (typeof document !== 'undefined') {

@@ -26,6 +26,10 @@ import {
   tidalIntelligenceFieldSchema,
   validateTidalIntelligence
 } from './api_tidal_intelligence_schema.js';
+import {
+  catchmentSaturationSchema,
+  validateCatchmentSaturation
+} from './catchment_saturation_schema.js';
 
 export const CANONICAL_STRUCTURAL_CLASSES = Object.freeze([
   'spillway',
@@ -87,7 +91,8 @@ export const apiTopologySchema = object({
   catchment_id: string({ minLength: 1 }),
   updated_at: isoDate({ allowSqlite: true }),
   chains: array(topologyChainSchema, { minLength: 1 }),
-  tidal_intelligence: tidalIntelligenceFieldSchema
+  tidal_intelligence: tidalIntelligenceFieldSchema,
+  catchment_saturation: optional(nullable(catchmentSaturationSchema))
 });
 
 /**
@@ -159,6 +164,10 @@ export function validateApiTopologyPayload(payload) {
 
   if (payload.tidal_intelligence !== undefined && payload.tidal_intelligence !== null) {
     errors.push(...validateTidalIntelligence(payload.tidal_intelligence, 'api_topology.tidal_intelligence').errors);
+  }
+
+  if (payload.catchment_saturation !== undefined && payload.catchment_saturation !== null) {
+    errors.push(...validateCatchmentSaturation(payload.catchment_saturation, 'api_topology.catchment_saturation').errors);
   }
 
   // Enforce [RULE-CALC-01]

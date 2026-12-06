@@ -38,6 +38,10 @@ import {
   soilGroundwaterContextSchema,
   validateSoilGroundwaterContext
 } from './cosmos_borehole_schema.js';
+import {
+  catchmentSaturationSchema,
+  validateCatchmentSaturation
+} from './catchment_saturation_schema.js';
 
 import { CANONICAL_ASSET_TYPES, CANONICAL_STATES } from '../db_migrations.js';
 
@@ -174,6 +178,7 @@ export const apiStatusSchema = object({
   }),
   ea_warnings: optional(eaWarningsSummarySchema),
   rainfall_summary: optional(rainfallSummarySchema),
+  catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
   tidal_intelligence: tidalIntelligenceFieldSchema,
   active_events: array(activeEventSchema),
@@ -227,6 +232,10 @@ export function validateApiStatusPayload(payload) {
 
   if (payload.tidal_intelligence !== undefined && payload.tidal_intelligence !== null) {
     errors.push(...validateTidalIntelligence(payload.tidal_intelligence, 'api_status.tidal_intelligence').errors);
+  }
+
+  if (payload.catchment_saturation !== undefined && payload.catchment_saturation !== null) {
+    errors.push(...validateCatchmentSaturation(payload.catchment_saturation, 'api_status.catchment_saturation').errors);
   }
 
   if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {

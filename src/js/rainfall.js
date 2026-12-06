@@ -23,7 +23,9 @@ import {
   RAINGAUGE_STATION_DISPLAY_ORDER,
   RAINFALL_PERIOD_CONFIG,
   normalizeRainfallPeriod,
-  classifyRainfallIntensity
+  classifyRainfallIntensity,
+  API30_CONFIG,
+  classifyApi30Regime
 } from './hydro_engine.js';
 
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
@@ -298,7 +300,7 @@ export function updateArchiveCoverageNotice(rainfallData) {
   noticeEl.textContent = `ℹ️ Partial Archive Coverage: Stored SQLite rainfall history currently spans ${coverageText} (less than the full ${period} window). Totals reflect available archived readings only — earlier periods before archive start are not assumed dry.`;
 }
 
-function renderCatchmentZoneRow(zoneId, zoneData, primaryKeys = ['6h', '24h'], period = '24h') {
+function renderCatchmentZoneRow(zoneId, zoneData, primaryKeys = ['6h', '24h'], period = '24h', zoneSaturation = null) {
   const zoneMeta = RAINFALL_CATCHMENT_ZONES[zoneId] || {};
   const label = zoneData?.short_label || zoneMeta.short_label || zoneId;
   const river = zoneData?.river || zoneMeta.river || '';
@@ -351,6 +353,18 @@ function renderCatchmentZoneRow(zoneId, zoneData, primaryKeys = ['6h', '24h'], p
     ? '<span class="rainfall-zone-badge is-frost" title="Near-freezing conditions may delay tipping-bucket liquid tips">❄️ Frost risk</span>'
     : '';
 
+  let spongeBadgeHtml = '';
+  if (zoneSaturation && typeof zoneSaturation === 'object') {
+    const zDays = Number(zoneSaturation.observed_days) || 0;
+    if (zoneSaturation.is_cold_start || typeof zoneSaturation.api_30_mm !== 'number' || !Number.isFinite(zoneSaturation.api_30_mm)) {
+      spongeBadgeHtml = `<span class="rainfall-zone-badge sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days; regime suppressed below 7 days)">🕒 Sponge: ${zDays}/30d</span>`;
+    } else {
+      const zMeta = classifyApi30Regime(zoneSaturation.api_30_mm);
+      const partialNote = zoneSaturation.is_normalized ? ` • ${zDays}/30d` : '';
+      spongeBadgeHtml = `<span class="rainfall-zone-badge ${escapeAttr(zMeta.badge_class)}" title="${escapeAttr(zMeta.display_label)} (API₃₀ ${zoneSaturation.api_30_mm.toFixed(1)} mm across ${zDays}/30 valid days)">${escapeHTML(zMeta.icon)} Sponge: ${escapeHTML(zMeta.label)} (${Math.round(zoneSaturation.api_30_mm)} mm${escapeHTML(partialNote)})</span>`;
+    }
+  }
+
   return `
     <div class="rainfall-zone-row" data-zone-id="${escapeAttr(zoneId)}">
       <div class="rainfall-zone-head">
@@ -359,6 +373,7 @@ function renderCatchmentZoneRow(zoneId, zoneData, primaryKeys = ['6h', '24h'], p
           ${river ? `<span class="rainfall-zone-river">${escapeHTML(river)}</span>` : ''}
         </div>
         <div class="rainfall-zone-badges">
+          ${spongeBadgeHtml}
           ${statusTagHtml}
           ${frostHtml}
         </div>
@@ -389,6 +404,106 @@ export function updateRainfallPageBanner(rainfallData) {
   bannerEl.textContent = `${meta.icon} CATCHMENT RAINFALL: ${meta.headerSuffix.toUpperCase()} — ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h) • ${activeStr}`;
 }
 
+function renderCatchmentSpongeKpiTile(saturation) {
+  const sat = (saturation && typeof saturation === 'object') ? saturation : null;
+  const days = sat ? (Number(sat.window_days_available) || 0) : 0;
+
+  if (!sat || sat.is_cold_start || typeof sat.api_30_mm !== 'number' || !Number.isFinite(sat.api_30_mm)) {
+    const u52108 = sat?.upland_baseflow_context?.upper_tone_52108;
+    const u52116 = sat?.upland_baseflow_context?.upper_parrett_52116;
+    const base52108 = u52108?.baseline_mAOD ?? API30_CONFIG.upland_baseflow_benchmarks['52108'].baseline_mAOD;
+    const base52116 = u52116?.baseline_mAOD ?? API30_CONFIG.upland_baseflow_benchmarks['52116'].baseline_mAOD;
+    const tText = typeof u52108?.stage_mAOD === 'number'
+      ? `52108 ${u52108.stage_mAOD.toFixed(2)}m (base ${base52108.toFixed(2)}m)`
+      : `52108 base ${base52108.toFixed(2)}m`;
+    const pText = typeof u52116?.stage_mAOD === 'number'
+      ? `52116 ${u52116.stage_mAOD.toFixed(2)}m (base ${base52116.toFixed(2)}m)`
+      : `52116 base ${base52116.toFixed(2)}m`;
+
+    return `
+      <div class="rainfall-kpi-tile rainfall-kpi-sponge sponge-partial" id="rainfall-kpi-sponge">
+        <span class="rainfall-kpi-label">${renderJargonTerm('Catchment Sponge', 'Catchment Sponge (API₃₀)')}</span>
+        <strong class="rainfall-kpi-value">🕒 ${days}/30d Cold Start</strong>
+        <span class="rainfall-kpi-sub">${days}/30 days available • Paired with upland baseflow (${escapeHTML(tText)} • ${escapeHTML(pText)})</span>
+      </div>
+    `;
+  }
+
+  const regimeMeta = classifyApi30Regime(sat.api_30_mm);
+  const regimeBadgeText = regimeMeta.code === 'MOIST' ? 'MOIST / PRIMED' : regimeMeta.code;
+  const covText = sat.is_normalized
+    ? `${days}/30d observed (normalized)`
+    : `${days}/30d observed`;
+
+  return `
+    <div class="rainfall-kpi-tile rainfall-kpi-sponge ${escapeAttr(regimeMeta.badge_class)}" id="rainfall-kpi-sponge">
+      <span class="rainfall-kpi-label">${renderJargonTerm('Catchment Sponge', 'Catchment Sponge (API₃₀)')}</span>
+      <strong class="rainfall-kpi-value">
+        <span class="sponge-regime-pill ${escapeAttr(regimeMeta.badge_class)}">${escapeHTML(regimeMeta.icon)} ${escapeHTML(regimeBadgeText)}</span>
+        <span class="sponge-mm-val">${sat.api_30_mm.toFixed(1)} mm</span>
+      </strong>
+      <span class="rainfall-kpi-sub">${escapeHTML(regimeMeta.description)} • ${escapeHTML(covText)}</span>
+    </div>
+  `;
+}
+
+function renderCosmosSoilMoistureStrip(soilContext) {
+  const rawSites = Array.isArray(soilContext?.cosmos_uk?.sites) ? soilContext.cosmos_uk.sites : [];
+  const allowedIds = ['NWYKE', 'SYDLG'];
+  const siteById = new Map();
+  for (const s of rawSites) {
+    if (s && allowedIds.includes(s.site_id)) {
+      siteById.set(s.site_id, s);
+    }
+  }
+
+  const defaults = [
+    { site_id: 'NWYKE', display: 'NWYKE — North Wyke (Devon clay)' },
+    { site_id: 'SYDLG', display: 'SYDLG — Sydling (Dorset chalk hills)' }
+  ];
+
+  const cardsHtml = defaults.map(({ site_id, display }) => {
+    const s = siteById.get(site_id);
+    const vwcText = (s && typeof s.latest_vwc_pct === 'number' && Number.isFinite(s.latest_vwc_pct))
+      ? `${s.latest_vwc_pct.toFixed(1)}% VWC`
+      : 'VWC awaiting sync';
+    const peText = (s && typeof s.latest_pe_mm_day === 'number' && Number.isFinite(s.latest_pe_mm_day))
+      ? `PE ${s.latest_pe_mm_day.toFixed(1)} mm/day`
+      : 'PE N/A';
+    const obsDate = s?.latest_vwc_date
+      ? s.latest_vwc_date.slice(0, 10)
+      : (s?.latest_observed_date ? s.latest_observed_date.slice(0, 10) : null);
+    const statusText = s
+      ? (obsDate ? `${obsDate}${s.is_stale ? ' (cached)' : ''}` : 'Awaiting daily sync')
+      : 'Awaiting daily sync';
+
+    return `
+      <div class="rainfall-cosmos-site" data-cosmos-site="${escapeAttr(site_id)}">
+        <div class="rainfall-cosmos-site-name">${escapeHTML(display)}</div>
+        <div class="rainfall-cosmos-site-metrics">
+          <strong>${escapeHTML(vwcText)}</strong>
+          <span>•</span>
+          <span>${escapeHTML(peText)}</span>
+          <span class="rainfall-cosmos-date">${escapeHTML(statusText)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="rainfall-cosmos-strip" id="rainfall-cosmos-strip" role="region" aria-label="Observed Soil Moisture (UKCEH COSMOS-UK, OGL v3.0)">
+      <div class="rainfall-cosmos-header">
+        <strong>🌱 Observed Soil Moisture (UKCEH COSMOS-UK, OGL v3.0)</strong>
+        <span class="rainfall-cosmos-tag">TADHM excluded</span>
+      </div>
+      <div class="rainfall-cosmos-grid">${cardsHtml}</div>
+      <p class="rainfall-cosmos-caveat">
+        Last 10 days unchecked / subject to routine UKCEH weekly quality control checks • UKCEH NERC NE/R016429/1 (OGL v3.0).
+      </p>
+    </div>
+  `;
+}
+
 /**
  * Renders the Two-Pillar Spatial Model overview HTML (KPI strip, 4 catchment zones,
  * upland/lowland 24h hyetographs, and UK-frontal intensity colour legend).
@@ -399,6 +514,9 @@ export function updateRainfallPageBanner(rainfallData) {
 export function renderCatchmentRainfallOverview(rainfallData) {
   const summary = (rainfallData && rainfallData.rainfall_summary) || {};
   const catchments = (rainfallData && rainfallData.catchments) || {};
+  const saturation = (rainfallData && rainfallData.catchment_saturation) || null;
+  const satZones = (saturation && saturation.zones) || {};
+  const soilContext = (rainfallData && rainfallData.soil_groundwater_context) || null;
   const stations = Array.isArray(rainfallData?.stations) ? rainfallData.stations : [];
   const meta = getRainfallBadgeMeta(rainfallData);
   const totalRegistered = Object.keys(RAINGAUGE_REGISTRY).length;
@@ -488,6 +606,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
           <strong class="rainfall-kpi-value">${peakName ? escapeHTML(peakName) : 'No active upland gauges'}</strong>
           <span class="rainfall-kpi-sub">${peakName ? `${peak24h.toFixed(1)} mm (24h) • ${peak1h.toFixed(1)} mm (1h)` : 'Awaiting fresh upland tips'}</span>
         </div>
+        ${renderCatchmentSpongeKpiTile(saturation)}
       </div>
 
       <div class="rainfall-pillars-grid">
@@ -499,9 +618,9 @@ export function renderCatchmentRainfallOverview(rainfallData) {
             </div>
           </div>
           <div class="rainfall-zones-list">
-            ${renderCatchmentZoneRow('tone_upland', catchments.tone_upland, ['6h', '24h'], period)}
-            ${renderCatchmentZoneRow('parrett_upland', catchments.parrett_upland, ['6h', '24h'], period)}
-            ${renderCatchmentZoneRow('isle_upland', catchments.isle_upland, ['6h', '24h'], period)}
+            ${renderCatchmentZoneRow('tone_upland', catchments.tone_upland, ['6h', '24h'], period, satZones.tone_upland || null)}
+            ${renderCatchmentZoneRow('parrett_upland', catchments.parrett_upland, ['6h', '24h'], period, satZones.parrett_upland || null)}
+            ${renderCatchmentZoneRow('isle_upland', catchments.isle_upland, ['6h', '24h'], period, satZones.isle_upland || null)}
           </div>
           <div class="rainfall-hyetograph-slot">
             ${renderHyetographSparkline(uplandSeries, {
@@ -522,7 +641,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
             </div>
           </div>
           <div class="rainfall-zones-list">
-            ${renderCatchmentZoneRow('moors_lowland', catchments.moors_lowland, ['48h', '1h'], period)}
+            ${renderCatchmentZoneRow('moors_lowland', catchments.moors_lowland, ['48h', '1h'], period, satZones.moors_lowland || null)}
           </div>
           <div class="rainfall-hyetograph-slot">
             ${renderHyetographSparkline(lowlandSeries, {
@@ -539,9 +658,10 @@ export function renderCatchmentRainfallOverview(rainfallData) {
               Rain falling over the Brendon, Blackdown, Quantock, and Dorset hills takes time to travel downstream onto the Levels. How quickly river stages respond depends on storm intensity and ${renderJargonTerm('Antecedent Rainfall', 'antecedent ground wetness')}.
             </p>
             <p class="rainfall-epistemic-note">
-              Raingauges report raw liquid rainfall depth (mm) at 0.20 mm/tip only — they do not measure river flow volume or sluice gate positions.
+              Raingauges report raw liquid rainfall depth (mm) at 0.20 mm/tip only — they do not measure river flow rates or sluice gate positions.
             </p>
           </div>
+          ${renderCosmosSoilMoistureStrip(soilContext)}
         </section>
       </div>
 

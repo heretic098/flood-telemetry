@@ -44,6 +44,11 @@ export const JARGON_DEFINITIONS = {
     title: 'Antecedent Rainfall (Prior Ground Wetness)',
     definition: 'Rain that fell across the catchment over the preceding 24 to 48 hours before a new downpour. When lowland soils and moors are already waterlogged, fresh rainfall reaches ditches and rivers much faster.'
   },
+  'Catchment Sponge': {
+    term: 'Catchment Sponge',
+    title: 'Catchment Sponge (API₃₀ Ground Wetness Index)',
+    definition: 'A 30-day rolling rainfall memory index (k = 0.90) built purely from observed Environment Agency tipping-bucket raingauges (OGL v3.0). Below 25 mm is Dry (ground absorbing rain); 25 to 50 mm is Moist (primed); 50 mm or more is Saturated (rapid river response). Measures prior rainfall only — never river discharge.'
+  },
   'Catchment Lag': {
     term: 'Catchment Lag',
     title: 'Catchment Lag (Upland-to-Levels Delay)',

@@ -284,6 +284,12 @@ export function getRainfallTelemetrySnapshot(dbInstance, options = {}) {
 
   // Build 30-day daily & 90-day weekly catchment mean history from EA gauges (`historical_rainfall`)
   const gaugeHistory = buildGaugeSoakHistory(dbInstance, registry, nowMs);
+  const catchmentSaturation = getCatchmentSaturationSnapshot(dbInstance, {
+    nowMs,
+    registry,
+    measures: options.measures,
+    futureDriftToleranceMs: futureDriftMs
+  });
 
   return {
     ...aggregated,
@@ -294,11 +300,60 @@ export function getRainfallTelemetrySnapshot(dbInstance, options = {}) {
     is_partial_archive: isPartialArchive,
     earliest_rainfall_reading_at: earliestRainfallReadingAt,
     latest_rainfall_reading_at: latestRainfallReadingAt,
+    catchment_saturation: catchmentSaturation,
     gauge_history_30d: gaugeHistory.daily30d,
     gauge_history_90d_weekly: gaugeHistory.weekly90d,
     gauge_period_totals: gaugeHistory.totalsByZone,
     updated_at: new Date(nowMs).toISOString()
   };
+}
+
+/**
+ * Queries 30-day observed UTC daily totals and 15-min slot completeness (>= 48/96 slots)
+ * from `historical_rainfall` and evaluates API_30 Catchment Saturation (Basin_4z, k=0.90)
+ * paired with live upland baseflow context (52108 & 52116).
+ *
+ * @param {import('better-sqlite3').Database|null|undefined} dbInstance
+ * @param {object} [options]
+ * @returns {object}
+ */
+export function getCatchmentSaturationSnapshot(dbInstance, options = {}) {
+  const registry = options.registry || hydroEngine.RAINGAUGE_REGISTRY;
+  const rawRef = options.nowMs ?? options.referenceTime ?? Date.now();
+  const parsedRef = typeof rawRef === 'number' ? rawRef : Date.parse(String(rawRef));
+  const nowMs = (Number.isFinite(parsedRef) && !Number.isNaN(parsedRef)) ? parsedRef : Date.now();
+  const futureDriftMs = options.futureDriftToleranceMs ?? 120 * 1000;
+  const upperBoundIso = new Date(nowMs + futureDriftMs).toISOString();
+
+  const nowDate = new Date(nowMs);
+  const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
+  const since31dDate = new Date(todayUtcMs - 30 * 86400000).toISOString().slice(0, 10);
+
+  let stationDailyRows = [];
+  if (dbInstance && typeof dbInstance.prepare === 'function') {
+    try {
+      stationDailyRows = dbInstance.prepare(`
+        SELECT measure_id,
+               substr(date_time, 1, 10) AS day_utc,
+               COUNT(DISTINCT substr(date_time, 1, 16)) AS slot_count,
+               SUM(rainfall_mm) AS day_mm
+        FROM historical_rainfall
+        WHERE substr(date_time, 1, 10) >= ?
+          AND date_time <= ?
+          AND rainfall_mm >= 0
+          AND rainfall_mm <= 100
+        GROUP BY measure_id, substr(date_time, 1, 10)
+      `).all(since31dDate, upperBoundIso);
+    } catch {
+      stationDailyRows = [];
+    }
+  }
+
+  return hydroEngine.computeCatchmentSaturation(stationDailyRows, {
+    nowMs,
+    registry,
+    measures: options.measures
+  });
 }
 
 function classifyDailySoak(mm) {

@@ -14,3 +14,4 @@ export * from './staff_gauge_camera_schema.js';
 export * from './api_rainfall_schema.js';
 export * from './api_tidal_intelligence_schema.js';
 export * from './cosmos_borehole_schema.js';
+export * from './catchment_saturation_schema.js';

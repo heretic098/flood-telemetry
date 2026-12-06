@@ -28,6 +28,10 @@ import {
   soilGroundwaterContextSchema,
   validateSoilGroundwaterContext
 } from './cosmos_borehole_schema.js';
+import {
+  catchmentSaturationSchema,
+  validateCatchmentSaturation
+} from './catchment_saturation_schema.js';
 
 export const RAINFALL_RATE_CATEGORIES = Object.freeze([
   'DRY',
@@ -242,6 +246,7 @@ export const apiRainfallSchema = object({
   }),
   stations: array(rainfallStationSchema),
   radar: optional(nullable(radarBlockSchema)),
+  catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
   forecast: optional(nullable(object({})))
 });
@@ -374,6 +379,10 @@ export function validateApiRainfallPayload(payload) {
         }
       }
     }
+  }
+
+  if (payload.catchment_saturation !== undefined && payload.catchment_saturation !== null) {
+    errors.push(...validateCatchmentSaturation(payload.catchment_saturation, 'api_rainfall.catchment_saturation').errors);
   }
 
   if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {

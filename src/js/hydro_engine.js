@@ -7093,6 +7093,400 @@ export function computeEmpiricalCatchmentLag(rainfallReadings, stageReadings, op
   };
 }
 
+// ============================================================================
+// ISSUE #95: CATCHMENT SATURATION (API_30 "CATCHMENT SPONGE" & REGIME)
+// ============================================================================
+
+const API30_DECAY_K = 0.90;
+const API30_WINDOW_DAYS = 30;
+const API30_WEIGHT_CAPACITY_30D = Number(
+  ((1 - Math.pow(API30_DECAY_K, API30_WINDOW_DAYS)) / (1 - API30_DECAY_K)).toFixed(6)
+);
+
+/**
+ * Single Source of Truth (SSOT) configuration for 30-day Antecedent Precipitation
+ * Index (API_30, k=0.90) calibrated empirically across Somerset EA TBRs and UKCEH
+ * COSMOS-UK soil moisture ([RULE-SSOT-01], [RULE-THRESH-01] Tier 3 Heuristic).
+ */
+export const API30_CONFIG = Object.freeze({
+  decay_k: API30_DECAY_K,
+  window_days: API30_WINDOW_DAYS,
+  min_valid_slots_per_day: 48,
+  cold_start_min_days: 7,
+  full_window_min_days: 21,
+  half_life_days: Number((Math.log(0.5) / Math.log(API30_DECAY_K)).toFixed(2)),
+  weight_capacity_30d: API30_WEIGHT_CAPACITY_30D,
+  regime_thresholds_mm: Object.freeze({
+    dry_upper_exclusive: 25.0,
+    moist_upper_exclusive: 50.0
+  }),
+  upland_baseflow_benchmarks: Object.freeze({
+    '52108': Object.freeze({
+      station_id: '52108',
+      name: STATION_REGISTRY['52108'].name,
+      baseline_mAOD: STATION_REGISTRY['52108'].fallback_stage_mAOD
+    }),
+    '52116': Object.freeze({
+      station_id: '52116',
+      name: STATION_REGISTRY['52116'].name,
+      baseline_mAOD: STATION_REGISTRY['52116'].fallback_stage_mAOD
+    })
+  }),
+  provenance: Object.freeze({
+    tier: 'TIER_3_HEURISTIC',
+    licence: RAINGAUGE_PROVENANCE.licence,
+    methodology: 'Exponentially decayed 30-day Antecedent Precipitation Index (API_30, k=0.90) from pure observed 24h UTC EA TBR rain, equal-weighted across 4 Somerset rainfall zones (Basin_4z).',
+    is_civil_state_machine_entity: false
+  })
+});
+
+/**
+ * Orthogonal precipitation-palette regime metadata for Catchment Sponge (API_30).
+ * Keeps zero semantic collision with Zone 1/2/3 river safety colours ([UI-COL-01]).
+ */
+export const API30_REGIMES = Object.freeze({
+  DRY: Object.freeze({
+    code: 'DRY',
+    label: 'Dry',
+    display_label: 'Dry / Absorbing',
+    description: 'Ground absorbing rain',
+    icon: '🧽',
+    color_hex: PRECIPITATION_PALETTE.DRY.hex,
+    color_token: PRECIPITATION_PALETTE.DRY.token,
+    badge_class: 'sponge-dry'
+  }),
+  MOIST: Object.freeze({
+    code: 'MOIST',
+    label: 'Moist',
+    display_label: 'Moist / Primed',
+    description: 'Ground wetting up • faster runoff',
+    icon: '💧',
+    color_hex: PRECIPITATION_PALETTE.LIGHT.hex,
+    color_token: PRECIPITATION_PALETTE.LIGHT.token,
+    badge_class: 'sponge-moist'
+  }),
+  SATURATED: Object.freeze({
+    code: 'SATURATED',
+    label: 'Saturated',
+    display_label: 'Saturated / Hair-Trigger',
+    description: 'Ground saturated • rapid river response',
+    icon: '🌧️',
+    color_hex: PRECIPITATION_PALETTE.HEAVY.hex,
+    color_token: PRECIPITATION_PALETTE.HEAVY.token,
+    badge_class: 'sponge-saturated'
+  }),
+  COLD_START: Object.freeze({
+    code: null,
+    label: 'Cold start',
+    display_label: 'Partial Window (Cold Start)',
+    description: 'Insufficient 30-day rainfall history — paired with observed upland baseflow',
+    icon: '🕒',
+    color_hex: '#94a3b8',
+    color_token: PRECIPITATION_PALETTE.DRY.token,
+    badge_class: 'sponge-partial'
+  })
+});
+
+/**
+ * Classifies an API_30 value (mm) into the 3-tier catchment wetness regime
+ * (<25.0 DRY, 25.0..<50.0 MOIST, >=50.0 SATURATED) or COLD_START when null.
+ *
+ * @param {number|null|undefined} api30Mm
+ * @returns {object}
+ */
+export function classifyApi30Regime(api30Mm) {
+  if (typeof api30Mm !== 'number' || !Number.isFinite(api30Mm) || api30Mm < 0) {
+    return API30_REGIMES.COLD_START;
+  }
+  if (api30Mm < API30_CONFIG.regime_thresholds_mm.dry_upper_exclusive) {
+    return API30_REGIMES.DRY;
+  }
+  if (api30Mm < API30_CONFIG.regime_thresholds_mm.moist_upper_exclusive) {
+    return API30_REGIMES.MOIST;
+  }
+  return API30_REGIMES.SATURATED;
+}
+
+function extractLiveUplandStageOrNull(measures, stationId) {
+  const station = STATION_REGISTRY[stationId];
+  if (!station || !measures || typeof measures !== 'object') return null;
+
+  let entry = measures[station.measure_id];
+  if (!entry && Array.isArray(station.alt_measure_ids)) {
+    for (const altId of station.alt_measure_ids) {
+      if (measures[altId] !== undefined && measures[altId] !== null) {
+        entry = measures[altId];
+        break;
+      }
+    }
+  }
+  if (entry === undefined || entry === null) return null;
+
+  let hasNumeric = false;
+  if (typeof entry === 'number' && Number.isFinite(entry)) {
+    hasNumeric = true;
+  } else if (Array.isArray(entry) && entry.length > 0) {
+    const first = entry[0];
+    hasNumeric = (typeof first === 'number' && Number.isFinite(first)) ||
+      (first && typeof first === 'object' && typeof first.value === 'number' && Number.isFinite(first.value));
+  } else if (typeof entry === 'object' && typeof entry.value === 'number' && Number.isFinite(entry.value)) {
+    hasNumeric = true;
+  }
+
+  if (!hasNumeric) return null;
+  return extractStationStage(measures, stationId);
+}
+
+/**
+ * Computes 30-day Antecedent Precipitation Index (API_30, k=0.90) per canonical
+ * Somerset rainfall zone and as a 4-zone equal mean (Basin_4z), enforcing:
+ * - [RULE-SUB-01] / [RULE-CALC-01]: Pure observed 24h UTC EA TBR mm only.
+ * - Valid-day completeness gate (>= 48 of 96 15-min slots per UTC day).
+ * - Cold-start (< 7 valid days): suppresses regime conclusion, pairs with 52108/52116 baseflow.
+ * - Partial window (7..20 valid days): weight-normalized API_30 flagged with N/30d coverage.
+ * - Sufficient window (>= 21 valid days): raw API_30 (<4% tail truncation).
+ *
+ * @param {Array<object>|object|null|undefined} stationDailyInput
+ * @param {object} [options]
+ * @param {number|string|Date} [options.nowMs]
+ * @param {Record<string, object>} [options.registry=RAINGAUGE_REGISTRY]
+ * @param {Record<string, any>} [options.measures]
+ * @returns {object}
+ */
+export function computeCatchmentSaturation(stationDailyInput = [], options = {}) {
+  const registry = options.registry || RAINGAUGE_REGISTRY;
+  const rawRef = options.nowMs ?? options.referenceTime ?? Date.now();
+  const parsedRef = typeof rawRef === 'number' ? rawRef : Date.parse(String(rawRef));
+  const nowMs = (Number.isFinite(parsedRef) && !Number.isNaN(parsedRef)) ? parsedRef : Date.now();
+
+  const k = API30_CONFIG.decay_k;
+  const windowDays = API30_CONFIG.window_days;
+  const minSlots = API30_CONFIG.min_valid_slots_per_day;
+  const weightCap = API30_CONFIG.weight_capacity_30d;
+  const canonicalZones = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
+
+  const nowDate = new Date(nowMs);
+  const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
+  const todayUtcStr = new Date(todayUtcMs).toISOString().slice(0, 10);
+
+  const measureToZone = {};
+  const stationToZone = {};
+  for (const st of Object.values(registry || {})) {
+    if (!st || typeof st !== 'object') continue;
+    if (typeof st.measure_id === 'string' && typeof st.catchment === 'string') {
+      measureToZone[st.measure_id] = st.catchment;
+    }
+    if (typeof st.id === 'string' && typeof st.catchment === 'string') {
+      stationToZone[st.id] = st.catchment;
+    }
+  }
+
+  // zoneDayStationTotals[zoneId][dayUtc] = [stationDayMm, ...] (only slot_count >= minSlots)
+  const zoneDayStationTotals = {};
+  for (const z of canonicalZones) {
+    zoneDayStationTotals[z] = {};
+  }
+
+  let hasValidToday = false;
+
+  if (Array.isArray(stationDailyInput)) {
+    for (const row of stationDailyInput) {
+      if (!row || typeof row !== 'object') continue;
+      const dayUtc = typeof row.day_utc === 'string'
+        ? row.day_utc.slice(0, 10)
+        : (typeof row.date === 'string' ? row.date.slice(0, 10) : null);
+      if (!dayUtc || !/^\d{4}-\d{2}-\d{2}$/.test(dayUtc)) continue;
+
+      const slotCount = Number(row.slot_count ?? row.slots ?? 0);
+      if (!Number.isFinite(slotCount) || slotCount < minSlots) continue;
+
+      const dayMm = Number(row.day_mm ?? row.rainfall_mm ?? row.mean_mm);
+      if (!Number.isFinite(dayMm) || dayMm < 0) continue;
+
+      const zoneId = row.zone_id || row.catchment ||
+        (row.measure_id ? measureToZone[row.measure_id] : null) ||
+        (row.station_id ? stationToZone[row.station_id] : null);
+      if (!zoneId || !zoneDayStationTotals[zoneId]) continue;
+
+      if (!zoneDayStationTotals[zoneId][dayUtc]) {
+        zoneDayStationTotals[zoneId][dayUtc] = [];
+      }
+      zoneDayStationTotals[zoneId][dayUtc].push(dayMm);
+      if (dayUtc === todayUtcStr) {
+        hasValidToday = true;
+      }
+    }
+  } else if (stationDailyInput && typeof stationDailyInput === 'object') {
+    const zoneDaily = stationDailyInput.zone_daily || stationDailyInput;
+    for (const z of canonicalZones) {
+      const zEntries = zoneDaily[z];
+      if (!zEntries || typeof zEntries !== 'object') continue;
+      for (const [dayUtc, entry] of Object.entries(zEntries)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dayUtc) || !entry || typeof entry !== 'object') continue;
+        const slotCount = Number(entry.slot_count ?? (entry.is_valid === true ? minSlots : 0));
+        if (!Number.isFinite(slotCount) || slotCount < minSlots) continue;
+        const meanMm = Number(entry.mean_mm ?? entry.day_mm);
+        if (!Number.isFinite(meanMm) || meanMm < 0) continue;
+        zoneDayStationTotals[z][dayUtc] = [meanMm];
+        if (dayUtc === todayUtcStr) {
+          hasValidToday = true;
+        }
+      }
+    }
+  }
+
+  // Anchor at todayUtc once >= 48 slots exist or >= 12h UTC have elapsed; otherwise anchor at yesterdayUtc
+  // so healthy 30-day archives do not drop to 29/30d immediately after 00:00 UTC.
+  const elapsedTodayMs = nowMs - todayUtcMs;
+  const anchorDayMs = (hasValidToday || elapsedTodayMs >= 12 * 3600 * 1000)
+    ? todayUtcMs
+    : todayUtcMs - 86400000;
+
+  const zoneResults = {};
+  for (const z of canonicalZones) {
+    const zoneMeta = RAINFALL_CATCHMENT_ZONES[z] || { id: z, short_label: z, label: z };
+    let observedDays = 0;
+    let wObs = 0;
+    let apiRaw = 0;
+
+    for (let d = 0; d < windowDays; d++) {
+      const dayStr = new Date(anchorDayMs - d * 86400000).toISOString().slice(0, 10);
+      const vals = zoneDayStationTotals[z][dayStr];
+      if (!vals || vals.length === 0) continue;
+
+      const dayMean = vals.reduce((acc, v) => acc + v, 0) / vals.length;
+      const weight = Math.pow(k, d);
+      observedDays++;
+      wObs += weight;
+      apiRaw += weight * dayMean;
+    }
+
+    const weightCoveragePct = Number(Math.min(100, (wObs / weightCap) * 100).toFixed(1));
+    const isColdStart = observedDays < API30_CONFIG.cold_start_min_days;
+    const isNormalized = !isColdStart && observedDays < API30_CONFIG.full_window_min_days;
+    const coverageState = isColdStart ? 'COLD_START' : (isNormalized ? 'PARTIAL' : 'FULL');
+
+    const apiRawRounded = observedDays > 0 ? Number(apiRaw.toFixed(1)) : null;
+    let apiEffective = null;
+    if (!isColdStart) {
+      const val = isNormalized && wObs > 0 ? apiRaw * (weightCap / wObs) : apiRaw;
+      apiEffective = Number(val.toFixed(1));
+    }
+
+    const regimeMeta = classifyApi30Regime(apiEffective);
+
+    zoneResults[z] = {
+      id: z,
+      label: zoneMeta.short_label || zoneMeta.label || z,
+      api_30_mm: apiEffective,
+      api_30_raw_mm: apiRawRounded,
+      regime: regimeMeta.code,
+      regime_label: regimeMeta.display_label,
+      observed_days: observedDays,
+      weight_coverage_pct: weightCoveragePct,
+      coverage_state: coverageState,
+      is_cold_start: isColdStart,
+      is_normalized: isNormalized
+    };
+  }
+
+  const allZoneList = canonicalZones.map(z => zoneResults[z]);
+  const reportingZones = allZoneList.filter(z => !z.is_cold_start && z.api_30_mm !== null);
+  const zonesReporting = reportingZones.length;
+
+  let basinApi30Mm = null;
+  let basinApi30RawMm = null;
+  let basinWindowDaysAvailable = 0;
+  let basinWeightCoveragePct = 0;
+  const basinValidDaysMean = Math.round(
+    allZoneList.reduce((acc, z) => acc + z.observed_days, 0) / canonicalZones.length
+  );
+
+  if (zonesReporting > 0) {
+    const sumEffective = reportingZones.reduce((acc, z) => acc + z.api_30_mm, 0);
+    basinApi30Mm = Number((sumEffective / zonesReporting).toFixed(1));
+
+    const rawVals = reportingZones.map(z => z.api_30_raw_mm).filter(v => typeof v === 'number');
+    basinApi30RawMm = rawVals.length > 0
+      ? Number((rawVals.reduce((acc, v) => acc + v, 0) / rawVals.length).toFixed(1))
+      : null;
+
+    basinWindowDaysAvailable = Math.min(...reportingZones.map(z => z.observed_days));
+    basinWeightCoveragePct = Number(
+      (reportingZones.reduce((acc, z) => acc + z.weight_coverage_pct, 0) / zonesReporting).toFixed(1)
+    );
+  } else {
+    const rawVals = allZoneList.map(z => z.api_30_raw_mm).filter(v => typeof v === 'number');
+    basinApi30RawMm = rawVals.length > 0
+      ? Number((rawVals.reduce((acc, v) => acc + v, 0) / rawVals.length).toFixed(1))
+      : null;
+    basinWindowDaysAvailable = Math.min(
+      API30_CONFIG.cold_start_min_days - 1,
+      Math.max(0, ...allZoneList.map(z => z.observed_days))
+    );
+    basinWeightCoveragePct = Number(
+      (allZoneList.reduce((acc, z) => acc + z.weight_coverage_pct, 0) / canonicalZones.length).toFixed(1)
+    );
+  }
+
+  const basinIsColdStart = zonesReporting === 0 || basinWindowDaysAvailable < API30_CONFIG.cold_start_min_days;
+  const basinIsNormalized = !basinIsColdStart && reportingZones.some(z => z.is_normalized);
+  const basinCoverageState = basinIsColdStart
+    ? 'COLD_START'
+    : ((basinWindowDaysAvailable < API30_CONFIG.full_window_min_days || zonesReporting < canonicalZones.length)
+      ? 'PARTIAL'
+      : 'FULL');
+
+  const basinRegimeMeta = classifyApi30Regime(basinIsColdStart ? null : basinApi30Mm);
+
+  // Pair with observed upland baseflow (52108 Greenham vs 76.14m & 52116 Chiselborough vs 20.75m)
+  const bench52108 = API30_CONFIG.upland_baseflow_benchmarks['52108'];
+  const bench52116 = API30_CONFIG.upland_baseflow_benchmarks['52116'];
+  const stage52108 = extractLiveUplandStageOrNull(options.measures, '52108');
+  const stage52116 = extractLiveUplandStageOrNull(options.measures, '52116');
+
+  return {
+    model: 'API_30',
+    decay_k: k,
+    aggregation: 'Basin_4z',
+    tier_classification: API30_CONFIG.provenance.tier,
+    api_30_mm: basinIsColdStart ? null : basinApi30Mm,
+    api_30_raw_mm: basinApi30RawMm,
+    regime: basinIsColdStart ? null : basinRegimeMeta.code,
+    regime_label: basinRegimeMeta.display_label,
+    regime_description: basinRegimeMeta.description,
+    window_days_target: windowDays,
+    window_days_available: basinWindowDaysAvailable,
+    valid_days_mean: basinValidDaysMean,
+    min_slots_per_valid_day: minSlots,
+    weight_coverage_pct: basinWeightCoveragePct,
+    coverage_state: basinCoverageState,
+    is_cold_start: basinIsColdStart,
+    is_normalized: basinIsNormalized,
+    zones_reporting: zonesReporting,
+    zones: zoneResults,
+    upland_baseflow_context: {
+      upper_tone_52108: {
+        station_id: '52108',
+        name: bench52108.name,
+        stage_mAOD: stage52108,
+        baseline_mAOD: bench52108.baseline_mAOD,
+        delta_above_baseline_m: stage52108 !== null ? Number((stage52108 - bench52108.baseline_mAOD).toFixed(2)) : null,
+        is_elevated: stage52108 !== null ? stage52108 >= Number((bench52108.baseline_mAOD + 0.25).toFixed(2)) : null
+      },
+      upper_parrett_52116: {
+        station_id: '52116',
+        name: bench52116.name,
+        stage_mAOD: stage52116,
+        baseline_mAOD: bench52116.baseline_mAOD,
+        delta_above_baseline_m: stage52116 !== null ? Number((stage52116 - bench52116.baseline_mAOD).toFixed(2)) : null,
+        is_elevated: stage52116 !== null ? stage52116 >= Number((bench52116.baseline_mAOD + 0.25).toFixed(2)) : null
+      }
+    },
+    provenance: API30_CONFIG.provenance
+  };
+}
+
 
 
 
