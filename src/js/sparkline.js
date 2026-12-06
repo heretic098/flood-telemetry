@@ -814,9 +814,10 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
  * @param {string} [strokeColor='#38bdf8']
  * @param {number|null} [crestHeight=null] - Crest height for spillways (strictly null for gauges)
  * @param {boolean} [isRelative=false] - Whether reporting in relative m depth vs mAOD
+ * @param {object} [options={}] - Optional unit override (`{ unit }`)
  * @returns {string}
  */
-export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', crestHeight = null, isRelative = false) {
+export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', crestHeight = null, isRelative = false, options = {}) {
   if (!readings || readings.length === 0) {
     return `<div style="padding:1rem; text-align:center; color:#64748b; font-size:0.8rem;">No 24h hydrograph historical telemetry available for this gauge.</div>`;
   }
@@ -865,7 +866,12 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
   const topLabel = `Max ${rawMax.toFixed(2)}m`;
   const botLabel = `Min ${rawMin.toFixed(2)}m`;
 
-  const unitLabel = isRelative ? 'm depth' : 'mAOD';
+  const unitLabel = options?.unit ? escapeHTML(String(options.unit)) : (isRelative ? 'm depth' : 'mAOD');
+  const rawUnitAttr = options?.unit ? escapeAttr(String(options.unit)) : (isRelative ? 'm depth' : 'mAOD');
+  const currentUnitSuffix = options?.unit
+    ? ` ${unitLabel}`
+    : (isRelative ? ` ${unitLabel}` : unitLabel);
+  const statUnitSuffix = options?.unit ? ` ${unitLabel}` : 'm';
   const isFlatStage = rawRange < 0.01 || topLabel === botLabel;
   const deltaText = isFlatStage ? '0cm (Steady)' : `${(rawRange * 100).toFixed(0)}cm`;
 
@@ -875,9 +881,9 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
 
   return `
     <div class="sparkline-stats-bar">
-      <span class="sparkline-stat-pill pill-current">Current: <strong>${latestV.toFixed(2)}${unitLabel}</strong></span>
-      <span class="sparkline-stat-pill">Min: <strong>${rawMin.toFixed(2)}m</strong></span>
-      <span class="sparkline-stat-pill">Max: <strong>${rawMax.toFixed(2)}m</strong></span>
+      <span class="sparkline-stat-pill pill-current">Current: <strong>${latestV.toFixed(2)}${currentUnitSuffix}</strong></span>
+      <span class="sparkline-stat-pill">Min: <strong>${rawMin.toFixed(2)}${statUnitSuffix}</strong></span>
+      <span class="sparkline-stat-pill">Max: <strong>${rawMax.toFixed(2)}${statUnitSuffix}</strong></span>
       <span class="sparkline-stat-pill">Δ <strong>${deltaText}</strong></span>
     </div>
     <div class="sparkline-wrapper" tabindex="0" role="region" aria-label="24h hydrograph stage sparkline. Use Left and Right Arrow keys to scrub timeline.">
@@ -888,8 +894,8 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
            data-timestamps='${JSON.stringify(timestamps)}'
            data-ymin="${minV}"
            data-ymax="${maxV}"
-           data-unit="${unitLabel}"
-           aria-label="24h hydrograph stage sparkline. Min ${rawMin.toFixed(2)}m, Max ${rawMax.toFixed(2)}m, Latest ${latestV.toFixed(2)}${unitLabel}.">
+           data-unit="${rawUnitAttr}"
+           aria-label="24h hydrograph stage sparkline. Min ${rawMin.toFixed(2)}${statUnitSuffix}, Max ${rawMax.toFixed(2)}${statUnitSuffix}, Latest ${latestV.toFixed(2)}${currentUnitSuffix}.">
         ${gridLinesHTML}
         
         <path d="M ${points}" fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />

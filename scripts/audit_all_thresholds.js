@@ -21,6 +21,14 @@ const MEASURES = [
   '52120-level-stage-i-15_min-mASD',
   '52152-level-stage-i-15_min-mASD',
   '52153-level-stage-i-15_min-mASD',
+  '52121-level-stage-i-15_min-mASD',
+  '52117-level-stage-i-15_min-mASD',
+  '52112-level-stage-i-15_min-mASD',
+  '52113-level-stage-i-15_min-m',
+  '52130-level-stage-i-15_min-mASD',
+  '52115-level-stage-i-15_min-mASD',
+  '52114-level-stage-i-15_min-mASD',
+  '52125-level-stage-i-15_min-mAOD',
   '52155-level-sump_level-i-15_min-mAOD'
 ];
 
@@ -28,7 +36,8 @@ const STATIONS = [
   '52108', '52109', '52111', '52162', '52118', '52127',
   '52116', '52119', '52233', '52234', '52158', '52159',
   '52124', '52163', '52157', 'E9531', 'E9094',
-  '52120', '52152', '52153', '52155'
+  '52120', '52152', '52153', '52155',
+  '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125'
 ];
 
 async function main() {

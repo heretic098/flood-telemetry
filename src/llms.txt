@@ -62,4 +62,4 @@ Somerset Flood Telemetry (https://floodtelemetry.uk/) is an independent, communi
 - [/api/summary.md](https://floodtelemetry.uk/api/summary.md): Real-time plain-text Markdown situation report formatted for LLMs, autonomous agents, and CLI.
 
 ## Full Context Documentation
-- [/llms-full.txt](https://floodtelemetry.uk/llms-full.txt): Complete technical reference documentation, including all 21 station datums, full road corridor geometry, operational trigger thresholds, and legal disclaimers.
+- [/llms-full.txt](https://floodtelemetry.uk/llms-full.txt): Complete technical reference documentation, including all 29 station datums, full road corridor geometry, operational trigger thresholds, and legal disclaimers.

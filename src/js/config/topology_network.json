@@ -19,37 +19,92 @@
       "id": "tone",
       "name": "River Tone Chain",
       "direction": "West → East",
-      "nodes": ["52108", "52109", "52111", "52162", "52118", "52158"]
+      "nodes": [
+        "52108",
+        "52109",
+        "52111",
+        "52162",
+        "52118",
+        "52158"
+      ]
     },
     {
       "id": "currymoor_polder",
       "name": "Curry Moor Polder Basin",
       "direction": "Storage Area",
-      "nodes": ["52118", "52127"]
+      "nodes": [
+        "52118",
+        "52127"
+      ]
     },
     {
       "id": "parrett",
       "name": "River Parrett Chain",
       "direction": "South → North",
-      "nodes": ["52116", "52119", "52233", "52158", "52124", "52163"]
+      "nodes": [
+        "52116",
+        "52119",
+        "52233",
+        "52125",
+        "52158",
+        "52124",
+        "52163"
+      ]
     },
     {
       "id": "tributaries",
       "name": "River Yeo & River Isle Tributaries",
       "direction": "Upland → Langport Confluence",
-      "nodes": ["52120", "52153", "52233"]
+      "nodes": [
+        "52120",
+        "52153",
+        "52233"
+      ]
+    },
+    {
+      "id": "yeo_feeders",
+      "name": "River Yeo, Cam & Wriggle Feeders",
+      "direction": "Dorset/Somerset Borders → Huish Episcopi",
+      "nodes": [
+        "52121",
+        "52130",
+        "52117",
+        "52113",
+        "52112",
+        "52120"
+      ]
+    },
+    {
+      "id": "isle_feeders",
+      "name": "River Isle Headwater Feeders",
+      "direction": "Blackdown East → Midelney",
+      "nodes": [
+        "52115",
+        "52114",
+        "52153"
+      ]
     },
     {
       "id": "northmoor_polder",
       "name": "Northmoor Polder Basin",
       "direction": "Storage Area",
-      "nodes": ["52158", "52159"]
+      "nodes": [
+        "52158",
+        "52159"
+      ]
     },
     {
       "id": "sowy_ksd",
       "name": "Sowy Relief Channel & Sedgemoor Drain",
       "direction": "Diversion Route",
-      "nodes": ["52233", "52234", "52157", "E9531", "E9094", "52163"]
+      "nodes": [
+        "52233",
+        "52234",
+        "52157",
+        "E9531",
+        "E9094",
+        "52163"
+      ]
     }
   ],
   "nodes": [
@@ -179,7 +234,13 @@
       "node_type": "gauge",
       "default_status": "SECURE",
       "downstream_node_id": "52233",
-      "upstream_tributaries": ["52121", "52117", "52112"],
+      "upstream_tributaries": [
+        "52121",
+        "52130",
+        "52117",
+        "52113",
+        "52112"
+      ],
       "has_sparkline": true,
       "govuk_link": "https://check-for-flooding.service.gov.uk/station/3071",
       "status_rule": {
@@ -195,9 +256,110 @@
       "node_type": "gauge",
       "default_status": "SECURE",
       "downstream_node_id": "52233",
-      "upstream_tributaries": ["52115", "52114"],
+      "upstream_tributaries": [
+        "52115",
+        "52114"
+      ],
       "has_sparkline": true,
       "govuk_link": "https://check-for-flooding.service.gov.uk/station/3380",
+      "status_rule": {
+        "type": "alert_threshold"
+      }
+    },
+    {
+      "id": "52121",
+      "name": "Sherborne Lake (River Yeo)",
+      "river": "River Yeo",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52117",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3070",
+      "status_rule": {
+        "type": "alert_threshold"
+      }
+    },
+    {
+      "id": "52117",
+      "name": "Pen Mill (Yeovil, River Yeo)",
+      "river": "River Yeo",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52112",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3074",
+      "status_rule": {
+        "type": "alert_threshold_local"
+      }
+    },
+    {
+      "id": "52112",
+      "name": "Ilchester (River Yeo)",
+      "river": "River Yeo",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52120",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3079",
+      "status_rule": {
+        "type": "alert_threshold"
+      }
+    },
+    {
+      "id": "52113",
+      "name": "Weston Bampfylde (River Cam)",
+      "river": "River Cam",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52112",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3078",
+      "status_rule": {
+        "type": "alert_threshold_local"
+      }
+    },
+    {
+      "id": "52130",
+      "name": "Chetnole (River Wriggle)",
+      "river": "River Wriggle",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52117",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3063",
+      "status_rule": {
+        "type": "alert_threshold"
+      }
+    },
+    {
+      "id": "52115",
+      "name": "Donyatt (River Isle)",
+      "river": "River Isle",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52114",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3076",
+      "status_rule": {
+        "type": "alert_threshold"
+      }
+    },
+    {
+      "id": "52114",
+      "name": "Ashford Mill (River Isle)",
+      "river": "River Isle",
+      "catchment": "tributaries",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52153",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3077",
       "status_rule": {
         "type": "alert_threshold"
       }
@@ -209,7 +371,7 @@
       "catchment": "parrett",
       "node_type": "clyse_gate",
       "default_status": "CLOSED",
-      "downstream_node_id": "52158",
+      "downstream_node_id": "52125",
       "diverts_to_node_id": "52234",
       "has_sparkline": true,
       "overrides": {
@@ -219,6 +381,20 @@
         "type": "clyse_upstream",
         "alert_threshold_ref": "MONKS_LEAZE.UPSTREAM_ALERT_MAOD",
         "coupled_rule": "monks_leaze_diverting"
+      }
+    },
+    {
+      "id": "52125",
+      "name": "West Sedgemoor PS (River Parrett)",
+      "river": "River Parrett",
+      "catchment": "parrett",
+      "node_type": "gauge",
+      "default_status": "SECURE",
+      "downstream_node_id": "52158",
+      "has_sparkline": true,
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3397",
+      "status_rule": {
+        "type": "alert_threshold"
       }
     },
     {
@@ -355,35 +531,45 @@
       "to": "52109",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52109",
       "to": "52111",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52111",
       "to": "52162",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52162",
       "to": "52118",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52118",
       "to": "52158",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52118",
@@ -401,14 +587,18 @@
       "to": "52119",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52119",
       "to": "52233",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52120",
@@ -433,11 +623,86 @@
       }
     },
     {
+      "from": "52121",
+      "to": "52117",
+      "type": "uncalibrated_feeder",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52130",
+      "to": "52117",
+      "type": "uncalibrated_feeder",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52117",
+      "to": "52112",
+      "type": "uncalibrated_feeder",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52113",
+      "to": "52112",
+      "type": "uncalibrated_feeder",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52112",
+      "to": "52120",
+      "type": "tributary_inflow",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52115",
+      "to": "52114",
+      "type": "tributary_inflow",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52114",
+      "to": "52153",
+      "type": "tributary_inflow",
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
       "from": "52233",
+      "to": "52125",
+      "type": "main_river",
+      "penning_drawdown_exempt": true,
+      "default_flow_active": true,
+      "flow_rule": {
+        "type": "always_active"
+      }
+    },
+    {
+      "from": "52125",
       "to": "52158",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52158",
@@ -466,7 +731,9 @@
       "to": "52124",
       "type": "main_river",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "52124",
@@ -514,7 +781,9 @@
       "to": "E9094",
       "type": "diversion_route",
       "default_flow_active": true,
-      "flow_rule": { "type": "always_active" }
+      "flow_rule": {
+        "type": "always_active"
+      }
     },
     {
       "from": "E9094",
@@ -532,8 +801,15 @@
     {
       "id": "wet_moor",
       "name": "Wet Moor Polder Basin (Huish Episcopi & Midelney)",
-      "choke_point_nodes": ["52120", "52153", "52233"],
-      "pumping_stations": ["huish_episcopi_ps", "midelney_ps"],
+      "choke_point_nodes": [
+        "52120",
+        "52153",
+        "52233"
+      ],
+      "pumping_stations": [
+        "huish_episcopi_ps",
+        "midelney_ps"
+      ],
       "primary_station": null,
       "receiving_river_station": "52120",
       "secondary_river_station": "52153",
@@ -542,25 +818,44 @@
     {
       "id": "stanmoor",
       "name": "Stanmoor Polder Basin",
-      "choke_point_nodes": ["52118", "52127", "52158"],
-      "pumping_stations": ["stanmoor_ps"],
+      "choke_point_nodes": [
+        "52118",
+        "52127",
+        "52158"
+      ],
+      "pumping_stations": [
+        "stanmoor_ps"
+      ],
       "primary_station": "52127",
       "survey_status": "TIER_2_TRIGGER_PLAN"
     },
     {
       "id": "west_sedgemoor",
       "name": "West Sedgemoor Polder Basin (SSSI Wet Grassland)",
-      "choke_point_nodes": ["52127", "52233", "52158"],
-      "pumping_stations": ["west_sedgemoor_ps"],
+      "choke_point_nodes": [
+        "52127",
+        "52233",
+        "52125",
+        "52158"
+      ],
+      "pumping_stations": [
+        "west_sedgemoor_ps"
+      ],
       "primary_station": null,
+      "river_side_station": "52125",
       "sump_measure_id": "52155-level-sump_level-i-15_min-mAOD",
       "survey_status": "UNSURVEYED"
     },
     {
       "id": "westonzoyland",
       "name": "Westonzoyland Polder Basin (Engine Rhyne)",
-      "choke_point_nodes": ["52159", "52157"],
-      "pumping_stations": ["westonzoyland_ps"],
+      "choke_point_nodes": [
+        "52159",
+        "52157"
+      ],
+      "pumping_stations": [
+        "westonzoyland_ps"
+      ],
       "primary_station": null,
       "nearest_context_station": "52159",
       "survey_status": "UNSURVEYED"
@@ -574,15 +869,34 @@
       "river": "River Tone",
       "catchment_filter": "tone",
       "entry_node_id": "52108",
-      "correlated_river_station_ids": ["52108", "52109", "52111", "52162", "52118"],
-      "tbr_station_ids": ["52100", "45168", "52101", "45232", "E14620", "51126"],
+      "correlated_river_station_ids": [
+        "52108",
+        "52109",
+        "52111",
+        "52162",
+        "52118"
+      ],
+      "tbr_station_ids": [
+        "52100",
+        "45168",
+        "52101",
+        "45232",
+        "E14620",
+        "51126"
+      ],
       "svg_anchor": {
         "x": 18,
-        "y": 546,
+        "y": 566,
         "w": 224,
         "h": 42,
-        "connector_from": { "x": 80, "y": 546 },
-        "connector_to": { "x": 80, "y": 518 }
+        "connector_from": {
+          "x": 80,
+          "y": 566
+        },
+        "connector_to": {
+          "x": 80,
+          "y": 518
+        }
       }
     },
     {
@@ -592,15 +906,31 @@
       "river": "River Parrett",
       "catchment_filter": "parrett",
       "entry_node_id": "52116",
-      "correlated_river_station_ids": ["52116", "52119", "52120", "52233"],
-      "tbr_station_ids": ["52148", "52103", "52149"],
+      "correlated_river_station_ids": [
+        "52116",
+        "52119",
+        "52120",
+        "52125",
+        "52233"
+      ],
+      "tbr_station_ids": [
+        "52148",
+        "52103",
+        "52149"
+      ],
       "svg_anchor": {
-        "x": 456,
-        "y": 546,
+        "x": 502,
+        "y": 566,
         "w": 216,
         "h": 42,
-        "connector_from": { "x": 672, "y": 564 },
-        "connector_to": { "x": 713, "y": 545 }
+        "connector_from": {
+          "x": 672,
+          "y": 566
+        },
+        "connector_to": {
+          "x": 718,
+          "y": 550
+        }
       }
     },
     {
@@ -610,15 +940,27 @@
       "river": "River Isle",
       "catchment_filter": "tributaries",
       "entry_node_id": "52153",
-      "correlated_river_station_ids": ["52153"],
-      "tbr_station_ids": ["52129"],
+      "correlated_river_station_ids": [
+        "52115",
+        "52114",
+        "52153"
+      ],
+      "tbr_station_ids": [
+        "52129"
+      ],
       "svg_anchor": {
-        "x": 344,
-        "y": 484,
-        "w": 222,
+        "x": 264,
+        "y": 566,
+        "w": 218,
         "h": 42,
-        "connector_from": { "x": 566, "y": 500 },
-        "connector_to": { "x": 576, "y": 432 }
+        "connector_from": {
+          "x": 375,
+          "y": 566
+        },
+        "connector_to": {
+          "x": 375,
+          "y": 528
+        }
       }
     }
   ]

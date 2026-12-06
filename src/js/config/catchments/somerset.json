@@ -194,7 +194,14 @@
       "subtitle": "River Yeo (Huish Episcopi PS) & River Isle (Midelney Sluice)",
       "measures": {
         "yeo": "52120-level-stage-i-15_min-mASD",
-        "isle": "52153-level-stage-i-15_min-mASD"
+        "isle": "52153-level-stage-i-15_min-mASD",
+        "yeo_sherborne": "52121-level-stage-i-15_min-mASD",
+        "yeo_pen_mill": "52117-level-stage-i-15_min-mASD",
+        "yeo_ilchester": "52112-level-stage-i-15_min-mASD",
+        "cam_weston_bampfylde": "52113-level-stage-i-15_min-m",
+        "wriggle_chetnole": "52130-level-stage-i-15_min-mASD",
+        "isle_donyatt": "52115-level-stage-i-15_min-mASD",
+        "isle_ashford_mill": "52114-level-stage-i-15_min-mASD"
       },
       "huish_episcopi_ps": {
         "name": "Huish Episcopi Pumping Station",
@@ -249,10 +256,11 @@
       "name": "West Sedgemoor Polder Basin (SSSI)",
       "catchment": "River Parrett Flank (SSSI)",
       "river_tag": "Catchment: River Parrett Flank",
-      "subtitle": "SSSI wet grassland polder basin (52155 sump stage & intake board camera monitored; pump thresholds pending EA Trigger Point Plan verification)",
+      "subtitle": "SSSI wet grassland polder basin (52155 sump & 52125 Parrett river-side monitored; pump thresholds pending EA Trigger Point Plan verification)",
       "survey_status": "UNSURVEYED",
       "measures": {
         "sump": "52155-level-sump_level-i-15_min-mAOD",
+        "river_side": "52125-level-stage-i-15_min-mAOD",
         "receiving_river": "52233-level-stage-i-15_min-mAOD"
       },
       "pumping_stations": [

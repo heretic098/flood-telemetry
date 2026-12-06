@@ -53,8 +53,13 @@ export const topologyNodeSchema = object({
   name: string({ minLength: 1 }),
   river: string({ minLength: 1 }),
   node_type: enumValues(CANONICAL_STRUCTURAL_CLASSES),
-  stage_mAOD: number({ min: -5.0, max: 100.0 }),
+  stage_mAOD: nullable(number({ min: -5.0, max: 100.0 })),
+  stage_local: optional(nullable(number({ min: -5.0, max: 100.0 }))),
+  unit: optional(nullable(string({ minLength: 1 }))),
+  datum_offset_mAOD: optional(nullable(number())),
+  is_relative_datum: optional(boolean()),
   alert_level_mAOD: optional(nullable(number())),
+  alert_level_local: optional(nullable(number())),
   alert_mAOD: optional(nullable(number())),
   baseline_mAOD: optional(nullable(number())),
   crest_elevation_mAOD: optional(nullable(number())),
@@ -106,6 +111,17 @@ export function validateApiTopologyPayload(payload) {
       const nodeRes = validate(topologyNodeSchema, node, `api_topology.nodes[${i}]`);
       if (!nodeRes.valid) {
         errors.push(...nodeRes.errors);
+      }
+
+      if (node.datum_offset_mAOD === null || node.is_relative_datum === true) {
+        if (node.stage_mAOD !== null) {
+          errors.push(`api_topology.nodes[${i}] (${node.id}): relative-datum node must set stage_mAOD to null`);
+        }
+        if (typeof node.stage_local !== 'number' || Number.isNaN(node.stage_local)) {
+          errors.push(`api_topology.nodes[${i}] (${node.id}): relative-datum node must define numerical stage_local`);
+        }
+      } else if (typeof node.stage_mAOD !== 'number' || Number.isNaN(node.stage_mAOD)) {
+        errors.push(`api_topology.nodes[${i}] (${node.id}): calibrated node must define numerical stage_mAOD`);
       }
 
       // Gauge Invariant [HYDRO-06]: pure gauges have no fixed overflow crest

@@ -446,12 +446,16 @@ export function resolveEventAssetMeta(ev) {
   const displayOverride = assetId && Object.hasOwn(EVENT_ASSET_DISPLAY_NAMES, assetId) ? EVENT_ASSET_DISPLAY_NAMES[assetId] : null;
   const name = displayOverride
     || (station ? `${station.name} (${station.id})` : (assetDef?.name || assetId || 'Monitored Asset'));
-  const rawAlert = directStation?.alert_level_mAOD ?? directStation?.thresholds?.alert?.value ?? null;
+  const isRelativeDatum = Boolean(station && (station.datum_offset_mAOD === null || station.is_relative_datum));
+  const stageUnit = isRelativeDatum ? (station.stage_unit || 'm') : 'm AOD';
+  const rawAlert = isRelativeDatum
+    ? (directStation?.alert_level_local_m ?? station?.alert_level_local_m ?? null)
+    : (directStation?.alert_level_mAOD ?? directStation?.thresholds?.alert?.value ?? null);
   const alertLevelMaod = Number.isFinite(rawAlert) ? rawAlert : null;
   const topologyHref = stationId && TOPOLOGY_NODE_IDS.has(stationId)
     ? `/topology.html?station=${encodeURIComponent(stationId)}`
     : null;
-  return { name, stationId, alertLevelMaod, topologyHref };
+  return { name, stationId, alertLevelMaod, stageUnit, isRelativeDatum, topologyHref };
 }
 
 /**
@@ -482,12 +486,16 @@ export function renderEventsTimeline(events = []) {
     const statusStr = ev.status ? String(ev.status).toUpperCase() : '';
     const isActive = statusStr === 'ACTIVE' || (!statusStr && !ev.end_time);
 
-    const hasPeakStage = Number.isFinite(ev.peak_stage_mAOD);
-    const peakStageStr = hasPeakStage ? `${ev.peak_stage_mAOD.toFixed(2)}m AOD` : 'Verified';
+    const rawPeakStage = assetMeta.isRelativeDatum
+      ? (ev.peak_stage_local_m ?? null)
+      : ev.peak_stage_mAOD;
+    const hasPeakStage = Number.isFinite(rawPeakStage);
+    const stageUnitSuffix = assetMeta.stageUnit || 'm AOD';
+    const peakStageStr = hasPeakStage ? `${rawPeakStage.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD') : 'Verified';
     let exceedanceNoteHtml = '';
     let alertLevelItemHtml = '';
     if (ev.asset_type === 'gauge' && hasPeakStage && Number.isFinite(assetMeta.alertLevelMaod)) {
-      const roundedDelta = Math.round((ev.peak_stage_mAOD - assetMeta.alertLevelMaod) * 100) / 100;
+      const roundedDelta = Math.round((rawPeakStage - assetMeta.alertLevelMaod) * 100) / 100;
       const safeDelta = Object.is(roundedDelta, -0) ? 0 : roundedDelta;
       const isOver = safeDelta >= 0;
       const deltaClass = isOver ? 'event-threshold-over' : 'event-threshold-below';
@@ -495,7 +503,8 @@ export function renderEventsTimeline(events = []) {
         ? `(+${safeDelta.toFixed(2)}m above alert)`
         : `(${safeDelta.toFixed(2)}m below alert)`;
       exceedanceNoteHtml = ` <span class="${deltaClass}">${escapeHTML(deltaLabel)}</span>`;
-      alertLevelItemHtml = `<span class="event-meta-item"><strong>Alert Level:</strong> <span class="event-meta-neutral">${escapeHTML(assetMeta.alertLevelMaod.toFixed(2))}m AOD</span></span>`;
+      const alertStr = `${assetMeta.alertLevelMaod.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD');
+      alertLevelItemHtml = `<span class="event-meta-item"><strong>Alert Level:</strong> <span class="event-meta-neutral">${escapeHTML(alertStr)}</span></span>`;
     }
     const startStr = formatEventUtcTimestamp(ev.start_time) || 'N/A';
     const endStr = !isActive ? formatEventUtcTimestamp(ev.end_time) : null;
@@ -843,6 +852,44 @@ export async function refreshLiveDashboard() {
     const huishDrainHistory = extractHistory(huishDrainReadings, huishDrainDatum);
     const midelneyHistory = extractHistory(midelneyReadings, midelneyDatum);
     const westSedgemoorSumpHistory = extractHistory(westSedgemoorSumpReadings);
+
+    // 6. Upstream Yeo/Cam/Wriggle/Isle Feeder Gauges & 52125 West Sedgemoor PS River-Side (Issue #90)
+    const loadRegisteredGauge = async (stationId) => {
+      const reg = STATION_REGISTRY[stationId];
+      const measureId = reg?.measure_id;
+      const readings = (dbMeasures && measureId && dbMeasures[measureId]) || (measureId ? await fetchEAReadings(measureId) : null);
+      const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
+      const datum = isRel ? 0 : (reg?.datum_offset_mAOD ?? GAUGE_DATUMS[stationId] ?? 0);
+      const fallbackRaw = isRel
+        ? (reg?.fallback_stage_local_m ?? 0)
+        : ((reg?.fallback_stage_mAOD ?? 0) - datum);
+      const rawVal = getValidStageOrFallback(readings, fallbackRaw);
+      const value = Number((rawVal + datum).toFixed(2));
+      const freshness = evaluateStationFreshness(readings, { fallbackLabel: `${reg?.name || stationId} Baseline`, stationId });
+      stationFreshnessById.set(stationId, freshness);
+      const history = extractHistory(readings, datum);
+      return { id: stationId, reg, isRel, unit: isRel ? (reg?.stage_unit || 'm') : 'm AOD', value, freshness, history };
+    };
+    const [
+      feeder52121,
+      feeder52117,
+      feeder52112,
+      feeder52113,
+      feeder52130,
+      feeder52115,
+      feeder52114,
+      parrett52125
+    ] = await Promise.all(['52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125'].map(loadRegisteredGauge));
+    const yeoIsleFeederGauges = [feeder52121, feeder52117, feeder52112, feeder52113, feeder52130, feeder52115, feeder52114].map(g => ({
+      name: g.reg?.name || g.id,
+      id: g.id,
+      value: g.isRel ? `${g.value.toFixed(2)} ${g.unit} (local depth)` : `${g.value.toFixed(2)}m AOD`,
+      relBadge: g.isRel ? 'REL • No mAOD' : null,
+      history: g.history,
+      color: g.freshness.isStale ? '#f59e0b' : '#38bdf8',
+      link: g.reg?.govuk_link || `https://environment.data.gov.uk/flood-monitoring/id/stations/${g.id}.html`,
+      staleTag: g.freshness.isStale ? (g.freshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${g.freshness.ageHours}h)`) : null
+    }));
 
   const openDrawers = new Set(
     Array.from(container.querySelectorAll('.moor-card'))
@@ -1498,6 +1545,15 @@ export async function refreshLiveDashboard() {
         staleTag: beerWallFreshness.isStale ? (beerWallFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${beerWallFreshness.ageHours}h)`) : null
       },
       {
+        name: "West Sedgemoor PS (River Parrett)",
+        id: "52125",
+        value: `${parrett52125.value.toFixed(2)}m AOD`,
+        history: parrett52125.history,
+        color: parrett52125.freshness.isStale ? "#f59e0b" : "#4ade80",
+        link: "https://check-for-flooding.service.gov.uk/station/3397",
+        staleTag: parrett52125.freshness.isStale ? (parrett52125.freshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${parrett52125.freshness.ageHours}h)`) : null
+      },
+      {
         name: "West Sedgemoor PS (Drain Sump)",
         id: "52155",
         value: `${westSedgemoorSumpLevel.toFixed(2)}m AOD`,
@@ -1513,7 +1569,8 @@ export async function refreshLiveDashboard() {
       { label: "EA Upstream (52233) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52233.html" },
       { label: "EA Downstream (52234) ↗", url: "https://environment.data.gov.uk/flood-monitoring/id/stations/52234.html" },
       { label: "📊 GOV.UK KSD Stage (9499) ↗", url: "https://check-for-flooding.service.gov.uk/station/9499" },
-      { label: "📊 GOV.UK West Sedgemoor (3066) ↗", url: "https://check-for-flooding.service.gov.uk/station/3066" }
+      { label: "📊 GOV.UK West Sedgemoor River (3397) ↗", url: "https://check-for-flooding.service.gov.uk/station/3397" },
+      { label: "📊 GOV.UK West Sedgemoor Sump (3066) ↗", url: "https://check-for-flooding.service.gov.uk/station/3066" }
     ]
   }));
   } catch (err) {
@@ -1784,7 +1841,8 @@ export async function refreshLiveDashboard() {
         color: huishDrainFreshness.isStale ? "#f59e0b" : "#38bdf8",
         link: "https://check-for-flooding.service.gov.uk/station/3379",
         staleTag: huishDrainFreshness.isStale ? (huishDrainFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${huishDrainFreshness.ageHours}h)`) : null
-      }
+      },
+      ...yeoIsleFeederGauges
     ],
     extLinks: [
       { label: "🗺️ View on River Map ↗", url: "topology.html?station=52120" },
@@ -2055,6 +2113,7 @@ export function renderSubStationGaugeRow(g) {
           <div class="gauge-name">
             <a href="${escapeAttr(g.link)}" target="_blank" rel="noopener noreferrer" class="gauge-link" title="Verify Station ${escapeAttr(g.id)} on GOV.UK">${escapeHTML(g.name)}</a>
             <span class="gauge-id-badge">ID: ${escapeHTML(g.id)}</span>
+            ${g.relBadge ? `<span class="gauge-rel-badge" title="Local datum only — sea-level height (mAOD) is not published">${escapeHTML(g.relBadge)}</span>` : ''}
             ${g.staleTag ? `<span class="gauge-offline-tag">${escapeHTML(g.staleTag)}</span>` : ''}
           </div>
           <div class="gauge-value">${escapeHTML(g.value)}</div>

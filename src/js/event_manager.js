@@ -53,8 +53,12 @@ export function rehydrateActiveSessions(db) {
         to_state: row.to_state,
         severity_tier: row.severity_tier,
         start_time: row.start_time,
-        trigger_stage_mAOD: row.trigger_stage_mAOD,
-        peak_stage_mAOD: row.peak_stage_mAOD,
+        trigger_stage_mAOD: row.trigger_stage_mAOD ?? null,
+        peak_stage_mAOD: row.peak_stage_mAOD ?? null,
+        trigger_stage_local_m: row.trigger_stage_local_m ?? null,
+        peak_stage_local_m: row.peak_stage_local_m ?? null,
+        stage_unit: row.stage_unit ?? null,
+        is_relative_datum: Boolean(row.is_relative_datum),
         peak_time: row.peak_time || row.start_time,
         trigger_rate_15m_m_per_hr: row.trigger_rate_15m_m_per_hr ?? null,
         trigger_rate_1h_m_per_hr: row.trigger_rate_1h_m_per_hr ?? null,
@@ -181,7 +185,9 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
     INSERT INTO telemetry_events (
       asset_type, asset_id, from_state, to_state, severity_tier,
       start_time, end_time, duration_seconds, trigger_stage_mAOD,
-      peak_stage_mAOD, peak_time, trigger_rate_15m_m_per_hr,
+      peak_stage_mAOD, trigger_stage_local_m, peak_stage_local_m,
+      stage_unit, is_relative_datum,
+      peak_time, trigger_rate_15m_m_per_hr,
       trigger_rate_1h_m_per_hr, trigger_rate_3h_m_per_hr,
       max_rate_1h_m_per_hr, clearance_m, camera_id, image_hash,
       camera_snapshot_id, narrative, status
@@ -190,6 +196,8 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
       ?, NULL, NULL, ?,
       ?, ?, ?,
       ?, ?,
+      ?, ?,
+      ?, ?,
       ?, ?, ?, ?,
       ?, ?, 'ACTIVE'
     )
@@ -197,13 +205,13 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
 
   const updateStmt = db.prepare(`
     UPDATE telemetry_events
-    SET to_state = ?, severity_tier = ?, peak_stage_mAOD = ?, peak_time = ?, max_rate_1h_m_per_hr = ?, clearance_m = ?, narrative = ?
+    SET to_state = ?, severity_tier = ?, peak_stage_mAOD = ?, peak_stage_local_m = ?, peak_time = ?, max_rate_1h_m_per_hr = ?, clearance_m = ?, narrative = ?
     WHERE id = ?
   `);
 
   const closeStmt = db.prepare(`
     UPDATE telemetry_events
-    SET severity_tier = ?, peak_stage_mAOD = ?, peak_time = ?, max_rate_1h_m_per_hr = ?, end_time = ?, duration_seconds = ?, status = 'CLOSED', narrative = ?
+    SET severity_tier = ?, peak_stage_mAOD = ?, peak_stage_local_m = ?, peak_time = ?, max_rate_1h_m_per_hr = ?, end_time = ?, duration_seconds = ?, status = 'CLOSED', narrative = ?
     WHERE id = ?
   `);
 
@@ -359,8 +367,12 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
             decision.to_state,
             decision.severity_tier,
             decision.start_time,
-            decision.trigger_stage_mAOD,
-            decision.peak_stage_mAOD,
+            decision.trigger_stage_mAOD ?? null,
+            decision.peak_stage_mAOD ?? null,
+            decision.trigger_stage_local_m ?? null,
+            decision.peak_stage_local_m ?? null,
+            decision.stage_unit ?? null,
+            decision.is_relative_datum ? 1 : 0,
             resolvedPeakTime,
             resolvedTrigger15m,
             resolvedTrigger1h,
@@ -384,8 +396,12 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
             to_state: decision.to_state,
             severity_tier: decision.severity_tier,
             start_time: decision.start_time,
-            trigger_stage_mAOD: decision.trigger_stage_mAOD,
-            peak_stage_mAOD: decision.peak_stage_mAOD,
+            trigger_stage_mAOD: decision.trigger_stage_mAOD ?? null,
+            peak_stage_mAOD: decision.peak_stage_mAOD ?? null,
+            trigger_stage_local_m: decision.trigger_stage_local_m ?? null,
+            peak_stage_local_m: decision.peak_stage_local_m ?? null,
+            stage_unit: decision.stage_unit ?? null,
+            is_relative_datum: Boolean(decision.is_relative_datum),
             peak_time: resolvedPeakTime,
             trigger_rate_15m_m_per_hr: resolvedTrigger15m,
             trigger_rate_1h_m_per_hr: resolvedTrigger1h,
@@ -410,7 +426,8 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
           updateStmt.run(
             decision.to_state,
             peakSeverity,
-            decision.peak_stage_mAOD,
+            decision.peak_stage_mAOD ?? null,
+            decision.peak_stage_local_m ?? null,
             resolvedPeakTime,
             resolvedMaxRate,
             decision.clearance_m,
@@ -420,7 +437,8 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
 
           currentActive.to_state = decision.to_state;
           currentActive.severity_tier = peakSeverity;
-          currentActive.peak_stage_mAOD = decision.peak_stage_mAOD;
+          currentActive.peak_stage_mAOD = decision.peak_stage_mAOD ?? null;
+          currentActive.peak_stage_local_m = decision.peak_stage_local_m ?? null;
           currentActive.peak_time = resolvedPeakTime;
           currentActive.max_rate_1h_m_per_hr = resolvedMaxRate;
           currentActive.clearance_m = decision.clearance_m;
@@ -436,7 +454,8 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
 
           closeStmt.run(
             peakSeverity,
-            decision.peak_stage_mAOD,
+            decision.peak_stage_mAOD ?? null,
+            decision.peak_stage_local_m ?? null,
             resolvedPeakTime,
             resolvedMaxRate,
             decision.end_time,

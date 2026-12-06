@@ -192,16 +192,17 @@ test('UI/UX Audit 2.4: Sparkline crest thresholds are strictly scoped to spillwa
   );
 });
 
-test('UI/UX Audit 2.5: Documentation consistency: methodology.html lists all 19 topological network stations', () => {
+test('UI/UX Audit 2.5: Documentation consistency: methodology.html lists all 27 topological network stations', () => {
   const stationIds = [
     '52108', '52109', '52111', '52162', '52118', '52127',
-    '52116', '52119', '52233', '52158', '52124', '52159',
-    '52234', '52157', 'E9531', 'E9094', '52163', '52120', '52153'
+    '52116', '52119', '52233', '52125', '52158', '52124', '52159',
+    '52234', '52157', 'E9531', 'E9094', '52163', '52120', '52153',
+    '52121', '52130', '52117', '52113', '52112', '52115', '52114'
   ];
   for (const id of stationIds) {
     assert.ok(methodologyHtml.includes(`<code>${id}</code>`), `methodology.html must document station ${id}`);
   }
-  assert.ok(methodologyHtml.includes('Full listing of the 19 telemetry stations'), 'methodology.html must reference 19 telemetry stations');
+  assert.ok(methodologyHtml.includes('Full listing of the 27 telemetry stations'), 'methodology.html must reference 27 telemetry stations');
 });
 
 // ---------------------------------------------------------------------------
@@ -1415,4 +1416,16 @@ test('UI/UX Audit 8.1 (v2.9.0 Dunball Tidal Closure Outlook): Cross-view mounts,
       assert.equal(src.includes(term), false, `${fileName} must not contain banned term "${term}"`);
     }
   }
+});
+
+test('UI/UX Audit 9.1 (Issue #90): 1160x680 SVG viewport, Penpot layout parity, relative-datum pill & 44px feeder inspect controls', () => {
+  assert.ok(topologyHtml.includes('viewBox="0 0 1160 680"'), 'topology.html must expand viewBox to 0 0 1160 680');
+  assert.ok(topologyJs.includes('viewBox = "0 0 1160 680"') || topologyJs.includes('w: 1160, h: 680'), 'topology.js must default to 1160x680 viewBox');
+  assert.ok(topologyJs.includes('LOCAL DATUM (NO mAOD)'), 'topology.js must render LOCAL DATUM (NO mAOD) pill for relative gauges');
+  assert.ok(topologyJs.includes("'52116'") && topologyJs.includes("labelPos: 'right'"), 'Chiselborough (52116) must pin labelPos right per Penpot layout');
+  assert.ok(topologyJs.includes('uncalibrated_feeder'), 'topology.js must style uncalibrated_feeder edges distinctly');
+  assert.ok(appJs.includes('52125') && appJs.includes('West Sedgemoor PS (River Parrett)'), 'app.js must wire 52125 into West Sedgemoor card');
+  assert.ok(appJs.includes('REL &bull; No mAOD') || appJs.includes('REL • No mAOD'), 'app.js must display relative-datum disclosure pill in feeder rows');
+  const inspectBtnRule = stylesCss.match(/\.tributary-step-inspect-btn\s*\{[\s\S]*?\}/);
+  assert.ok(inspectBtnRule && inspectBtnRule[0].includes('min-height: 44px;') && inspectBtnRule[0].includes('min-width: 44px;'), '.tributary-step-inspect-btn must enforce 44x44px touch target');
 });
