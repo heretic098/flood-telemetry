@@ -1050,6 +1050,18 @@ svg.sparkline {
   border-radius: 0.2rem;
 }
 
+.gauge-rel-badge {
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px dashed #64748b;
+  font-family: monospace;
+  font-size: 0.625rem;
+  font-weight: 700;
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.2rem;
+  letter-spacing: 0.02em;
+}
+
 .scheme-badge {
   display: inline-block;
   background: rgba(2, 132, 199, 0.15);
@@ -2990,20 +3002,35 @@ svg.inspector-sparkline-svg {
   color: #94a3b8;
 }
 
-.tributary-step-link {
-  font-size: 0.75rem;
-  color: #38bdf8;
-  text-decoration: none;
-  font-weight: 600;
-  padding: 0.2rem 0.4rem;
-  border-radius: 0.25rem;
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.2);
+.tributary-step-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
 }
 
-.tributary-step-link:hover {
+.tributary-step-link,
+.tributary-step-inspect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0.75rem;
+  color: #f8fafc;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.35rem;
+  background: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  cursor: pointer;
+}
+
+.tributary-step-link:hover,
+.tributary-step-inspect-btn:hover {
   background: rgba(56, 189, 248, 0.25);
-  color: #e0f2fe;
+  color: #ffffff;
 }
 
 /* --------------------------------------------------------------------------

@@ -814,9 +814,10 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
  * @param {string} [strokeColor='#38bdf8']
  * @param {number|null} [crestHeight=null] - Crest height for spillways (strictly null for gauges)
  * @param {boolean} [isRelative=false] - Whether reporting in relative m depth vs mAOD
+ * @param {object} [options={}] - Optional unit override (`{ unit }`)
  * @returns {string}
  */
-export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', crestHeight = null, isRelative = false) {
+export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', crestHeight = null, isRelative = false, options = {}) {
   if (!readings || readings.length === 0) {
     return `<div style="padding:1rem; text-align:center; color:#64748b; font-size:0.8rem;">No 24h hydrograph historical telemetry available for this gauge.</div>`;
   }
@@ -865,7 +866,8 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
   const topLabel = `Max ${rawMax.toFixed(2)}m`;
   const botLabel = `Min ${rawMin.toFixed(2)}m`;
 
-  const unitLabel = isRelative ? 'm depth' : 'mAOD';
+  const unitLabel = options?.unit ? escapeHTML(String(options.unit)) : (isRelative ? 'm depth' : 'mAOD');
+  const rawUnitAttr = options?.unit ? escapeAttr(String(options.unit)) : (isRelative ? 'm depth' : 'mAOD');
   const isFlatStage = rawRange < 0.01 || topLabel === botLabel;
   const deltaText = isFlatStage ? '0cm (Steady)' : `${(rawRange * 100).toFixed(0)}cm`;
 
@@ -888,7 +890,7 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
            data-timestamps='${JSON.stringify(timestamps)}'
            data-ymin="${minV}"
            data-ymax="${maxV}"
-           data-unit="${unitLabel}"
+           data-unit="${rawUnitAttr}"
            aria-label="24h hydrograph stage sparkline. Min ${rawMin.toFixed(2)}m, Max ${rawMax.toFixed(2)}m, Latest ${latestV.toFixed(2)}${unitLabel}.">
         ${gridLinesHTML}
         

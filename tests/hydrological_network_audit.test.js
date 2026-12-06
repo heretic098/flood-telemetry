@@ -57,7 +57,15 @@ const EA_STATION_CALIBRATIONS = {
   '52120': { name: 'Huish Episcopi PS', datum: 5.00, minOnRecord: 5.80, typLow: 6.44, typHigh: 8.48, maxOnRecord: 9.92 },
   '52152': { name: 'Huish Episcopi PS (Longload Main Drain)', datum: 5.00, minOnRecord: 5.81, typLow: 5.94, typHigh: 7.06, maxOnRecord: 8.88 },
   '52153': { name: 'Midelney', datum: 5.185, minOnRecord: 5.50, typLow: 6.10, typHigh: 8.20, maxOnRecord: 9.12 },
-  '52155': { name: 'West Sedgemoor PS (Drain Sump)', datum: 0.00, minOnRecord: 3.60, typLow: 4.06, typHigh: 5.17, maxOnRecord: 6.675 }
+  '52155': { name: 'West Sedgemoor PS (Drain Sump)', datum: 0.00, minOnRecord: 3.60, typLow: 4.06, typHigh: 5.17, maxOnRecord: 6.675 },
+  '52121': { name: 'Sherborne Lake', datum: 59.20, minOnRecord: 59.20, typLow: 59.22, typHigh: 59.40, maxOnRecord: 59.588 },
+  '52117': { name: 'Pen Mill (Yeovil)', datum: null, unit: 'mASD', minOnRecord: 0.00, typLow: 0.116, typHigh: 3.10, maxOnRecord: 4.565 },
+  '52112': { name: 'Ilchester', datum: 9.30, minOnRecord: 9.30, typLow: 9.356, typHigh: 12.20, maxOnRecord: 13.291 },
+  '52113': { name: 'Weston Bampfylde', datum: null, unit: 'm', minOnRecord: 0.00, typLow: 0.026, typHigh: 0.60, maxOnRecord: 2.86 },
+  '52130': { name: 'Chetnole', datum: 62.95, minOnRecord: 62.95, typLow: 62.989, typHigh: 64.05, maxOnRecord: 65.292 },
+  '52115': { name: 'Donyatt', datum: 35.00, minOnRecord: 35.00, typLow: 35.124, typHigh: 36.20, maxOnRecord: 37.632 },
+  '52114': { name: 'Ashford Mill', datum: 14.73, minOnRecord: 14.76, typLow: 14.805, typHigh: 16.03, maxOnRecord: 16.932 },
+  '52125': { name: 'West Sedgemoor PS (River Parrett)', datum: 0.00, minOnRecord: 4.655, typLow: 4.554, typHigh: 7.613, maxOnRecord: 7.947 }
 };
 
 // ---------------------------------------------------------------------------
@@ -70,6 +78,15 @@ test('HYDRO-01: Station stages in /api/topology must fall within physical Somers
   const topology = JSON.parse(res.body);
 
   for (const node of topology.nodes) {
+    if (node.datum_offset_mAOD === null || node.is_relative_datum) {
+      assert.equal(node.stage_mAOD, null, `Relative-datum node ${node.id} (${node.name}) must emit stage_mAOD: null`);
+      assert.ok(typeof node.stage_local === 'number', `Relative-datum node ${node.id} must define numerical stage_local`);
+      assert.ok(
+        node.stage_local >= 0.0 && node.stage_local <= 10.0,
+        `[RULE-EA-03] Relative-datum node ${node.id} (${node.name}) local stage ${node.stage_local} is outside physical local bounds`
+      );
+      continue;
+    }
     assert.ok(typeof node.stage_mAOD === 'number', `Node ${node.id} must define numerical stage_mAOD`);
     assert.ok(
       node.stage_mAOD >= -2.0 && node.stage_mAOD <= 100.0,
@@ -84,7 +101,18 @@ test('HYDRO-02: Alert levels must strictly satisfy typicalRangeLow < alert_level
 
   for (const node of topology.nodes) {
     const cal = EA_STATION_CALIBRATIONS[node.id];
-    if (cal && node.alert_level_mAOD !== undefined) {
+    if (cal && cal.datum === null && node.alert_level_local !== undefined && node.alert_level_local !== null) {
+      assert.ok(
+        node.alert_level_local > cal.typLow,
+        `[RULE-ALT-01] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be > typicalRangeLow (${cal.typLow})`
+      );
+      assert.ok(
+        node.alert_level_local <= cal.maxOnRecord,
+        `[RULE-ALT-01] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be <= maxOnRecord (${cal.maxOnRecord})`
+      );
+      continue;
+    }
+    if (cal && node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
       assert.ok(
         node.alert_level_mAOD > cal.typLow,
         `[RULE-ALT-01] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be > typicalRangeLow (${cal.typLow}mAOD)`
@@ -103,12 +131,19 @@ test('HYDRO-03: Alert levels must NEVER fall below or equal channel bed invert o
 
   for (const node of topology.nodes) {
     const cal = EA_STATION_CALIBRATIONS[node.id];
-    if (cal && node.alert_level_mAOD !== undefined) {
+    if (cal && cal.datum === null && node.alert_level_local !== undefined && node.alert_level_local !== null) {
+      assert.ok(
+        node.alert_level_local > cal.minOnRecord,
+        `[RULE-ALT-02] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be > minOnRecord (${cal.minOnRecord})`
+      );
+      continue;
+    }
+    if (cal && node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
       assert.ok(
         node.alert_level_mAOD > cal.minOnRecord,
         `[RULE-ALT-02] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be > minOnRecord (${cal.minOnRecord}mAOD)`
       );
-      if (node.ground_elevation_mAOD !== undefined) {
+      if (node.ground_elevation_mAOD !== undefined && node.ground_elevation_mAOD !== null) {
         assert.ok(
           node.alert_level_mAOD > node.ground_elevation_mAOD,
           `[RULE-ALT-02] Station ${node.id} (${node.name}) alert level must exceed ground baseline (${node.ground_elevation_mAOD}mAOD)`
@@ -223,8 +258,11 @@ test('HYDRO-09: Inland non-tidal river reaches maintain downhill hydraulic gradi
   const nodeMap = new Map(topology.nodes.map(n => [n.id, n]));
 
   for (const edge of topology.edges) {
-    // Only check open river channel edges that are not tidal, diversion, or polder storage
+    // Only check open river channel edges that are not tidal, diversion, polder storage, or penning-drawdown exempt
     if (edge.type === 'main_river') {
+      if (edge.penning_drawdown_exempt) {
+        continue;
+      }
       const upstream = nodeMap.get(edge.from);
       const downstream = nodeMap.get(edge.to);
 
@@ -233,7 +271,7 @@ test('HYDRO-09: Inland non-tidal river reaches maintain downhill hydraulic gradi
         continue;
       }
 
-      if (upstream && downstream && upstream.stage_mAOD !== undefined && downstream.stage_mAOD !== undefined) {
+      if (upstream && downstream && typeof upstream.stage_mAOD === 'number' && typeof downstream.stage_mAOD === 'number') {
         const deltaH = upstream.stage_mAOD - downstream.stage_mAOD;
         assert.ok(
           deltaH >= -0.05,
@@ -290,8 +328,8 @@ test('HYDRO-11: Tone and Parrett flow chains route continuously without disconne
   assert.ok(parrettChain, 'Parrett flow chain must exist');
   assert.deepEqual(
     parrettChain.nodes,
-    ["52116", "52119", "52233", "52158", "52124", "52163"],
-    'Parrett chain must sequence from Chiselborough to Dunball Tidal Outfall'
+    ["52116", "52119", "52233", "52125", "52158", "52124", "52163"],
+    'Parrett chain must sequence from Chiselborough via Oath Lock & West Sedgemoor PS River-Side to Dunball Tidal Outfall'
   );
 
   const tribsChain = topology.chains.find(c => c.id === 'tributaries');
@@ -303,8 +341,8 @@ test('HYDRO-11: Tone and Parrett flow chains route continuously without disconne
   );
 
   // [RULE-NET-01] Graph Reachability Invariant:
-  // Every river headwater (Greenham, Chiselborough, Huish Episcopi, Midelney) must have an unbroken directed path in edges
-  // to the Dunball Sea Outfall (52163) using main_river, tributary_inflow, and sea_outfall edges (traversable during calm baseflow).
+  // Every river headwater and feeder (Greenham, Chiselborough, Sherborne Lake, Chetnole, Pen Mill, Weston Bampfylde, Ilchester, Donyatt, Ashford Mill, Huish Episcopi, Midelney)
+  // must have an unbroken directed path in edges to the Dunball Sea Outfall (52163).
   function canReachEstuary(startNodeId) {
     const targetOutfall = '52163';
     const visited = new Set();
@@ -315,8 +353,8 @@ test('HYDRO-11: Tone and Parrett flow chains route continuously without disconne
       if (curr === targetOutfall) return true;
       visited.add(curr);
 
-      const nextEdges = topology.edges.filter(e => 
-        e.from === curr && (e.type === 'main_river' || e.type === 'tributary_inflow' || e.type === 'sea_outfall')
+      const nextEdges = topology.edges.filter(e =>
+        e.from === curr && (e.type === 'main_river' || e.type === 'tributary_inflow' || e.type === 'uncalibrated_feeder' || e.type === 'sea_outfall')
       );
       for (const edge of nextEdges) {
         if (!visited.has(edge.to)) {
@@ -343,6 +381,14 @@ test('HYDRO-11: Tone and Parrett flow chains route continuously without disconne
     canReachEstuary('52153'),
     '[RULE-NET-01] River Isle at Midelney (52153) must reach Dunball Outfall (52163) via tributary channel'
   );
+  assert.ok(canReachEstuary('52121'), '[RULE-NET-01] Sherborne Lake (52121) must reach Dunball Outfall via Yeo');
+  assert.ok(canReachEstuary('52130'), '[RULE-NET-01] Chetnole (52130) must reach Dunball Outfall via Wriggle/Yeo');
+  assert.ok(canReachEstuary('52117'), '[RULE-NET-01] Pen Mill (52117) must reach Dunball Outfall via Yeo');
+  assert.ok(canReachEstuary('52113'), '[RULE-NET-01] Weston Bampfylde (52113) must reach Dunball Outfall via Cam/Yeo');
+  assert.ok(canReachEstuary('52112'), '[RULE-NET-01] Ilchester (52112) must reach Dunball Outfall via Yeo');
+  assert.ok(canReachEstuary('52115'), '[RULE-NET-01] Donyatt (52115) must reach Dunball Outfall via Isle');
+  assert.ok(canReachEstuary('52114'), '[RULE-NET-01] Ashford Mill (52114) must reach Dunball Outfall via Isle');
+  assert.ok(canReachEstuary('52125'), '[RULE-NET-01] West Sedgemoor PS river-side (52125) must reach Dunball Outfall');
 });
 
 test('HYDRO-12: Polder storage basins receive overtopping flows exclusively from designated spillways', async () => {
@@ -393,14 +439,14 @@ test('HYDRO-13: Penning regimes and calm baseflow never trigger false mobile pum
   assert.equal(midelneyHighWaterHeadlock.severity, 4);
 });
 
-test('HYDRO-14: All 21 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
+test('HYDRO-14: All 29 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
   const { STATION_REGISTRY, PROVENANCE_TIERS } = await import('../src/js/hydro_engine.js');
   const res = await httpGet('/api/topology');
   assert.equal(res.status, 200);
   const topology = JSON.parse(res.body);
 
   const registeredStationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(registeredStationIds.length, 21, 'Must register exactly 21 canonical stations');
+  assert.equal(registeredStationIds.length, 29, 'Must register exactly 29 canonical stations');
 
   for (const stId of registeredStationIds) {
     const station = STATION_REGISTRY[stId];
@@ -645,8 +691,8 @@ test('HYDRO-20: Declarative topology_network.json maintains 100% SSOT parity and
   // 3. Evaluate normal baseflow fallback regime
   const baseEval = evaluateTopologyNetwork({}, fileConfig);
   assert.equal(baseEval.status, 'ok');
-  assert.equal(baseEval.nodes.length, 19);
-  assert.equal(baseEval.edges.length, 20);
+  assert.equal(baseEval.nodes.length, 27);
+  assert.equal(baseEval.edges.length, 28);
   const hookBase = baseEval.nodes.find(n => n.id === '52118');
   assert.equal(hookBase.status, 'SECURE');
   assert.equal(hookBase.downstream_node_id, 'athelney_junction');
@@ -970,7 +1016,13 @@ test('HYDRO-27: [RULE-THRESH-01] Threshold Provenance, Physical Operating Hierar
     '52234': 6.72,
     '52157': 3.92,
     'E9531': 3.20,
-    'E9094': 2.62
+    'E9094': 2.62,
+    '52121': 59.31,
+    '52112': 9.57,
+    '52130': 63.13,
+    '52115': 35.33,
+    '52114': 14.93,
+    '52125': 5.85
   };
   for (const [stId, expectedFallback] of Object.entries(PINNED_CALM_FALLBACKS)) {
     assert.equal(
@@ -979,12 +1031,17 @@ test('HYDRO-27: [RULE-THRESH-01] Threshold Provenance, Physical Operating Hierar
       `[RULE-THRESH-01] Station ${stId} fallback_stage_mAOD (${STATION_REGISTRY[stId]?.fallback_stage_mAOD}m) must match pinned baseline (${expectedFallback}m); never mutate fallbacks to dodge threshold collisions`
     );
   }
+  assert.equal(STATION_REGISTRY['52117'].fallback_stage_mAOD, null);
+  assert.equal(STATION_REGISTRY['52117'].fallback_stage_local_m, 0.27);
+  assert.equal(STATION_REGISTRY['52113'].fallback_stage_mAOD, null);
+  assert.equal(STATION_REGISTRY['52113'].fallback_stage_local_m, 0.08);
 
   // 2. Universal Calm State Invariant Across ALL Asset Classes:
-  // At calm fallback_stage_mAOD across all 19 stations, EVERY asset in ASSET_DEFINITIONS must evaluate to Severity Tier 1.
+  // At calm fallback stage across all stations, EVERY asset in ASSET_DEFINITIONS must evaluate to Severity Tier 1.
   const fallbackReadingsMap = {};
   for (const [stationId, station] of Object.entries(STATION_REGISTRY)) {
-    fallbackReadingsMap[stationId] = [{ value: station.fallback_stage_mAOD, dateTime: '2026-11-15T12:00:00Z' }];
+    const fallbackVal = station.fallback_stage_mAOD !== null ? station.fallback_stage_mAOD : station.fallback_stage_local_m;
+    fallbackReadingsMap[stationId] = [{ value: fallbackVal, dateTime: '2026-11-15T12:00:00Z' }];
   }
   const NOMINAL_STATES_BY_TYPE = {
     road: 'PASSABLE',
@@ -1121,14 +1178,30 @@ test('HYDRO-27: [RULE-THRESH-01] Threshold Provenance, Physical Operating Hierar
       const stReg = STATION_REGISTRY[stId];
       const stCal = EA_STATION_CALIBRATIONS[stId];
       assert.ok(stReg && stCal, `Gauge '${assetKey}' station '${stId}' must exist in registry and calibrations`);
-      assert.ok(
-        asset.alert_elevation_mAOD > stReg.fallback_stage_mAOD,
-        `[RULE-THRESH-01] Gauge '${assetKey}' alert level (${asset.alert_elevation_mAOD}m) must sit above calm fallback (${stReg.fallback_stage_mAOD}m)`
-      );
-      assert.ok(
-        asset.alert_elevation_mAOD <= stCal.maxOnRecord,
-        `[RULE-THRESH-01] Gauge '${assetKey}' alert level (${asset.alert_elevation_mAOD}m) must not exceed station maxOnRecord (${stCal.maxOnRecord}m)`
-      );
+      if (stReg.datum_offset_mAOD === null) {
+        assert.equal(
+          asset.alert_elevation_mAOD,
+          null,
+          `[RULE-THRESH-01] Relative gauge '${assetKey}' alert_elevation_mAOD must be null`
+        );
+        assert.ok(
+          asset.alert_elevation_local_m > stReg.fallback_stage_local_m,
+          `[RULE-THRESH-01] Relative gauge '${assetKey}' local alert level (${asset.alert_elevation_local_m}) must sit above calm local fallback (${stReg.fallback_stage_local_m})`
+        );
+        assert.ok(
+          asset.alert_elevation_local_m <= stCal.maxOnRecord,
+          `[RULE-THRESH-01] Relative gauge '${assetKey}' local alert level (${asset.alert_elevation_local_m}) must not exceed station maxOnRecord (${stCal.maxOnRecord})`
+        );
+      } else {
+        assert.ok(
+          asset.alert_elevation_mAOD > stReg.fallback_stage_mAOD,
+          `[RULE-THRESH-01] Gauge '${assetKey}' alert level (${asset.alert_elevation_mAOD}m) must sit above calm fallback (${stReg.fallback_stage_mAOD}m)`
+        );
+        assert.ok(
+          asset.alert_elevation_mAOD <= stCal.maxOnRecord,
+          `[RULE-THRESH-01] Gauge '${assetKey}' alert level (${asset.alert_elevation_mAOD}m) must not exceed station maxOnRecord (${stCal.maxOnRecord}m)`
+        );
+      }
     }
   }
 
@@ -1304,6 +1377,67 @@ test('HYDRO-28: Sowy / KSD Control Chain Refinement (Allermoor Spillway, Oath Lo
   assert.ok(resolveCandidateCamerasForAsset('52233').includes('oath_lock_sluice'));
   assert.ok(resolveCandidateCamerasForAsset('52157').includes('beazeley_spillway'));
   assert.ok(resolveCandidateCamerasForAsset('beazeley_spillway').includes('beazeley_spillway'));
+});
+
+test('HYDRO-29 (Issue #90): Relative-datum honesty (52117/52113), West Sedgemoor PS river-side (52125) & active feeder measure parity', async () => {
+  const {
+    STATION_REGISTRY,
+    STATION_BASELINES,
+    evaluateTopologyNetwork,
+    evaluateAllAssets
+  } = await import('../src/js/hydro_engine.js');
+
+  // 1. 52113 active measure ID MUST use -m (NOT -mASD)
+  assert.equal(STATION_REGISTRY['52113'].measure_id, '52113-level-stage-i-15_min-m');
+  assert.equal(STATION_REGISTRY['52113'].stage_unit, 'm');
+  assert.equal(STATION_REGISTRY['52113'].datum_offset_mAOD, null);
+
+  // 2. 52117 relative datum honesty
+  assert.equal(STATION_REGISTRY['52117'].measure_id, '52117-level-stage-i-15_min-mASD');
+  assert.equal(STATION_REGISTRY['52117'].stage_unit, 'mASD');
+  assert.equal(STATION_REGISTRY['52117'].datum_offset_mAOD, null);
+
+  // 3. 52125 Oath Lock drawdown & baseline hygiene (4.72m, never 0.0)
+  assert.equal(STATION_REGISTRY['52125'].baseline_invert_mAOD, null);
+  assert.equal(STATION_BASELINES['52125'], 4.72);
+
+  // 4. Relative gauges NEVER emit numeric stage_mAOD even under flood readings
+  const evalOut = evaluateTopologyNetwork({
+    '52117-level-stage-i-15_min-mASD': [{ value: 3.45, dateTime: '2026-12-06T12:00:00Z' }],
+    '52113-level-stage-i-15_min-m': [{ value: 0.72, dateTime: '2026-12-06T12:00:00Z' }],
+    '52125-level-stage-i-15_min-mAOD': [{ value: 7.75, dateTime: '2026-12-06T12:00:00Z' }]
+  });
+  const penMill = evalOut.nodes.find(n => n.id === '52117');
+  const bampfylde = evalOut.nodes.find(n => n.id === '52113');
+  const westSedgeRiver = evalOut.nodes.find(n => n.id === '52125');
+
+  assert.equal(penMill.stage_mAOD, null);
+  assert.equal(penMill.stage_local, 3.45);
+  assert.equal(penMill.unit, 'mASD');
+  assert.equal(penMill.is_relative_datum, true);
+  assert.equal(penMill.status, 'ALERT');
+
+  assert.equal(bampfylde.stage_mAOD, null);
+  assert.equal(bampfylde.stage_local, 0.72);
+  assert.equal(bampfylde.unit, 'm');
+  assert.equal(bampfylde.is_relative_datum, true);
+  assert.equal(bampfylde.status, 'ALERT');
+
+  assert.equal(westSedgeRiver.stage_mAOD, 7.75);
+  assert.equal(westSedgeRiver.status, 'ALERT');
+
+  const assets = evaluateAllAssets({
+    '52117': [{ value: 3.45, dateTime: '2026-12-06T12:00:00Z' }],
+    '52113': [{ value: 0.72, dateTime: '2026-12-06T12:00:00Z' }],
+    '52125': [{ value: 7.75, dateTime: '2026-12-06T12:00:00Z' }]
+  });
+  assert.equal(assets['52117'].status, 'ALERT');
+  assert.equal(assets['52117'].stage_mAOD, null);
+  assert.equal(assets['52117'].stage_local, 3.45);
+  assert.equal(assets['52113'].status, 'ALERT');
+  assert.equal(assets['52113'].stage_mAOD, null);
+  assert.equal(assets['52113'].stage_local, 0.72);
+  assert.equal(assets['52125'].status, 'ALERT');
 });
 
 

@@ -319,6 +319,17 @@ const MEASURE_IDS = [
   '52120-level-stage-i-15_min-mASD',
   '52152-level-stage-i-15_min-mASD',
   '52153-level-stage-i-15_min-mASD',
+  // Upstream Yeo, Cam, Wriggle & Isle feeder gauges (Issue #90)
+  '52121-level-stage-i-15_min-mASD',
+  '52117-level-stage-i-15_min-mASD',
+  '52112-level-stage-i-15_min-mASD',
+  // NOTE: Weston Bampfylde (52113) active measure uses `-m` (not `-mASD`, which stopped 2026-07-01)
+  '52113-level-stage-i-15_min-m',
+  '52130-level-stage-i-15_min-mASD',
+  '52115-level-stage-i-15_min-mASD',
+  '52114-level-stage-i-15_min-mASD',
+  // West Sedgemoor PS, River Parrett river-side gauge (Issue #90)
+  '52125-level-stage-i-15_min-mAOD',
   // West Sedgemoor PS, West Sedgemoor Drain (Issue #54 / #69): promoted to STATION_REGISTRY
   // for drain sump monitoring & west_sedgemoor_ps staff-gauge camera mapping (polder pump triggers remain null).
   '52155-level-sump_level-i-15_min-mAOD',

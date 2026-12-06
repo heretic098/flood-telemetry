@@ -79,19 +79,19 @@ export const AREA_MAPPINGS = {
     name: 'Langport',
     primaryNodeId: '52233',
     catchment: 'parrett',
-    stations: ['52233', '52234', '52120', '52153']
+    stations: ['52233', '52234', '52125', '52120', '52153']
   },
   burrowbridge: {
     name: 'Burrowbridge',
     primaryNodeId: '52158',
     catchment: 'all',
-    stations: ['52158', '52118', '52159', '52127']
+    stations: ['52158', '52125', '52118', '52159', '52127']
   },
   muchelney: {
     name: 'Muchelney',
     primaryNodeId: '52120',
     catchment: 'tributaries',
-    stations: ['52120', '52153', '52119']
+    stations: ['52120', '52153', '52119', '52112']
   },
   curry_moor: {
     name: 'Curry Moor',
@@ -109,7 +109,7 @@ export const AREA_MAPPINGS = {
 
 let activeAreaFilter = null;
 
-// Node layout mapping for 960x620 SVG viewBox (Geographically Calibrated Somerset Topology)
+// Node layout mapping for 1160x680 SVG viewBox (Geographically Calibrated Somerset Topology)
 const NODE_COORDINATES = {
   // Northern Terminus: Dunball Estuary & King's Sedgemoor Drain (Tier 1: y = 70 to 110)
   '52163': { x: 300, y: 70,  labelPos: 'left' },   // Dunball Tidal Outfall (Parrett Estuary terminus)
@@ -117,10 +117,11 @@ const NODE_COORDINATES = {
   'E9531': { x: 640, y: 110, labelPos: 'top' },    // Bradney (King's Sedgemoor Drain)
   '52157': { x: 770, y: 200, labelPos: 'right' },  // Beerwall Upstream (Greylake / Mid-Sowy Relief)
 
-  // Lower Parrett, Bridgwater & Burrowbridge Confluence (Tier 2: y = 170 to 230)
+  // Lower Parrett, Bridgwater & Burrowbridge Confluence (Tier 2: y = 170 to 276)
   '52124': { x: 340, y: 170, labelPos: 'left' },   // West Quay Bridgwater (Tidal Parrett)
   '52158': { x: 490, y: 230, labelPos: 'top' },    // Baltmoor Wall (Burrowbridge Tone + Parrett Confluence)
   '52159': { x: 590, y: 200, labelPos: 'right' },  // Northmoor Basin (Embanked Lowland Polder)
+  '52125': { x: 606, y: 276, labelPos: 'right' },  // West Sedgemoor PS (River Parrett river-side)
 
   // River Tone Catchment (Tier 3: South-West Upland to North-East Lowland Confluence)
   '52108': { x: 80,  y: 500, labelPos: 'top' },    // Greenham (Upper Tone, Blackdown Hills)
@@ -130,17 +131,24 @@ const NODE_COORDINATES = {
   '52118': { x: 440, y: 300, labelPos: 'top' },    // Hookbridge Spillway / Currymoor PS (Tone Relief)
   '52127': { x: 440, y: 415, labelPos: 'bottom' }, // Curry Moor Basin (Lowland Embanked Polder)
 
-  // Upper Parrett Catchment & Confluence Gateways (Tier 4: South to North-West)
-  '52116': { x: 730, y: 540, labelPos: 'bottom' }, // Chiselborough (Upper Parrett Upland)
+  // Upper Parrett Catchment, Confluence Gateways & Upstream Feeders (Tier 4: South & East)
+  '52116': { x: 730, y: 540, labelPos: 'right' },  // Chiselborough (Upper Parrett Upland — right-aligned clear of Dorset Hills badge)
   '52119': { x: 690, y: 460, labelPos: 'left' },   // Gaw Bridge (Mid Parrett)
   '52153': { x: 580, y: 415, labelPos: 'left' },   // Midelney (River Isle Gateway, South-West of Langport)
+  '52114': { x: 512, y: 496, labelPos: 'bottom' }, // Ashford Mill (Mid River Isle)
+  '52115': { x: 375, y: 512, labelPos: 'left' },   // Donyatt (Upper River Isle)
   '52120': { x: 800, y: 420, labelPos: 'right' },  // Huish Episcopi PS (River Yeo Gateway, East of Langport)
-  '52233': { x: 680, y: 345, labelPos: 'top' },    // Monk's Leaze Clyse Upstream (Parrett at Langport)
+  '52112': { x: 970, y: 445, labelPos: 'bottom' }, // Ilchester (Mid River Yeo)
+  '52113': { x: 1045, y: 360, labelPos: 'top' },   // Weston Bampfylde (River Cam, local datum)
+  '52117': { x: 965, y: 545, labelPos: 'left' },   // Pen Mill (Yeovil, Upper River Yeo, local datum)
+  '52130': { x: 930, y: 625, labelPos: 'left' },   // Chetnole (River Wriggle)
+  '52121': { x: 1075, y: 590, labelPos: 'top' },   // Sherborne Lake (Upper River Yeo)
+  '52233': { x: 680, y: 355, labelPos: 'top' },    // Monk's Leaze Clyse Upstream (Parrett at Langport)
   '52234': { x: 780, y: 310, labelPos: 'right' }   // Monk's Leaze Clyse Downstream (Sowy Relief Intake)
 };
 
-let currentViewBox = { x: 0, y: 0, w: 960, h: 620 };
-const DEFAULT_VIEWBOX = { x: 0, y: 0, w: 960, h: 620 };
+let currentViewBox = { x: 0, y: 0, w: 1160, h: 680 };
+const DEFAULT_VIEWBOX = { x: 0, y: 0, w: 1160, h: 680 };
 let isPanning = false;
 let panStart = { x: 0, y: 0 };
 let isDragMoved = false;
@@ -787,7 +795,7 @@ function renderSVGNetwork() {
 
     <!-- Background Grid Lines (Decorative - aria-hidden) -->
     <g class="topology-bg-grid" opacity="0.15" aria-hidden="true">
-      <path d="M 0 100 L 960 100 M 0 200 L 960 200 M 0 300 L 960 300 M 0 400 L 960 400 M 0 500 L 960 500" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>
+      <path d="M 0 100 L 1160 100 M 0 200 L 1160 200 M 0 300 L 1160 300 M 0 400 L 1160 400 M 0 500 L 1160 500 M 0 600 L 1160 600" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>
     </g>
 
     <!-- Polder Storage Basins Shaded Containers (Decorative Canvas Guides - aria-hidden) [Issue #5] -->
@@ -902,6 +910,11 @@ function renderSVGNetwork() {
     if (edge.type === 'spillway_overtopping' || edge.type === 'polder_overflow') {
       strokeColor = isFlowActive ? '#ef4444' : '#64748b';
       markerType = isFlowActive ? 'overspill' : 'muted';
+    } else if (edge.type === 'uncalibrated_feeder') {
+      // Uncalibrated local-datum reach (52117 / 52113) excluded from mAOD slope comparison
+      const isFromUncalibrated = fromNode?.datum_offset_mAOD === null || fromNode?.is_relative_datum;
+      strokeColor = isFromUncalibrated ? '#64748b' : '#38bdf8';
+      markerType = isFromUncalibrated ? 'muted' : 'nominal';
     } else if (edge.type === 'diversion_clyse' || edge.type === 'diversion_route') {
       strokeColor = isFlowActive ? '#0284c7' : '#64748b';
       markerType = isFlowActive ? 'divert' : 'muted';
@@ -915,8 +928,9 @@ function renderSVGNetwork() {
       markerType = isFlowActive ? 'nominal' : 'muted';
     }
 
+    const isUncalibratedOutgoing = edge.type === 'uncalibrated_feeder' && (fromNode?.datum_offset_mAOD === null || fromNode?.is_relative_datum);
     const strokeWidth = (edge.type === 'spillway_overtopping' || edge.type === 'polder_overflow') ? (isFlowActive ? '3.5' : '2') : '2.5';
-    const dashStyle = !isFlowActive ? 'stroke-dasharray="4, 4"' : '';
+    const dashStyle = (!isFlowActive || isUncalibratedOutgoing) ? 'stroke-dasharray="4, 4"' : '';
     const dimmed = !isEdgeMatchingFilter(edge, fromNode, toNode);
 
     // Path calculation: adaptively select dominant curvature axis for natural river flow
@@ -944,6 +958,8 @@ function renderSVGNetwork() {
       edgeTitle = `Monk's Leaze Clyse: Controlled gravity diversion from River Parrett into Sowy Relief Channel (Sill: ${fmtM(T_MONKS.SILL_MAOD)}m AOD • Trigger: ${fmtM(T_MONKS.TRIGGER_MAOD)}m AOD, Status: ${isFlowActive ? 'DIVERTING' : 'CLOSED'})`;
     } else if (edge.from === '52157' && edge.to === 'E9531') {
       edgeTitle = `Beer Wall Culverts & Sowy Spur Tilting Weirs: Sowy Relief Channel into King's Sedgemoor Drain (Tilting Weirs: ${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m AOD • Box Culverts: ${fmtM(T_BEER.CREST_MAOD)}m AOD • Beazeley Spillway crest: Pending EA Asset Survey)`;
+    } else if (edge.type === 'uncalibrated_feeder') {
+      edgeTitle = `${fromNode?.name || edge.from} → ${toNode?.name || edge.to} (Local datum feeder reach — not directly comparable in mAOD)`;
     }
 
     svgContent += `
@@ -974,7 +990,7 @@ function renderSVGNetwork() {
         </g>
       `;
     } else if (edge.type === 'polder_overflow' || (edge.from === '52127' && edge.to === '52159')) {
-      const bX = 538, bY = 308, bW = 148;
+      const bX = 516, bY = 310, bW = 148;
       const bLabel = isFlowActive ? '▲ Athelney Cascade Active 7.35m' : 'Athelney Spillway 7.35m (Cuts Rd)';
       const bBg = isFlowActive ? 'rgba(127, 29, 29, 0.95)' : 'rgba(15, 23, 42, 0.92)';
       const bStroke = isFlowActive ? '#ef4444' : '#475569';
@@ -1102,17 +1118,30 @@ function renderSVGNetwork() {
       `;
     }
 
-    const stageDisplay = typeof node.stage_mAOD === 'number' ? `${node.stage_mAOD.toFixed(2)}m` : '--';
-    const { line1X, line1Y, line2X, line2Y, stageX, stageY, textAnchor, labelParts } = computeSmartLabelLayout(node, coord, placedLabelBoxes, nodes);
+    const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
+    const stageDisplay = isUncalibratedRel
+      ? (typeof node.stage_local === 'number' ? `${node.stage_local.toFixed(2)} ${node.unit || 'm'}` : '--')
+      : (typeof node.stage_mAOD === 'number' ? `${node.stage_mAOD.toFixed(2)}m` : '--');
+    const { line1X, line1Y, line2X, line2Y, stageX, stageY, textAnchor, labelParts, pos: labelPos } = computeSmartLabelLayout(node, coord, placedLabelBoxes, nodes);
+    const localPillWidth = 114;
+    const localPillX = textAnchor === 'end'
+      ? stageX - localPillWidth
+      : (textAnchor === 'start' ? stageX : stageX - localPillWidth / 2);
+    const localPillY = labelPos === 'top' ? stageY + 4 : stageY + 4;
+    const localPillSvg = isUncalibratedRel ? `
+        <rect x="${localPillX}" y="${localPillY}" width="${localPillWidth}" height="13" rx="3" fill="rgba(30, 41, 59, 0.92)" stroke="#64748b" stroke-width="1" stroke-dasharray="2 2" />
+        <text x="${localPillX + localPillWidth / 2}" y="${localPillY + 6.5}" text-anchor="middle" dominant-baseline="central" fill="#e2e8f0" font-size="7.2" font-weight="700" letter-spacing="0.03em">LOCAL DATUM (NO mAOD)</text>
+    ` : '';
+    const ariaStageNote = isUncalibratedRel ? `${stageDisplay} (Local datum only — no mAOD)` : stageDisplay;
 
     svgContent += `
       <g class="topology-node topology-node-group ${dimmed ? 'dimmed' : ''}" 
          data-id="${escapeAttr(node.id)}" 
          tabindex="0" 
          role="button" 
-         aria-label="Station ${escapeAttr(node.name)}, ID ${escapeAttr(node.id)}, Stage ${stageDisplay}, Status: ${escapeAttr(node.status)}"
+         aria-label="Station ${escapeAttr(node.name)}, ID ${escapeAttr(node.id)}, Stage ${escapeAttr(ariaStageNote)}, Status: ${escapeAttr(node.status)}"
          aria-expanded="${isSelected ? 'true' : 'false'}">
-        <title>${escapeHTML(node.name)} (${escapeHTML(node.river)})&#10;Stage: ${stageDisplay} | Status: ${escapeHTML(node.status)}&#10;Click to inspect 24h hydrograph</title>
+        <title>${escapeHTML(node.name)} (${escapeHTML(node.river)})&#10;Stage: ${escapeHTML(ariaStageNote)} | Status: ${escapeHTML(node.status)}&#10;Click to inspect 24h hydrograph</title>
         <!-- Invisible Touch Hit Target Ring (48x48px) -->
         <circle cx="${coord.x}" cy="${coord.y}" r="24" fill="transparent" pointer-events="all" />
         ${pulseRing}
@@ -1128,8 +1157,9 @@ function renderSVGNetwork() {
           ${escapeHTML(labelParts.line2)}
         </text>` : ''}
         <text x="${stageX}" y="${stageY}" text-anchor="${textAnchor}" class="node-label-stage">
-          ${stageDisplay}
+          ${escapeHTML(stageDisplay)}
         </text>
+        ${localPillSvg}
       </g>
     `;
   });
@@ -1171,9 +1201,10 @@ function formatNodeLabelLines(name) {
 function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
   const preferred = coord.labelPos || 'bottom';
   const labelParts = formatNodeLabelLines(node.name);
-  const maxLen = Math.max(labelParts.line1.length, labelParts.line2.length);
+  const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
+  const maxLen = Math.max(labelParts.line1.length, labelParts.line2.length, isUncalibratedRel ? 18 : 0);
   const estWidth = Math.max(50, maxLen * 7.0);
-  const estHeight = labelParts.line2 ? 38 : 26;
+  const estHeight = (labelParts.line2 ? 38 : 26) + (isUncalibratedRel ? 15 : 0);
 
   const candidatePositions = [preferred, 'top', 'bottom', 'right', 'left'].filter((v, i, a) => a.indexOf(v) === i);
 
@@ -1189,10 +1220,11 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
     let boxY = coord.y + 16;
 
     if (pos === 'top') {
-      line1Y = coord.y - (labelParts.line2 ? 36 : 24);
-      line2Y = coord.y - 24;
-      stageY = coord.y - 11;
-      boxY = coord.y - (labelParts.line2 ? 46 : 34);
+      const topExtra = isUncalibratedRel ? 16 : 0;
+      line1Y = coord.y - (labelParts.line2 ? 42 : 30) - topExtra;
+      line2Y = coord.y - 30 - topExtra;
+      stageY = coord.y - 18 - topExtra;
+      boxY = coord.y - (labelParts.line2 ? 52 : 40) - topExtra;
     } else if (pos === 'left') {
       line1X = coord.x - 22;
       line2X = coord.x - 22;
@@ -1215,8 +1247,8 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
       boxY = coord.y - 14;
     }
 
-    // Canvas boundary check
-    if (boxX < 10 || boxX + estWidth > 950 || boxY < 10 || boxY + estHeight > 610) {
+    // Canvas boundary check (1160x680 SVG viewBox)
+    if (boxX < 10 || boxX + estWidth > 1150 || boxY < 10 || boxY + estHeight > 670) {
       continue;
     }
 
@@ -1267,9 +1299,10 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
   let stageY = coord.y + (labelParts.line2 ? 51 : 39);
   let textAnchor = 'middle';
   if (preferred === 'top') {
-    line1Y = coord.y - (labelParts.line2 ? 36 : 24);
-    line2Y = coord.y - 24;
-    stageY = coord.y - 11;
+    const topExtra = isUncalibratedRel ? 16 : 0;
+    line1Y = coord.y - (labelParts.line2 ? 42 : 30) - topExtra;
+    line2Y = coord.y - 30 - topExtra;
+    stageY = coord.y - 18 - topExtra;
   } else if (preferred === 'left') {
     line1X = coord.x - 22;
     line2X = coord.x - 22;
@@ -1432,9 +1465,12 @@ export function getDashboardCardIdForNode(nodeId) {
     '52121': '52120',
     '52117': '52120',
     '52112': '52120',
+    '52113': '52120',
+    '52130': '52120',
     '52153': '52120',
     '52115': '52120',
-    '52114': '52120'
+    '52114': '52120',
+    '52125': '52233'
   };
   return NODE_TO_CARD_MAP[nodeId] || nodeId;
 }
@@ -1498,12 +1534,18 @@ function inspectNode(nodeId, restoreFocus = false) {
     statusPill.innerText = `${vis.symbol} ${vis.label}`;
   }
 
+  const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
+  const localUnit = node.unit || STATION_REGISTRY[node.id]?.stage_unit || 'm';
+  const stageLocal = isUncalibratedRel && typeof node.stage_local === 'number' ? node.stage_local : null;
+  const alertLocal = isUncalibratedRel
+    ? (typeof node.alert_level_local === 'number' ? node.alert_level_local : (STATION_REGISTRY[node.id]?.alert_level_local_m ?? null))
+    : null;
   const stage = typeof node.stage_mAOD === 'number' ? node.stage_mAOD : null;
   const stageUnit = document.querySelector('.inspector-hero-metric .stage-unit');
-  const crest = node.crest_elevation_mAOD || node.alert_level_mAOD || null;
+  const crest = isUncalibratedRel ? alertLocal : (node.crest_elevation_mAOD || node.alert_level_mAOD || null);
 
-  const isRelativeGauge = GAUGE_DATUMS[node.id] !== undefined;
-  const datum = GAUGE_DATUMS[node.id];
+  const isRelativeGauge = !isUncalibratedRel && GAUGE_DATUMS[node.id] !== undefined;
+  const datum = isUncalibratedRel ? null : GAUGE_DATUMS[node.id];
   const isPolder = node.node_type === 'polder_basin';
 
   // Extract readings for 3h trend calculation [Progressive Disclosure Level 1]
@@ -1554,7 +1596,43 @@ function inspectNode(nodeId, restoreFocus = false) {
   const isDunballTidalNode = node.id === '52163' || node.id === 'E9094';
   if (trackSection) trackSection.classList.toggle('hidden', isDunballTidalNode);
 
-  if (isRelativeGauge && stage !== null && datum !== undefined) {
+  if (isUncalibratedRel) {
+    if (stageNum) stageNum.innerText = stageLocal !== null ? stageLocal.toFixed(2) : '--';
+    if (stageUnit) stageUnit.innerText = `${localUnit} (local depth)`;
+
+    if (crestLabel) crestLabel.innerText = 'EA Alert Level (Local):';
+    if (crestVal) crestVal.innerText = alertLocal !== null ? `${alertLocal.toFixed(2)} ${localUnit}` : 'Not set';
+
+    let relClearanceText = 'Local datum only (no mAOD)';
+    let relClearanceClass = 'clearance-pill pill-secure';
+    if (stageLocal !== null && alertLocal !== null) {
+      const delta = stageLocal - alertLocal;
+      if (delta >= 0) {
+        const overFmt = delta < 1.0 ? `${Math.round(delta * 100)}cm` : `${delta.toFixed(2)}m`;
+        relClearanceText = `▲ Above Local Alert by +${overFmt} (${trendVector})${durTimer}`;
+        relClearanceClass = 'clearance-pill pill-overspill';
+      } else {
+        const clrM = Math.abs(delta);
+        const clrFmt = clrM < 1.0 ? `${Math.round(clrM * 100)}cm` : `${clrM.toFixed(2)}m`;
+        relClearanceText = `${clrFmt} below local alert (${trendVector})${durTimer}`;
+      }
+    }
+    if (clearancePill) {
+      clearancePill.className = relClearanceClass;
+      clearancePill.innerText = relClearanceText;
+    }
+
+    const pct = (stageLocal !== null && alertLocal !== null && alertLocal > 0)
+      ? Math.max(0, Math.min(100, (stageLocal / alertLocal) * 100))
+      : 0;
+    if (trackMin) trackMin.innerText = `Local Zero: 0.00 ${localUnit}`;
+    if (trackMax) trackMax.innerText = alertLocal !== null ? `Local Alert: ${alertLocal.toFixed(2)} ${localUnit}` : 'Local Scale';
+    if (progressbar) progressbar.setAttribute('aria-valuenow', pct.toFixed(0));
+    if (trackFill) {
+      trackFill.style.width = `${pct}%`;
+      trackFill.className = `track-bar-fill ${node.status === 'ALERT' ? 'fill-alert' : ''}`;
+    }
+  } else if (isRelativeGauge && stage !== null && datum !== undefined) {
     const channelDepth = Math.max(0, stage - datum);
     if (stageNum) stageNum.innerText = channelDepth.toFixed(2);
     if (stageUnit) stageUnit.innerText = 'm depth';
@@ -1924,6 +2002,50 @@ function inspectNode(nodeId, restoreFocus = false) {
           </strong>
         </div>
       `;
+    } else if (isUncalibratedRel) {
+      statsGrid.innerHTML = `
+        ${activeEventCardHTML}
+        <div class="stat-card">
+          <span class="stat-title">Hydraulic Asset Type</span>
+          <strong class="stat-val">Relative-Datum Feeder Gauge</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-title">Ordnance Datum (mAOD)</span>
+          <strong class="stat-val" style="font-size:0.78rem; color:#fde68a;">⚠️ Unsurveyed (Local Zero Only)</strong>
+        </div>
+        <div class="stat-card" style="grid-column: span 2;">
+          <span class="stat-title">Datum &amp; Slope Notice</span>
+          <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
+            EA reports local water depth only (${escapeHTML(localUnit)}); sea-level height (mAOD) is not published. Excluded from cross-station mAOD slope calculations.
+          </strong>
+        </div>
+      `;
+    } else if (node.id === '52125') {
+      const sumpKey = Object.keys(statusMeasures).find(k => k.startsWith('52155-')) || '52155-level-sump_level-i-15_min-mAOD';
+      const sumpReadings = historyMeasures[sumpKey] || statusMeasures[sumpKey] || [];
+      const sumpRaw = Array.isArray(sumpReadings) && sumpReadings.length > 0 ? sumpReadings[0]?.value : null;
+      const sumpStage = (typeof sumpRaw === 'number' && Number.isFinite(sumpRaw)) ? sumpRaw : (STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64);
+      const riverHeadAboveSump = stage !== null ? (stage - sumpStage) : null;
+      const headDiffText = riverHeadAboveSump !== null
+        ? `${riverHeadAboveSump >= 0 ? '+' : ''}${riverHeadAboveSump.toFixed(2)}m ${riverHeadAboveSump >= 0 ? 'river head above sump' : 'sump above river'}`
+        : '--';
+      statsGrid.innerHTML = `
+        ${activeEventCardHTML}
+        <div class="stat-card">
+          <span class="stat-title">River Parrett vs Sump (52155)</span>
+          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace; color:#38bdf8;">${headDiffText}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-title">West Sedgemoor Drain Sump</span>
+          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${sumpStage.toFixed(2)}m AOD (52155)</strong>
+        </div>
+        <div class="stat-card" style="grid-column: span 2;">
+          <span class="stat-title">Lower Parrett Channel &amp; Oath Lock Context</span>
+          <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
+            Monitors the River Parrett river-side channel outside West Sedgemoor Pumping Station (below Oath Lock). Subject to Oath Lock penning drawdown; polder pump trigger elevations remain pending EA Trigger Point Plan verification.
+          </strong>
+        </div>
+      `;
     } else {
       const datumSubtext = datum !== undefined ? `Gauge Zero: ${datum.toFixed(2)}mAOD` : `River Corridor`;
       statsGrid.innerHTML = `
@@ -1945,26 +2067,50 @@ function inspectNode(nodeId, restoreFocus = false) {
   const tribStepperEl = document.getElementById('tributary-chain-stepper');
   const UPSTREAM_STATIONS_META = {
     '52121': { name: 'Sherborne Lake', role: 'Headwater Attenuation Reservoir', loc: 'Sherborne, Dorset' },
+    '52130': { name: 'Chetnole (River Wriggle)', role: 'Upper Wriggle Tributary Gauge', loc: 'Chetnole, Dorset' },
     '52117': { name: 'Pen Mill (Yeovil)', role: 'Urban Yeo Early Warning', loc: 'Yeovil, Somerset' },
+    '52113': { name: 'Weston Bampfylde (River Cam)', role: 'River Cam Feeder Gauge', loc: 'Weston Bampfylde, Somerset' },
     '52112': { name: 'Ilchester', role: 'Mid-Yeo Floodplain Reach', loc: 'Ilchester, Somerset' },
     '52115': { name: 'Donyatt', role: 'Upper Isle Runoff Gauge', loc: 'Ilminster, Somerset' },
-    '52114': { name: 'Ashford Mill', role: 'Mid-Isle Conveyance Reach', loc: 'Ilton, Somerset' }
+    '52114': { name: 'Ashford Mill', role: 'Mid-Isle Conveyance Reach', loc: 'Ilton, Somerset' },
+    '52125': { name: 'West Sedgemoor PS (River Parrett)', role: 'Lower Parrett River-Side Gauge', loc: 'Stathe / Oath, Somerset' }
   };
 
   if (tribChainEl && tribStepperEl) {
     if (node.upstream_tributaries && node.upstream_tributaries.length > 0) {
       tribChainEl.classList.remove('hidden');
+      if (!tribStepperEl.dataset.bound) {
+        tribStepperEl.dataset.bound = 'true';
+        tribStepperEl.addEventListener('click', (e) => {
+          const btn = e.target.closest('.tributary-step-inspect-btn');
+          if (!btn) return;
+          const targetId = btn.getAttribute('data-inspect-node');
+          if (targetId) inspectNode(targetId, false);
+        });
+      }
       tribStepperEl.innerHTML = node.upstream_tributaries.map(stId => {
         const meta = UPSTREAM_STATIONS_META[stId] || { name: `Station ${stId}`, role: 'Feeder Reach', loc: 'Somerset' };
+        const feederNode = topologyData?.nodes?.find(n => n.id === stId);
+        const feederReg = STATION_REGISTRY[stId];
+        const feederIsRel = feederReg?.datum_offset_mAOD === null || feederNode?.is_relative_datum;
+        const feederStageStr = feederIsRel
+          ? (typeof feederNode?.stage_local === 'number' ? `${feederNode.stage_local.toFixed(2)} ${feederNode.unit || feederReg?.stage_unit || 'm'}` : `${(feederReg?.fallback_stage_local_m ?? 0).toFixed(2)} ${feederReg?.stage_unit || 'm'}`)
+          : (typeof feederNode?.stage_mAOD === 'number' ? `${feederNode.stage_mAOD.toFixed(2)}m AOD` : (typeof feederReg?.fallback_stage_mAOD === 'number' ? `${feederReg.fallback_stage_mAOD.toFixed(2)}m AOD` : '--'));
+        const relBadgeHtml = feederIsRel
+          ? `<span class="gauge-rel-badge" title="Local datum only — sea-level height (mAOD) is not published">REL • No mAOD</span>`
+          : '';
         return `
           <div class="tributary-step-card">
             <div class="tributary-step-info">
-              <span class="tributary-step-name">${meta.name} <code style="color:#64748b; font-size:0.75rem;">(${stId})</code></span>
-              <span class="tributary-step-role">${meta.role} • ${meta.loc}</span>
+              <span class="tributary-step-name">${escapeHTML(meta.name)} <code style="color:#64748b; font-size:0.75rem;">(${escapeHTML(stId)})</code> ${relBadgeHtml}</span>
+              <span class="tributary-step-role">${escapeHTML(meta.role)} • ${escapeHTML(meta.loc)} • <strong>${escapeHTML(feederStageStr)}</strong></span>
             </div>
-            <a href="https://environment.data.gov.uk/flood-monitoring/id/stations/${stId}.html" target="_blank" rel="noopener noreferrer" class="tributary-step-link" title="View EA official telemetry for ${meta.name}">
-              EA Telemetry ↗
-            </a>
+            <div class="tributary-step-actions">
+              <button type="button" class="tributary-step-inspect-btn" data-inspect-node="${escapeAttr(stId)}" title="Inspect ${escapeAttr(meta.name)} on topology map" aria-label="Inspect ${escapeAttr(meta.name)} on topology map">Inspect</button>
+              <a href="https://environment.data.gov.uk/flood-monitoring/id/stations/${escapeAttr(stId)}.html" target="_blank" rel="noopener noreferrer" class="tributary-step-link" title="View EA official telemetry for ${escapeAttr(meta.name)}">
+                EA ↗
+              </a>
+            </div>
           </div>
         `;
       }).join('');
@@ -2107,12 +2253,14 @@ function inspectNode(nodeId, restoreFocus = false) {
     const readings = historyMeasures[measureKey] || statusMeasures[measureKey] || [];
 
     const sparklineColor = vis.sparklineColor || vis.stroke;
+    const sparklineUnitOpts = isUncalibratedRel ? { unit: localUnit } : {};
     if (readings.length > 0) {
-      sparklineBox.innerHTML = renderInspectorSparkline(readings, sparklineColor, crestForSparkline, isRelativeGauge);
+      sparklineBox.innerHTML = renderInspectorSparkline(readings, sparklineColor, crestForSparkline, isRelativeGauge, sparklineUnitOpts);
       bindInspectorSparklineEvents(sparklineBox, { refreshController });
     } else {
       sparklineBox.innerHTML = `<div style="padding:1rem; text-align:center; color:#38bdf8; font-size:0.8rem;">📡 Fetching live 24h EA telemetry hydrograph...</div>`;
       const candidateKeys = [
+        ...(STATION_REGISTRY[node.id]?.measure_id ? [STATION_REGISTRY[node.id].measure_id] : []),
         `${node.id}-level-stage-i-15_min-mASD`,
         `${node.id}-level-stage-i-15_min-mAOD`,
         `${node.id}-level-stage-i-15_min-m`,
@@ -2137,7 +2285,7 @@ function inspectNode(nodeId, restoreFocus = false) {
           } catch (_) {}
         }
         if (selectedNodeId === node.id) {
-          sparklineBox.innerHTML = renderInspectorSparkline(fetchedReadings || [], sparklineColor, crestForSparkline, isRelativeGauge);
+          sparklineBox.innerHTML = renderInspectorSparkline(fetchedReadings || [], sparklineColor, crestForSparkline, isRelativeGauge, sparklineUnitOpts);
           bindInspectorSparklineEvents(sparklineBox, { refreshController });
         }
       })();
@@ -2207,7 +2355,28 @@ function inspectNode(nodeId, restoreFocus = false) {
       });
     }
 
-    if (node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
+    if (isUncalibratedRel) {
+      if (alertLocal !== null) {
+        const alertProv = prov.alert || { tier: 2, label: 'EA Local Alert', authority: 'GOV.UK Local Alert Threshold' };
+        provItems.push({
+          label: 'EA Alert Level (Local)',
+          value: `${Number(alertLocal).toFixed(2)} ${localUnit}`,
+          tier: alertProv.tier,
+          tierLabel: alertProv.label,
+          authority: alertProv.authority,
+          icon: '📋'
+        });
+      }
+      const datumProv = prov.datum || { tier: 3, label: 'Local Zero Only', authority: 'EA stageScale.datum = 0 (UNSURVEYED)' };
+      provItems.push({
+        label: 'Ordnance Datum (mAOD)',
+        value: 'Unsurveyed (Local Zero Only)',
+        tier: datumProv.tier,
+        tierLabel: datumProv.label,
+        authority: datumProv.authority,
+        icon: '⚠️'
+      });
+    } else if (node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
       const alertProv = prov.alert || { tier: 3, label: 'EA Typical High', authority: 'EA stageScale.typicalRangeHigh' };
       provItems.push({
         label: 'Flood Alert Threshold',
@@ -2392,6 +2561,18 @@ function getCatchmentLabel(c) {
 }
 
 export function getInspectorNarrative(node, stage, crest) {
+  const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
+  if (isUncalibratedRel) {
+    const unit = node.unit || STATION_REGISTRY[node.id]?.stage_unit || 'm';
+    const localVal = typeof node.stage_local === 'number' ? `${node.stage_local.toFixed(2)} ${unit}` : '--';
+    const localAlertVal = typeof node.alert_level_local === 'number'
+      ? `${node.alert_level_local.toFixed(2)} ${unit}`
+      : (typeof crest === 'number' ? `${crest.toFixed(2)} ${unit}` : 'local alert');
+    if (node.status === 'ALERT') {
+      return `LOCAL ALERT: Local water depth (${localVal}) has reached the Environment Agency local alert threshold (${localAlertVal}). Sea-level height (mAOD) is not published for this gauge.`;
+    }
+    return `NOMINAL / SECURE: Local water depth (${localVal}) is within normal range, below the EA local alert (${localAlertVal}). EA reports local depth only; sea-level height (mAOD) is not published.`;
+  }
   const isPolder = node.node_type === 'polder_basin';
   const hasCrest = !!node.crest_elevation_mAOD && !isPolder;
   const crestStr = typeof crest === 'number' ? `${crest.toFixed(2)} ${renderJargonTerm('mAOD', 'm AOD')}` : 'threshold';

@@ -37,14 +37,14 @@
         <div class="info-card">
           <h4>📡 EA Flood Monitoring API</h4>
           <p>
-            Fetches live stage elevations in meters above Ordnance Datum Newlyn (<strong>mAOD</strong>) across 21 EA gauging stations (19 topological river/spillway nodes plus 2 pumped drain/sump stations).
+            Fetches live stage elevations in meters above Ordnance Datum Newlyn (<strong>mAOD</strong>) across 29 EA gauging stations (27 topological river/spillway/feeder nodes — including 2 local-datum feeders reporting local depth only — plus 2 pumped drain/sump stations).
           </p>
           <code class="code-block">https://environment.data.gov.uk/flood-monitoring/id/measures/{id}/readings</code>
         </div>
         <div class="info-card">
           <h4>⚡ SQLite Embedded WAL Cache</h4>
           <p>
-            A background process (<code>server.js</code>) syncs all 21 station measures (19 topological stations plus pumped drain/sump stations <code>52152</code> and <code>52155</code>) every 5 minutes into a local SQLite database (<code>telemetry.db</code> in WAL mode). The frontend fetches <code>/api/status</code> for instant <strong>&lt; 20ms page loads</strong> without waiting for external API calls.
+            A background process (<code>server.js</code>) syncs all 29 station measures (27 topological stations plus pumped drain/sump stations <code>52152</code> and <code>52155</code>) every 5 minutes into a local SQLite database (<code>telemetry.db</code> in WAL mode). The frontend fetches <code>/api/status</code> for instant <strong>&lt; 20ms page loads</strong> without waiting for external API calls.
           </p>
         </div>
       </div>
@@ -321,7 +321,7 @@
     <section class="doc-section">
       <h3 class="section-heading"><span class="heading-icon">📊</span> 4. Environment Agency Station Registry</h3>
       <p>
-        Full listing of the 19 telemetry stations ingested across the Somerset Levels &amp; Moors topological network, plus 2 dedicated internal pumping-station drain/sump stations (<code>52152</code> and <code>52155</code>) — 21 EA stations total:
+        Full listing of the 27 telemetry stations ingested across the Somerset Levels &amp; Moors topological network, plus 2 dedicated internal pumping-station drain/sump stations (<code>52152</code> and <code>52155</code>) — 29 EA stations total:
       </p>
 
       <table class="data-table">
@@ -436,7 +436,57 @@
             <td><a href="https://check-for-flooding.service.gov.uk/station/3415" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3415 ↗</a></td>
           </tr>
 
-          <!-- Tributaries (River Yeo & River Isle Confluences) -->
+          <!-- Lower Parrett River-Side (West Sedgemoor PS) -->
+          <tr>
+            <td><code>52125</code></td>
+            <td>West Sedgemoor PS (River Parrett)</td>
+            <td><code>gauge</code> (Alert 7.61m AOD)</td>
+            <td>River Parrett</td>
+            <td>mAOD (Direct)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3397" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3397 ↗</a></td>
+          </tr>
+
+          <!-- Tributaries (River Yeo, Cam, Wriggle & River Isle Confluences + Upstream Feeders) -->
+          <tr>
+            <td><code>52121</code></td>
+            <td>Sherborne Lake</td>
+            <td><code>gauge</code> (Alert 59.50m AOD)</td>
+            <td>River Yeo</td>
+            <td>mASD (+59.20m AOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3070" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3070 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52130</code></td>
+            <td>Chetnole</td>
+            <td><code>gauge</code> (Alert 64.05m AOD)</td>
+            <td>River Wriggle</td>
+            <td>mASD (+62.95m AOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3063" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3063 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52117</code></td>
+            <td>Pen Mill (Yeovil)</td>
+            <td><code>gauge</code> (Local Alert 3.10 mASD)</td>
+            <td>River Yeo</td>
+            <td>mASD (Local zero only — mAOD unpublished)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3074" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3074 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52113</code></td>
+            <td>Weston Bampfylde</td>
+            <td><code>gauge</code> (Local Alert 0.60 m)</td>
+            <td>River Cam</td>
+            <td>m (Local zero only — mAOD unpublished)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3078" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3078 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52112</code></td>
+            <td>Ilchester</td>
+            <td><code>gauge</code> (Alert 12.30m AOD)</td>
+            <td>River Yeo</td>
+            <td>mASD (+9.30m AOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3079" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3079 ↗</a></td>
+          </tr>
           <tr>
             <td><code>52120</code></td>
             <td>Huish Episcopi Pumping Station</td>
@@ -444,6 +494,22 @@
             <td>River Yeo</td>
             <td>mASD (+5.000m AOD)</td>
             <td><a href="https://environment.data.gov.uk/flood-monitoring/id/stations/52120.html" target="_blank" rel="noopener noreferrer" class="table-link">EA 52120 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52115</code></td>
+            <td>Donyatt</td>
+            <td><code>gauge</code> (Alert 36.40m AOD)</td>
+            <td>River Isle</td>
+            <td>mASD (+35.00m AOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3076" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3076 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52114</code></td>
+            <td>Ashford Mill</td>
+            <td><code>gauge</code> (Alert 16.23m AOD)</td>
+            <td>River Isle</td>
+            <td>mASD (+14.73m AOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3077" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3077 ↗</a></td>
           </tr>
           <tr>
             <td><code>52153</code></td>

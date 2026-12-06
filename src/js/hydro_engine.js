@@ -710,7 +710,7 @@ export const PROVENANCE_TIERS = {
 };
 
 /**
- * Canonical 21-Station Hydrological Network Registry
+ * Canonical 29-Station Hydrological Network Registry
  * Authoritative single source of truth for all network assets, geodetic datums,
  * structural taxonomy classes, alert thresholds, and calm baseflow fallbacks.
  */
@@ -816,7 +816,7 @@ export const STATION_REGISTRY = {
     crest_elevation_mAOD: 7.45,
     sill_elevation_mAOD: undefined,
     fallback_stage_mAOD: 4.50,
-    downstream_node_id: '52158',
+    downstream_node_id: '52125',
     diverts_to_node_id: '52127',
     has_sparkline: true,
     govuk_link: 'https://check-for-flooding.service.gov.uk/station/3073',
@@ -910,7 +910,7 @@ export const STATION_REGISTRY = {
     sill_elevation_mAOD: undefined,
     fallback_stage_mAOD: 6.68,
     downstream_node_id: '52233',
-    upstream_tributaries: ['52121', '52117', '52112'],
+    upstream_tributaries: ['52121', '52130', '52117', '52113', '52112'],
     has_sparkline: true,
     govuk_link: 'https://check-for-flooding.service.gov.uk/station/3071',
     provenance: {
@@ -960,7 +960,7 @@ export const STATION_REGISTRY = {
     alert_level_mAOD: 7.90,
     crest_elevation_mAOD: undefined,
     fallback_stage_mAOD: 6.73,
-    downstream_node_id: '52158',
+    downstream_node_id: '52125',
     diverts_to_node_id: '52234',
     has_sparkline: true,
     ea_link: 'https://environment.data.gov.uk/flood-monitoring/id/stations/52233.html',
@@ -1190,6 +1190,193 @@ export const STATION_REGISTRY = {
       datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Flood Monitoring Direct Ordnance Datum Measure (station 52155)' },
       alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3066 (5.17m AOD; low-lying land flooding possible)' }
     }
+  },
+  '52121': {
+    id: '52121',
+    name: 'Sherborne Lake (River Yeo)',
+    river: 'River Yeo',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52121-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 59.20,
+    baseline_invert_mAOD: 59.20,
+    typical_low_mAOD: 59.22,
+    alert_level_mAOD: 59.50,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 59.31,
+    downstream_node_id: '52117',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3070',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+59.20m ODN)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (0.00m stage / 59.20m ODN)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3070 alertThreshold (0.30m stage / 59.50m AOD)' }
+    }
+  },
+  '52117': {
+    id: '52117',
+    name: 'Pen Mill (Yeovil, River Yeo)',
+    river: 'River Yeo',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52117-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: null,
+    is_relative_datum: true,
+    stage_unit: 'mASD',
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    alert_level_local_m: 3.10,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: null,
+    fallback_stage_local_m: 0.27,
+    downstream_node_id: '52112',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3074',
+    provenance: {
+      datum: { tier: 3, label: 'Local Zero Only (Unsurveyed)', authority: 'EA stageScale.datum = 0 (relative mASD only; mAOD Newlyn datum unpublished)' },
+      alert: { tier: 2, label: 'EA Local Alert Threshold', authority: 'GOV.UK Station 3074 alertThreshold / typHigh (3.10 mASD local stage)' }
+    }
+  },
+  '52112': {
+    id: '52112',
+    name: 'Ilchester (River Yeo)',
+    river: 'River Yeo',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52112-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 9.30,
+    baseline_invert_mAOD: 9.30,
+    typical_low_mAOD: 9.36,
+    alert_level_mAOD: 12.30,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 9.57,
+    downstream_node_id: '52120',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3079',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+9.30m ODN)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (0.00m stage / 9.30m ODN)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3079 alertThreshold (3.00m stage / 12.30m AOD)' }
+    }
+  },
+  '52113': {
+    id: '52113',
+    name: 'Weston Bampfylde (River Cam)',
+    river: 'River Cam',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52113-level-stage-i-15_min-m',
+    datum_offset_mAOD: null,
+    is_relative_datum: true,
+    stage_unit: 'm',
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    alert_level_local_m: 0.60,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: null,
+    fallback_stage_local_m: 0.08,
+    downstream_node_id: '52112',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3078',
+    provenance: {
+      datum: { tier: 3, label: 'Local Zero Only (Unsurveyed)', authority: 'EA stageScale.datum = 0 (relative m via -m measure only; mAOD Newlyn datum unpublished)' },
+      alert: { tier: 2, label: 'EA Local Alert Threshold', authority: 'GOV.UK Station 3078 alertThreshold / typHigh (0.60 m local stage)' }
+    }
+  },
+  '52130': {
+    id: '52130',
+    name: 'Chetnole (River Wriggle)',
+    river: 'River Wriggle',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52130-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 62.95,
+    baseline_invert_mAOD: 62.95,
+    typical_low_mAOD: 62.99,
+    alert_level_mAOD: 64.05,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 63.13,
+    downstream_node_id: '52117',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3063',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+62.95m ODN)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (0.00m stage / 62.95m ODN)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3063 alertThreshold / typHigh (1.10m stage / 64.05m AOD)' }
+    }
+  },
+  '52115': {
+    id: '52115',
+    name: 'Donyatt (River Isle)',
+    river: 'River Isle',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52115-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 35.00,
+    baseline_invert_mAOD: 35.00,
+    typical_low_mAOD: 35.12,
+    alert_level_mAOD: 36.40,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 35.33,
+    downstream_node_id: '52114',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3076',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+35.00m ODN)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (0.00m stage / 35.00m ODN)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3076 alertThreshold (1.40m stage / 36.40m AOD)' }
+    }
+  },
+  '52114': {
+    id: '52114',
+    name: 'Ashford Mill (River Isle)',
+    river: 'River Isle',
+    catchment: 'tributaries',
+    node_type: 'gauge',
+    measure_id: '52114-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 14.73,
+    baseline_invert_mAOD: 14.76,
+    typical_low_mAOD: 14.81,
+    alert_level_mAOD: 16.23,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 14.93,
+    downstream_node_id: '52153',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3077',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+14.73m ODN)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (0.03m stage / 14.76m ODN)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3077 alertThreshold (1.50m stage / 16.23m AOD)' }
+    }
+  },
+  '52125': {
+    id: '52125',
+    name: 'West Sedgemoor PS (River Parrett)',
+    river: 'River Parrett',
+    catchment: 'parrett',
+    node_type: 'gauge',
+    measure_id: '52125-level-stage-i-15_min-mAOD',
+    datum_offset_mAOD: 0.00,
+    baseline_invert_mAOD: null,
+    typical_low_mAOD: 4.55,
+    alert_level_mAOD: 7.61,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 5.85,
+    downstream_node_id: '52158',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3397',
+    provenance: {
+      datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (0.00m offset, station 52125)' },
+      alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3397 pc5 (7.61m AOD)' }
+    }
   }
 };
 
@@ -1208,10 +1395,11 @@ export function getThresholdProvenance(stationId, thresholdKey = 'alert') {
 /**
  * Extracts and calculates water elevation in mAOD for a given station.
  * Applies surveyed datum offsets, plausibility sanitization, and fallback values.
+ * Returns null for relative-datum stations where datum_offset_mAOD is null [RULE-THRESH-01].
  */
 export function extractStationStage(measures, stationId) {
   const station = STATION_REGISTRY[stationId];
-  if (!station) {
+  if (!station || station.datum_offset_mAOD === null) {
     return null;
   }
 
@@ -1253,6 +1441,50 @@ export function extractStationStage(measures, stationId) {
   }
 
   return station.fallback_stage_mAOD;
+}
+
+/**
+ * Extracts raw local stage (mASD / m) for uncalibrated relative-datum stations
+ * where datum_offset_mAOD is null [RULE-THRESH-01].
+ */
+export function extractStationLocalStage(measures, stationId) {
+  const station = STATION_REGISTRY[stationId];
+  if (!station) {
+    return null;
+  }
+  if (measures && typeof measures === 'object') {
+    let measureEntry = measures[station.measure_id];
+    if (!measureEntry && Array.isArray(station.alt_measure_ids)) {
+      for (const altId of station.alt_measure_ids) {
+        if (measures[altId]) {
+          measureEntry = measures[altId];
+          break;
+        }
+      }
+    }
+    if (measureEntry !== undefined && measureEntry !== null) {
+      let rawVal = null;
+      if (typeof measureEntry === 'number' && Number.isFinite(measureEntry)) {
+        rawVal = measureEntry;
+      } else if (Array.isArray(measureEntry) && measureEntry.length > 0) {
+        const item = measureEntry[0];
+        if (typeof item === 'number' && Number.isFinite(item)) {
+          rawVal = item;
+        } else if (item && typeof item.value === 'number' && Number.isFinite(item.value)) {
+          rawVal = item.value;
+        }
+      } else if (typeof measureEntry.value === 'number' && Number.isFinite(measureEntry.value)) {
+        rawVal = measureEntry.value;
+      }
+      if (rawVal !== null) {
+        const clean = sanitizeStageValue(Number(rawVal.toFixed(2)));
+        if (clean !== null) {
+          return clean;
+        }
+      }
+    }
+  }
+  return station.fallback_stage_local_m ?? null;
 }
 
 /**
@@ -1483,9 +1715,14 @@ export const GAUGE_DATUMS = {
   '52108': 75.69,
   '52109': 16.58,
   '52111': 12.47,
+  '52112': 9.30,
+  '52114': 14.73,
+  '52115': 35.00,
   '52116': 20.70,
   '52119': 10.00,
   '52120': 5.000,
+  '52121': 59.20,
+  '52130': 62.95,
   '52152': 5.000,
   '52153': 5.185
 };
@@ -1501,6 +1738,7 @@ export const STATION_BASELINES = {
   '52159': 1.80,
   '52233': 4.20,
   '52234': 4.20,
+  '52125': 4.72,
   '52157': 2.30,
   'E9531': 1.00,
   'E9094': 0.50,
@@ -1514,7 +1752,7 @@ export const STATION_BASELINES = {
  * Single Authoritative Hydrological Threshold Registry (mAOD)
  */
 export const HYDRO_THRESHOLDS = {
-  // Canonical 21-station threshold records
+  // Canonical 29-station threshold records
   '52108': { ALERT_MAOD: 76.99, DATUM_MAOD: 75.69, BASELINE_MAOD: 75.72, TYPICAL_LOW_MAOD: 75.84, MAX_ON_RECORD_MAOD: 77.89 },
   '52109': { ALERT_MAOD: 17.48, DATUM_MAOD: 16.58, BASELINE_MAOD: 16.60, TYPICAL_LOW_MAOD: 16.67, MAX_ON_RECORD_MAOD: 19.17 },
   '52111': { ALERT_MAOD: 14.24, DATUM_MAOD: 12.47, BASELINE_MAOD: 12.67, TYPICAL_LOW_MAOD: 13.29, MAX_ON_RECORD_MAOD: 14.31 },
@@ -1571,6 +1809,14 @@ export const HYDRO_THRESHOLDS = {
   'E9094': { INLAND_ALERT_MAOD: 3.50, ALERT_MAOD: 3.50, DATUM_MAOD: 0.00, BASELINE_MAOD: 0.50, TYPICAL_LOW_MAOD: 1.00, MAX_ON_RECORD_MAOD: 4.07 },
   '52152': { DATUM_MAOD: 5.000, BASELINE_MAOD: 5.81, TYPICAL_LOW_MAOD: 5.94, ALERT_MAOD: 6.90, TYPICAL_HIGH_MAOD: 7.06, LANGPORT_MUCHELNEY_ROAD_MAOD: 7.30, LONGLOAD_ROAD_MAOD: 7.86, THORNEY_ROAD_MAOD: 7.93, PROPERTY_WARNING_MAOD: 8.35, DRAYTON_LAW_LANE_MAOD: 8.80, MAX_ON_RECORD_MAOD: 8.88 },
   '52155': { DATUM_MAOD: 0.000, BASELINE_MAOD: 3.60, TYPICAL_LOW_MAOD: 4.06, ALERT_MAOD: 5.17, MAX_ON_RECORD_MAOD: 6.675 },
+  '52121': { ALERT_MAOD: 59.50, DATUM_MAOD: 59.20, BASELINE_MAOD: 59.20, TYPICAL_LOW_MAOD: 59.22, TYPICAL_HIGH_MAOD: 59.40, MAX_ON_RECORD_MAOD: 59.588 },
+  '52117': { ALERT_MAOD: null, ALERT_LOCAL_M: 3.10, DATUM_MAOD: null, BASELINE_LOCAL_M: 0.00, TYPICAL_LOW_LOCAL_M: 0.116, TYPICAL_HIGH_LOCAL_M: 3.100, MAX_ON_RECORD_LOCAL_M: 4.565 },
+  '52112': { ALERT_MAOD: 12.30, DATUM_MAOD: 9.30, BASELINE_MAOD: 9.30, TYPICAL_LOW_MAOD: 9.356, TYPICAL_HIGH_MAOD: 12.20, MAX_ON_RECORD_MAOD: 13.291 },
+  '52113': { ALERT_MAOD: null, ALERT_LOCAL_M: 0.60, DATUM_MAOD: null, BASELINE_LOCAL_M: 0.00, TYPICAL_LOW_LOCAL_M: 0.026, TYPICAL_HIGH_LOCAL_M: 0.600, MAX_ON_RECORD_LOCAL_M: 2.860 },
+  '52130': { ALERT_MAOD: 64.05, DATUM_MAOD: 62.95, BASELINE_MAOD: 62.95, TYPICAL_LOW_MAOD: 62.989, TYPICAL_HIGH_MAOD: 64.05, MAX_ON_RECORD_MAOD: 65.292 },
+  '52115': { ALERT_MAOD: 36.40, DATUM_MAOD: 35.00, BASELINE_MAOD: 35.00, TYPICAL_LOW_MAOD: 35.124, TYPICAL_HIGH_MAOD: 36.20, MAX_ON_RECORD_MAOD: 37.632 },
+  '52114': { ALERT_MAOD: 16.23, DATUM_MAOD: 14.73, BASELINE_MAOD: 14.76, TYPICAL_LOW_MAOD: 14.805, TYPICAL_HIGH_MAOD: 16.03, MAX_ON_RECORD_MAOD: 16.932 },
+  '52125': { ALERT_MAOD: 7.61, DATUM_MAOD: 0.00, BASELINE_MAOD: 4.72, TYPICAL_LOW_MAOD: 4.554, TYPICAL_HIGH_MAOD: 7.613, MAX_ON_RECORD_MAOD: 7.947 },
 
   // Named aliases for backward compatibility
   HOOKBRIDGE: {
@@ -1733,13 +1979,25 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       id: "parrett",
       name: "River Parrett Chain",
       direction: "South → North",
-      nodes: ["52116", "52119", "52233", "52158", "52124", "52163"]
+      nodes: ["52116", "52119", "52233", "52125", "52158", "52124", "52163"]
     },
     {
       id: "tributaries",
       name: "River Yeo & River Isle Tributaries",
       direction: "Upland → Langport Confluence",
       nodes: ["52120", "52153", "52233"]
+    },
+    {
+      id: "yeo_feeders",
+      name: "River Yeo, Cam & Wriggle Feeders",
+      direction: "Dorset/Somerset Borders → Huish Episcopi",
+      nodes: ["52121", "52130", "52117", "52113", "52112", "52120"]
+    },
+    {
+      id: "isle_feeders",
+      name: "River Isle Headwater Feeders",
+      direction: "Blackdown East → Midelney",
+      nodes: ["52115", "52114", "52153"]
     },
     {
       id: "northmoor_polder",
@@ -1861,7 +2119,7 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       node_type: "gauge",
       default_status: "SECURE",
       downstream_node_id: "52233",
-      upstream_tributaries: ["52121", "52117", "52112"],
+      upstream_tributaries: ["52121", "52130", "52117", "52113", "52112"],
       has_sparkline: true,
       govuk_link: "https://check-for-flooding.service.gov.uk/station/3071",
       status_rule: {
@@ -1883,13 +2141,97 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       status_rule: { type: "alert_threshold" }
     },
     {
+      id: "52121",
+      name: "Sherborne Lake (River Yeo)",
+      river: "River Yeo",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52117",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3070",
+      status_rule: { type: "alert_threshold" }
+    },
+    {
+      id: "52117",
+      name: "Pen Mill (Yeovil, River Yeo)",
+      river: "River Yeo",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52112",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3074",
+      status_rule: { type: "alert_threshold_local" }
+    },
+    {
+      id: "52112",
+      name: "Ilchester (River Yeo)",
+      river: "River Yeo",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52120",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3079",
+      status_rule: { type: "alert_threshold" }
+    },
+    {
+      id: "52113",
+      name: "Weston Bampfylde (River Cam)",
+      river: "River Cam",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52112",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3078",
+      status_rule: { type: "alert_threshold_local" }
+    },
+    {
+      id: "52130",
+      name: "Chetnole (River Wriggle)",
+      river: "River Wriggle",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52117",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3063",
+      status_rule: { type: "alert_threshold" }
+    },
+    {
+      id: "52115",
+      name: "Donyatt (River Isle)",
+      river: "River Isle",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52114",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3076",
+      status_rule: { type: "alert_threshold" }
+    },
+    {
+      id: "52114",
+      name: "Ashford Mill (River Isle)",
+      river: "River Isle",
+      catchment: "tributaries",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52153",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3077",
+      status_rule: { type: "alert_threshold" }
+    },
+    {
       id: "52233",
       name: "Monk's Leaze Clyse (Upstream)",
       river: "River Parrett",
       catchment: "parrett",
       node_type: "clyse_gate",
       default_status: "CLOSED",
-      downstream_node_id: "52158",
+      downstream_node_id: "52125",
       diverts_to_node_id: "52234",
       has_sparkline: true,
       overrides: {
@@ -1900,6 +2242,18 @@ export const TOPOLOGY_NETWORK_CONFIG = {
         alert_threshold_ref: "MONKS_LEAZE.UPSTREAM_ALERT_MAOD",
         coupled_rule: "monks_leaze_diverting"
       }
+    },
+    {
+      id: "52125",
+      name: "West Sedgemoor PS (River Parrett)",
+      river: "River Parrett",
+      catchment: "parrett",
+      node_type: "gauge",
+      default_status: "SECURE",
+      downstream_node_id: "52158",
+      has_sparkline: true,
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3397",
+      status_rule: { type: "alert_threshold" }
     },
     {
       id: "52158",
@@ -2105,7 +2459,64 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       }
     },
     {
+      from: "52121",
+      to: "52117",
+      type: "uncalibrated_feeder",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52130",
+      to: "52117",
+      type: "uncalibrated_feeder",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52117",
+      to: "52112",
+      type: "uncalibrated_feeder",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52113",
+      to: "52112",
+      type: "uncalibrated_feeder",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52112",
+      to: "52120",
+      type: "tributary_inflow",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52115",
+      to: "52114",
+      type: "tributary_inflow",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52114",
+      to: "52153",
+      type: "tributary_inflow",
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
       from: "52233",
+      to: "52125",
+      type: "main_river",
+      penning_drawdown_exempt: true,
+      default_flow_active: true,
+      flow_rule: { type: "always_active" }
+    },
+    {
+      from: "52125",
       to: "52158",
       type: "main_river",
       default_flow_active: true,
@@ -2222,9 +2633,10 @@ export const TOPOLOGY_NETWORK_CONFIG = {
     {
       id: "west_sedgemoor",
       name: "West Sedgemoor Polder Basin (SSSI Wet Grassland)",
-      choke_point_nodes: ["52127", "52233", "52158"],
+      choke_point_nodes: ["52127", "52233", "52125", "52158"],
       pumping_stations: ["west_sedgemoor_ps"],
       primary_station: null,
+      river_side_station: "52125",
       sump_measure_id: "52155-level-sump_level-i-15_min-mAOD",
       survey_status: "UNSURVEYED"
     },
@@ -2250,10 +2662,10 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       tbr_station_ids: ["52100", "45168", "52101", "45232", "E14620", "51126"],
       svg_anchor: {
         x: 18,
-        y: 546,
+        y: 566,
         w: 224,
         h: 42,
-        connector_from: { x: 80, y: 546 },
+        connector_from: { x: 80, y: 566 },
         connector_to: { x: 80, y: 518 }
       }
     },
@@ -2264,15 +2676,15 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       river: "River Parrett",
       catchment_filter: "parrett",
       entry_node_id: "52116",
-      correlated_river_station_ids: ["52116", "52119", "52120", "52233"],
+      correlated_river_station_ids: ["52116", "52119", "52120", "52125", "52233"],
       tbr_station_ids: ["52148", "52103", "52149"],
       svg_anchor: {
-        x: 456,
-        y: 546,
+        x: 502,
+        y: 566,
         w: 216,
         h: 42,
-        connector_from: { x: 672, y: 564 },
-        connector_to: { x: 713, y: 545 }
+        connector_from: { x: 672, y: 566 },
+        connector_to: { x: 718, y: 550 }
       }
     },
     {
@@ -2282,15 +2694,15 @@ export const TOPOLOGY_NETWORK_CONFIG = {
       river: "River Isle",
       catchment_filter: "tributaries",
       entry_node_id: "52153",
-      correlated_river_station_ids: ["52153"],
+      correlated_river_station_ids: ["52115", "52114", "52153"],
       tbr_station_ids: ["52129"],
       svg_anchor: {
-        x: 344,
-        y: 484,
-        w: 222,
+        x: 264,
+        y: 566,
+        w: 218,
         h: 42,
-        connector_from: { x: 566, y: 500 },
-        connector_to: { x: 576, y: 432 }
+        connector_from: { x: 375, y: 566 },
+        connector_to: { x: 375, y: 528 }
       }
     }
   ]
@@ -2318,14 +2730,25 @@ export function resolveThresholdRef(ref, thresholds = HYDRO_THRESHOLDS) {
  */
 export function buildDefaultTopologyNode(nodeDef, registry = STATION_REGISTRY) {
   const reg = registry[nodeDef.id] || {};
+  const isRelativeDatum = reg.datum_offset_mAOD === null || Boolean(reg.is_relative_datum);
   const node = {
     id: nodeDef.id,
     name: nodeDef.name,
     river: nodeDef.river,
     catchment: nodeDef.catchment,
     node_type: nodeDef.node_type,
-    stage_mAOD: reg.fallback_stage_mAOD
+    stage_mAOD: isRelativeDatum ? null : reg.fallback_stage_mAOD
   };
+  if (isRelativeDatum) {
+    node.datum_offset_mAOD = null;
+    node.is_relative_datum = true;
+    node.stage_local = reg.fallback_stage_local_m ?? null;
+    node.unit = reg.stage_unit || 'm';
+    node.alert_level_local = reg.alert_level_local_m ?? null;
+    node.alert_level_mAOD = null;
+  } else if (reg.datum_offset_mAOD !== undefined) {
+    node.datum_offset_mAOD = reg.datum_offset_mAOD;
+  }
   if (reg.ground_elevation_mAOD !== undefined) {
     node.ground_elevation_mAOD = reg.ground_elevation_mAOD;
   }
@@ -2345,7 +2768,7 @@ export function buildDefaultTopologyNode(nodeDef, registry = STATION_REGISTRY) {
     node.sea_stage_mAOD = seaReg?.fallback_stage_mAOD;
     node.is_tide_locked = false;
   }
-  if (reg.alert_level_mAOD !== undefined) {
+  if (!isRelativeDatum && reg.alert_level_mAOD !== undefined) {
     node.alert_level_mAOD = reg.alert_level_mAOD;
   }
   if (reg.crest_elevation_mAOD !== undefined && nodeDef.node_type === 'polder_basin') {
@@ -2388,7 +2811,8 @@ export const DEFAULT_TOPOLOGY_EDGES = TOPOLOGY_NETWORK_CONFIG.edges.map(e => ({
   from: e.from,
   to: e.to,
   type: e.type,
-  flow_active: Boolean(e.default_flow_active ?? true)
+  flow_active: Boolean(e.default_flow_active ?? true),
+  ...(e.penning_drawdown_exempt ? { penning_drawdown_exempt: true } : {})
 }));
 
 /**
@@ -2408,10 +2832,18 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
     : TOPOLOGY_NETWORK_CONFIG.flanking_polders;
 
   const stageByNodeId = {};
+  const localStageByNodeId = {};
   for (const nodeDef of configNodes) {
-    const fallback = registry[nodeDef.id]?.fallback_stage_mAOD;
-    const extracted = extractStationStage(safeMeasures, nodeDef.id);
-    stageByNodeId[nodeDef.id] = extracted ?? fallback;
+    const reg = registry[nodeDef.id];
+    const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
+    if (isRel) {
+      stageByNodeId[nodeDef.id] = null;
+      localStageByNodeId[nodeDef.id] = extractStationLocalStage(safeMeasures, nodeDef.id) ?? reg?.fallback_stage_local_m ?? null;
+    } else {
+      const fallback = reg?.fallback_stage_mAOD;
+      const extracted = extractStationStage(safeMeasures, nodeDef.id);
+      stageByNodeId[nodeDef.id] = extracted ?? fallback;
+    }
   }
 
   const coupledState = {};
@@ -2485,9 +2917,13 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
 
   const nodes = configNodes.map(nodeDef => {
     const baseNode = buildDefaultTopologyNode(nodeDef, registry);
-    const stage = stageByNodeId[baseNode.id] ?? baseNode.stage_mAOD;
+    const isRel = baseNode.is_relative_datum === true || baseNode.datum_offset_mAOD === null;
+    const stage = isRel ? null : (stageByNodeId[baseNode.id] ?? baseNode.stage_mAOD);
+    const stageLocal = isRel ? (localStageByNodeId[baseNode.id] ?? baseNode.stage_local ?? null) : undefined;
     const rule = nodeDef.status_rule || { type: 'alert_threshold' };
-    let status = stage >= baseNode.alert_level_mAOD ? 'ALERT' : 'SECURE';
+    let status = (!isRel && typeof stage === 'number' && typeof baseNode.alert_level_mAOD === 'number' && stage >= baseNode.alert_level_mAOD)
+      ? 'ALERT'
+      : 'SECURE';
     const dynamicFields = {};
 
     switch (rule.type) {
@@ -2532,12 +2968,26 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
         status = isTideLocked ? 'SLACK_RESTRICTED' : (stage >= alert ? 'ALERT' : 'SECURE');
         break;
       }
+      case 'alert_threshold_local': {
+        const localAlert = baseNode.alert_level_local;
+        status = (typeof stageLocal === 'number' && typeof localAlert === 'number' && stageLocal >= localAlert)
+          ? 'ALERT'
+          : 'SECURE';
+        break;
+      }
       case 'alert_threshold':
       default: {
-        const alert = rule.alert_threshold_ref
-          ? (resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD)
-          : baseNode.alert_level_mAOD;
-        status = stage >= alert ? 'ALERT' : 'SECURE';
+        if (isRel) {
+          const localAlert = baseNode.alert_level_local;
+          status = (typeof stageLocal === 'number' && typeof localAlert === 'number' && stageLocal >= localAlert)
+            ? 'ALERT'
+            : 'SECURE';
+        } else {
+          const alert = rule.alert_threshold_ref
+            ? (resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD)
+            : baseNode.alert_level_mAOD;
+          status = stage >= alert ? 'ALERT' : 'SECURE';
+        }
         break;
       }
     }
@@ -2546,6 +2996,7 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
       ...baseNode,
       gauge_id: baseNode.id,
       stage_mAOD: stage,
+      ...(isRel ? { stage_local: stageLocal } : {}),
       status,
       ...(nodeDef.overrides || {}),
       ...dynamicFields,
@@ -2596,7 +3047,8 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
       from: edgeDef.from,
       to: edgeDef.to,
       type: edgeDef.type,
-      flow_active
+      flow_active,
+      ...(edgeDef.penning_drawdown_exempt ? { penning_drawdown_exempt: true } : {})
     };
   });
 
@@ -2866,7 +3318,7 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     name: 'River Yeo and Parrett, The Levels',
     description: "River Yeo, River Parrett, King's Sedgemoor Drain, and River Sowy across the Somerset Levels and Moors.",
     catchment: 'levels_general',
-    primary_gauges: Object.freeze(['52127', '52159', '52233', '52157', 'E9531']),
+    primary_gauges: Object.freeze(['52127', '52159', '52233', '52125', '52157', 'E9531']),
     associated_roads: Object.freeze(['cuts_road', 'new_road_curry', 'beer_wall_a372'])
   }),
   '112WAFYPY': Object.freeze({
@@ -2875,7 +3327,7 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     name: 'River Yeo and Parrett, Yeovilton to Huish Episcopi',
     description: 'River Yeo and River Parrett valley corridor from Yeovilton downstream to Huish Episcopi.',
     catchment: 'yeo',
-    primary_gauges: Object.freeze(['52120']),
+    primary_gauges: Object.freeze(['52112', '52120']),
     associated_roads: Object.freeze(['muchelney_access'])
   }),
   '112WAFYPU': Object.freeze({
@@ -2893,7 +3345,7 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     name: 'South Somerset Rivers, Upper Reaches',
     description: 'Upper River Parrett and River Isle including Chiselborough, Isle Brewers, Fivehead, and Ilford Bridges.',
     catchment: 'parrett_isle',
-    primary_gauges: Object.freeze(['52116', '52153', '52119']),
+    primary_gauges: Object.freeze(['52116', '52119', '52115', '52114', '52153']),
     associated_roads: Object.freeze([])
   }),
   '112WAFTSES': Object.freeze({
@@ -2902,7 +3354,7 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     name: 'South East Somerset Rivers, Upper Reaches',
     description: 'Upper River Yeo, River Cam, River Wriggle, Barwick Stream, and West Coker Stream feeding into Huish Episcopi.',
     catchment: 'yeo',
-    primary_gauges: Object.freeze(['52120']),
+    primary_gauges: Object.freeze(['52121', '52130', '52117', '52113', '52112', '52120']),
     associated_roads: Object.freeze([])
   }),
   '112WAFRTC': Object.freeze({
@@ -3005,7 +3457,7 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     name: 'Tidal Parrett at Burrowbridge, Stathe and Moorland',
     description: 'Tidal River Parrett downstream from Oath Lock through Burrowbridge to Moorland.',
     catchment: 'parrett',
-    primary_gauges: Object.freeze(['52158', '52124']),
+    primary_gauges: Object.freeze(['52125', '52158', '52124']),
     associated_roads: Object.freeze(['a361_burrowbridge'])
   }),
   '112FWTCOM02': Object.freeze({
@@ -3422,8 +3874,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
 
   // --- 6. GAUGES ---
   ...Object.fromEntries(
-    ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531'].map(id => {
+    ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531', '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125'].map(id => {
       const reg = STATION_REGISTRY[id];
+      const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
       return [
         id,
         Object.freeze({
@@ -3431,7 +3884,8 @@ export const ASSET_DEFINITIONS = Object.freeze({
           asset_id: id,
           name: reg?.name || id,
           station_id: id,
-          alert_elevation_mAOD: reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null,
+          alert_elevation_mAOD: isRel ? null : (reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null),
+          ...(isRel ? { alert_elevation_local_m: reg?.alert_level_local_m ?? null, stage_unit: reg?.stage_unit || 'm', is_relative_datum: true } : {}),
           deadband_alert: HYDRO_DEADBANDS.river_gauge
         })
       ];
@@ -4329,7 +4783,11 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     case 'gauge':
     default: {
       const reg = STATION_REGISTRY[assetDef.station_id || assetDef.asset_id];
-      const Z_alert = assetDef.alert_elevation_mAOD ?? reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null;
+      const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum) || Boolean(assetDef.is_relative_datum);
+      const unitLabel = isRel ? (reg?.stage_unit || assetDef.stage_unit || 'm') : 'm AOD';
+      const Z_alert = isRel
+        ? (assetDef.alert_elevation_local_m ?? reg?.alert_level_local_m ?? null)
+        : (assetDef.alert_elevation_mAOD ?? reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null);
       const dbAlert = assetDef.deadband_alert ?? HYDRO_DEADBANDS.river_gauge;
 
       if (Z_alert !== null && Z_alert !== undefined) {
@@ -4356,10 +4814,10 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       }
 
       clearanceM = (Z_alert !== null && Z_alert !== undefined) ? Number((Z_alert - stage).toFixed(3)) : null;
-      clearanceDescriptor = 'flood alert threshold';
+      clearanceDescriptor = isRel ? 'local alert threshold' : 'flood alert threshold';
       narrative = evaluatedState === 'ALERT'
-        ? `${assetDef.name} exceeds Environment Agency typical flood boundary (${stage.toFixed(2)}m AOD).`
-        : `${assetDef.name} within typical seasonal envelope (${stage.toFixed(2)}m AOD).`;
+        ? `${assetDef.name} exceeds Environment Agency ${isRel ? 'local flood boundary' : 'typical flood boundary'} (${stage.toFixed(2)} ${unitLabel}).`
+        : `${assetDef.name} within typical seasonal envelope (${stage.toFixed(2)} ${unitLabel}).`;
       break;
     }
   }
@@ -4454,6 +4912,14 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     }
   }
 
+  const assetStationId = assetDef.station_id || assetDef.asset_id;
+  const assetReg = STATION_REGISTRY[assetStationId];
+  const isAssetRelative = Boolean(
+    assetDef.asset_type === 'gauge'
+    && assetReg
+    && (assetReg.datum_offset_mAOD === null || assetReg.is_relative_datum)
+  );
+
   return {
     action,
     asset_type: assetDef.asset_type,
@@ -4461,6 +4927,12 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     from_state,
     to_state,
     severity_tier,
+    stage_mAOD: isAssetRelative ? null : stage,
+    ...(isAssetRelative ? {
+      stage_local: stage,
+      stage_unit: assetReg.stage_unit || 'm',
+      is_relative_datum: true
+    } : {}),
     trigger_stage_mAOD,
     peak_stage_mAOD,
     peak_time,
@@ -4528,7 +5000,10 @@ export function evaluateAllAssets(readingsInput = {}, seasonalRegimeOrSessions =
     } else if (rawEntry && typeof rawEntry === 'object' && typeof rawEntry.value === 'number') {
       normalizedReadings[stId] = [{ value: rawEntry.value, dateTime: rawEntry.dateTime || nowIso }];
     } else {
-      normalizedReadings[stId] = [{ value: reg.fallback_stage_mAOD, dateTime: nowIso }];
+      const fallbackVal = (reg.datum_offset_mAOD === null || reg.is_relative_datum)
+        ? reg.fallback_stage_local_m
+        : reg.fallback_stage_mAOD;
+      normalizedReadings[stId] = [{ value: fallbackVal, dateTime: nowIso }];
     }
   }
 

@@ -13,7 +13,7 @@ The Somerset Levels and Moors comprise an 800 km² lowland basin in South West E
 
 When upland rainfall produces high river stages exceeding channel containment capacity, excess water spills over engineered broad-crested weirs (Hookbridge on the Tone, Baltmoor Wall on the Parrett) into gravity storage basins known as polders (Curry Moor, Northmoor, Salt Moor). When river levels subside, water is evacuated from the polders back into the main river systems via high-capacity land drainage pumping stations (Currymoor PS, Saltmoor PS, Northmoor PS). Additional flood relief is provided by the artificial Sowy Relief Channel, which diverts Parrett floodwaters at Monk's Leaze Clyse into the King's Sedgemoor Drain (KSD) and out to the sea through the Dunball Clyse.
 
-The platform continuously processes 15-minute stage readings from 21 Environment Agency stations (19 hydrological river-network chain nodes plus 2 dedicated internal pumped drain/sump stations: `52152` Longload Main Drain and `52155` West Sedgemoor PS sump), evaluating road passability, spillway overtopping, polder storage states, and tidal lock restrictions.
+The platform continuously processes 15-minute stage readings from 29 Environment Agency stations (27 hydrological river-network chain and feeder nodes — including 2 relative local-datum gauges `52117` and `52113` — plus 2 dedicated internal pumped drain/sump stations: `52152` Longload Main Drain and `52155` West Sedgemoor PS sump), evaluating road passability, spillway overtopping, polder storage states, and tidal lock restrictions.
 
 ---
 
@@ -31,9 +31,17 @@ All vertical elevations are referenced strictly to Ordnance Datum Newlyn (mAOD O
 | **52127** | Curry Moor Basin | Curry Moor Polder | `52127-level-stage-i-15_min-mAOD` | 0.00 | 2.10 | 6.50 | Floor: 2.10 | 4.47 | Tier 1 Basin Floor Survey / EA Trigger Point Plan |
 | **52116** | Chiselborough (Upper Parrett) | River Parrett | `52116-level-stage-i-15_min-m` | +20.70 | 20.70 | 22.50 | — | 20.75 | Tier 1 EA Geodetic Benchmark (+20.70m ODN) |
 | **52119** | Gaw Bridge (Mid Parrett) | River Parrett | `52119-level-stage-i-15_min-mASD` | +10.00 | 10.16 | 12.80 | — | 10.42 | Tier 1 EA Geodetic Benchmark (+10.00m ODN) |
+| **52121** | Sherborne Lake (River Yeo) | River Yeo | `52121-level-stage-i-15_min-mASD` | +59.20 | 59.20 | 59.50 | — | 59.31 | Tier 1 EA Benchmark (+59.20m ODN) / GOV.UK 3070 Alert 59.50m |
+| **52130** | Chetnole (River Wriggle) | River Wriggle | `52130-level-stage-i-15_min-mASD` | +62.95 | 62.95 | 64.05 | — | 63.13 | Tier 1 EA Benchmark (+62.95m ODN) / GOV.UK 3063 Alert 64.05m |
+| **52117** | Pen Mill (Yeovil, River Yeo) | River Yeo | `52117-level-stage-i-15_min-mASD` | `null` (local zero only) | — | 3.10 mASD (local) | — | 0.27 mASD (local) | Unsurveyed mAOD (`datum = 0`); GOV.UK 3074 local alert 3.10 mASD |
+| **52113** | Weston Bampfylde (River Cam) | River Cam | `52113-level-stage-i-15_min-m` | `null` (local zero only) | — | 0.60 m (local) | — | 0.08 m (local) | Unsurveyed mAOD (`datum = 0`); GOV.UK 3078 local alert 0.60 m (`-m` measure) |
+| **52112** | Ilchester (River Yeo) | River Yeo | `52112-level-stage-i-15_min-mASD` | +9.30 | 9.30 | 12.30 | — | 9.57 | Tier 1 EA Benchmark (+9.30m ODN) / GOV.UK 3079 Alert 12.30m |
 | **52120** | Huish Episcopi PS (River Yeo) | River Yeo | `52120-level-stage-i-15_min-mASD` | +5.00 | 5.80 | 8.48 | Cut-off: 8.20 | 6.68 | Tier 1 EA Benchmark (+5.00m ODN) / River Cut-off 8.20m |
 | **52152** | Huish Episcopi PS (Longload Main Drain) | Longload Main Drain | `52152-level-stage-i-15_min-mASD` | +5.00 | 5.81 | 6.90 | Langport–Muchelney: 7.30 | 6.28 | Tier 1 EA Datum (+5.00m ODN) / GOV.UK 3379 Alert 6.90m / EA 112WAFYPM |
+| **52115** | Donyatt (River Isle) | River Isle | `52115-level-stage-i-15_min-mASD` | +35.00 | 35.00 | 36.40 | — | 35.33 | Tier 1 EA Benchmark (+35.00m ODN) / GOV.UK 3076 Alert 36.40m |
+| **52114** | Ashford Mill (River Isle) | River Isle | `52114-level-stage-i-15_min-mASD` | +14.73 | 14.76 | 16.23 | — | 14.93 | Tier 1 EA Benchmark (+14.73m ODN) / GOV.UK 3077 Alert 16.23m |
 | **52153** | Midelney (River Isle) | River Isle | `52153-level-stage-i-15_min-mASD` | +5.185 | 5.50 | 8.20 | Reverse Head: 8.20 | 6.63 | Tier 1 EA Benchmark (+5.185m ODN) / FSA Duty 6.70m |
+| **52125** | West Sedgemoor PS (River Parrett) | River Parrett | `52125-level-stage-i-15_min-mAOD` | 0.00 | — (unset) | 7.61 | — | 5.85 | Tier 1 Direct mAOD / GOV.UK 3397 pc5 (7.61m AOD) |
 | **52155** | West Sedgemoor PS (Drain Sump) | West Sedgemoor Drain | `52155-level-sump_level-i-15_min-mAOD` | 0.00 | 3.60 | 5.17 | Floor: 3.60 | 4.64 | Tier 1 Direct mAOD / EA Typ. High 5.17m (GOV.UK 3066) |
 | **52233** | Monk's Leaze Clyse (Upstream) | River Parrett | `52233-level-stage-i-15_min-mAOD` | 0.00 | 4.20 | 7.90 | Sill: 4.20 | 6.73 | Tier 1 Surveyed Intake Clyse Sill (4.20m ODN) |
 | **52234** | Monk's Leaze Clyse (Downstream) | Sowy Relief Channel | `52234-level-downstage-i-15_min-mAOD` | 0.00 | 4.20 | 7.60 | — | 6.72 | Tier 1 Direct mAOD Sensor / Sowy Tailwater Invert |
