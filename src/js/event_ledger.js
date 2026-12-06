@@ -161,6 +161,7 @@ export function getTelemetryEvents(db, options = {}) {
 
     return {
       ...cleanRow,
+      is_relative_datum: Boolean(cleanRow.is_relative_datum),
       duration_seconds: durationSec,
       duration_formatted: durationFormatted,
       camera_evidence: cameraEvidence

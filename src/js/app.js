@@ -486,13 +486,16 @@ export function renderEventsTimeline(events = []) {
     const statusStr = ev.status ? String(ev.status).toUpperCase() : '';
     const isActive = statusStr === 'ACTIVE' || (!statusStr && !ev.end_time);
 
-    const hasPeakStage = Number.isFinite(ev.peak_stage_mAOD);
+    const rawPeakStage = assetMeta.isRelativeDatum
+      ? (ev.peak_stage_local_m ?? null)
+      : ev.peak_stage_mAOD;
+    const hasPeakStage = Number.isFinite(rawPeakStage);
     const stageUnitSuffix = assetMeta.stageUnit || 'm AOD';
-    const peakStageStr = hasPeakStage ? `${ev.peak_stage_mAOD.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD') : 'Verified';
+    const peakStageStr = hasPeakStage ? `${rawPeakStage.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD') : 'Verified';
     let exceedanceNoteHtml = '';
     let alertLevelItemHtml = '';
     if (ev.asset_type === 'gauge' && hasPeakStage && Number.isFinite(assetMeta.alertLevelMaod)) {
-      const roundedDelta = Math.round((ev.peak_stage_mAOD - assetMeta.alertLevelMaod) * 100) / 100;
+      const roundedDelta = Math.round((rawPeakStage - assetMeta.alertLevelMaod) * 100) / 100;
       const safeDelta = Object.is(roundedDelta, -0) ? 0 : roundedDelta;
       const isOver = safeDelta >= 0;
       const deltaClass = isOver ? 'event-threshold-over' : 'event-threshold-below';

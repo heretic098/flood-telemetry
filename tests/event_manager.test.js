@@ -402,3 +402,48 @@ test('Event Manager (Issue #37): hermetic test isolation resets both activeSessi
   assert.equal(getActiveSessions().length, 0, 'Active sessions must be cleared');
   assert.equal(getLastProcessedTimestamps().size, 0, 'Last processed timestamps must be hermetically cleared');
 });
+
+test('Event Manager (Issue #90): relative-datum gauge events (52117/52113) store null mAOD and populate local stage columns', () => {
+  const db = setupTestDb();
+
+  const openDecisions = processTelemetryEvents(db, {
+    measures: {
+      '52117-level-stage-i-15_min-mASD': [
+        { dateTime: '2026-12-06T12:00:00Z', value: 3.45 }
+      ],
+      '52113-level-stage-i-15_min-m': [
+        { dateTime: '2026-12-06T12:00:00Z', value: 0.72 }
+      ]
+    }
+  });
+
+  const penMillDecision = openDecisions.find(d => d.asset_id === '52117');
+  const bampfyldeDecision = openDecisions.find(d => d.asset_id === '52113');
+  assert.equal(penMillDecision.action, 'OPEN');
+  assert.equal(penMillDecision.trigger_stage_mAOD, null);
+  assert.equal(penMillDecision.peak_stage_mAOD, null);
+  assert.equal(penMillDecision.trigger_stage_local_m, 3.45);
+  assert.equal(penMillDecision.peak_stage_local_m, 3.45);
+  assert.equal(bampfyldeDecision.action, 'OPEN');
+  assert.equal(bampfyldeDecision.trigger_stage_mAOD, null);
+  assert.equal(bampfyldeDecision.peak_stage_mAOD, null);
+  assert.equal(bampfyldeDecision.trigger_stage_local_m, 0.72);
+  assert.equal(bampfyldeDecision.peak_stage_local_m, 0.72);
+
+  // Subsequent higher reading advances peak_stage_local_m while keeping peak_stage_mAOD null
+  processTelemetryEvents(db, {
+    measures: {
+      '52117-level-stage-i-15_min-mASD': [
+        { dateTime: '2026-12-06T12:15:00Z', value: 3.60 }
+      ]
+    }
+  });
+
+  const row = db.prepare("SELECT * FROM telemetry_events WHERE asset_id = '52117' AND status = 'ACTIVE'").get();
+  assert.equal(row.trigger_stage_mAOD, null);
+  assert.equal(row.peak_stage_mAOD, null);
+  assert.equal(row.trigger_stage_local_m, 3.45);
+  assert.equal(row.peak_stage_local_m, 3.60);
+  assert.equal(row.stage_unit, 'mASD');
+  assert.equal(row.is_relative_datum, 1);
+});

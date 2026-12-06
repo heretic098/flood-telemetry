@@ -405,6 +405,92 @@ export const MIGRATIONS = [
           AND to_state = 'DIVERTING'
       `).run();
     }
+  },
+  {
+    version: 13,
+    name: 'nullable_stage_maod_and_local_stage_for_relative_events',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE telemetry_events_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          asset_type TEXT NOT NULL CHECK(asset_type IN ('road', 'polder', 'spillway', 'tidal_gate', 'sluice', 'gauge')),
+          asset_id TEXT NOT NULL,
+          from_state TEXT CHECK(from_state IS NULL OR from_state IN (
+            'PASSABLE', 'ENCROACHING', 'IMPASSABLE',
+            'STANDBY', 'DUTY_PUMPING', 'MOBILE_ORDERED', 'MOBILE_ACTIVE', 'CRITICAL',
+            'SECURE', 'NEAR_CREST', 'OVERTOPPING',
+            'DISCHARGING', 'TIDE_LOCKED',
+            'CLOSED', 'DIVERTING', 'THROTTLED', 'REVERSE_LOCK',
+            'NORMAL', 'ALERT'
+          )),
+          to_state TEXT NOT NULL CHECK(to_state IN (
+            'PASSABLE', 'ENCROACHING', 'IMPASSABLE',
+            'STANDBY', 'DUTY_PUMPING', 'MOBILE_ORDERED', 'MOBILE_ACTIVE', 'CRITICAL',
+            'SECURE', 'NEAR_CREST', 'OVERTOPPING',
+            'DISCHARGING', 'TIDE_LOCKED',
+            'CLOSED', 'DIVERTING', 'THROTTLED', 'REVERSE_LOCK',
+            'NORMAL', 'ALERT'
+          )),
+          severity_tier INTEGER NOT NULL CHECK(severity_tier BETWEEN 1 AND 4),
+          start_time TEXT NOT NULL,
+          end_time TEXT,
+          duration_seconds INTEGER,
+          trigger_stage_mAOD REAL,
+          peak_stage_mAOD REAL,
+          trigger_stage_local_m REAL,
+          peak_stage_local_m REAL,
+          stage_unit TEXT,
+          is_relative_datum INTEGER NOT NULL DEFAULT 0,
+          clearance_m REAL,
+          camera_id TEXT,
+          image_hash TEXT,
+          camera_snapshot_id INTEGER,
+          narrative TEXT NOT NULL,
+          status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED')),
+          peak_time TEXT,
+          trigger_rate_15m_m_per_hr REAL,
+          trigger_rate_1h_m_per_hr REAL,
+          trigger_rate_3h_m_per_hr REAL,
+          max_rate_1h_m_per_hr REAL
+        );
+
+        INSERT INTO telemetry_events_new (
+          id, asset_type, asset_id, from_state, to_state, severity_tier,
+          start_time, end_time, duration_seconds,
+          trigger_stage_mAOD, peak_stage_mAOD,
+          trigger_stage_local_m, peak_stage_local_m, stage_unit, is_relative_datum,
+          clearance_m, camera_id, image_hash, camera_snapshot_id, narrative, status,
+          peak_time, trigger_rate_15m_m_per_hr, trigger_rate_1h_m_per_hr, trigger_rate_3h_m_per_hr, max_rate_1h_m_per_hr
+        )
+        SELECT
+          id, asset_type, asset_id, from_state, to_state, severity_tier,
+          start_time, end_time, duration_seconds,
+          CASE WHEN asset_id IN ('52117', '52113') THEN NULL ELSE trigger_stage_mAOD END,
+          CASE WHEN asset_id IN ('52117', '52113') THEN NULL ELSE peak_stage_mAOD END,
+          CASE WHEN asset_id IN ('52117', '52113') THEN trigger_stage_mAOD ELSE NULL END,
+          CASE WHEN asset_id IN ('52117', '52113') THEN peak_stage_mAOD ELSE NULL END,
+          CASE WHEN asset_id = '52117' THEN 'mASD' WHEN asset_id = '52113' THEN 'm' ELSE NULL END,
+          CASE WHEN asset_id IN ('52117', '52113') THEN 1 ELSE 0 END,
+          clearance_m, camera_id, image_hash, camera_snapshot_id, narrative, status,
+          peak_time, trigger_rate_15m_m_per_hr, trigger_rate_1h_m_per_hr, trigger_rate_3h_m_per_hr, max_rate_1h_m_per_hr
+        FROM telemetry_events;
+
+        DROP TABLE telemetry_events;
+        ALTER TABLE telemetry_events_new RENAME TO telemetry_events;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_asset
+          ON telemetry_events(asset_id) WHERE status = 'ACTIVE';
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_asset
+          ON telemetry_events(asset_id, status);
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_start
+          ON telemetry_events(start_time DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_severity
+          ON telemetry_events(severity_tier, status);
+      `);
+    }
   }
 ];
 

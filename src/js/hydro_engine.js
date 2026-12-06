@@ -816,7 +816,7 @@ export const STATION_REGISTRY = {
     crest_elevation_mAOD: 7.45,
     sill_elevation_mAOD: undefined,
     fallback_stage_mAOD: 4.50,
-    downstream_node_id: '52125',
+    downstream_node_id: '52158',
     diverts_to_node_id: '52127',
     has_sparkline: true,
     govuk_link: 'https://check-for-flooding.service.gov.uk/station/3073',
@@ -1738,6 +1738,7 @@ export const STATION_BASELINES = {
   '52159': 1.80,
   '52233': 4.20,
   '52234': 4.20,
+  // Nov–Dec 2026 27d observed low used as UI progress-bar floor while baseline_invert_mAOD remains null (excludes 2001 0.0m sentinel)
   '52125': 4.72,
   '52157': 2.30,
   'E9531': 1.00,
@@ -4825,6 +4826,20 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
   const trend_vector = computeTrendVector(readings);
   const clearance_text = clearanceM !== null ? formatClearanceText(clearanceM, clearanceDescriptor) : 'Clearance N/A';
 
+  const assetStationId = assetDef.station_id || assetDef.asset_id;
+  const assetReg = STATION_REGISTRY[assetStationId];
+  const isAssetRelative = Boolean(
+    assetDef.asset_type === 'gauge'
+    && assetReg
+    && (assetReg.datum_offset_mAOD === null || assetReg.is_relative_datum)
+  );
+  const activeTriggerStage = isAssetRelative
+    ? (activeSession?.trigger_stage_local_m ?? null)
+    : (activeSession?.trigger_stage_mAOD ?? null);
+  const activePeakStage = isAssetRelative
+    ? (activeSession?.peak_stage_local_m ?? null)
+    : (activeSession?.peak_stage_mAOD ?? null);
+
   // State Transition & Debounce Window logic
   let action = 'NONE';
   let from_state = activeSession?.to_state || getNominalStateForAssetType(assetDef.asset_type);
@@ -4833,8 +4848,8 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
   let start_time = activeSession?.start_time || null;
   let end_time = null;
   let duration_seconds = null;
-  let trigger_stage_mAOD = activeSession?.trigger_stage_mAOD ?? stage;
-  let peak_stage_mAOD = activeSession?.peak_stage_mAOD ?? stage;
+  let resolvedTriggerStage = activeTriggerStage ?? stage;
+  let resolvedPeakStage = activePeakStage ?? stage;
   let peak_time = activeSession?.peak_time || activeSession?.start_time || readingTime;
   let trigger_rate_15m_m_per_hr = activeSession?.trigger_rate_15m_m_per_hr ?? null;
   let trigger_rate_1h_m_per_hr = activeSession?.trigger_rate_1h_m_per_hr ?? null;
@@ -4848,8 +4863,8 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     if (!activeSession || activeSession.status === 'CLOSED') {
       action = 'OPEN';
       start_time = readingTime;
-      trigger_stage_mAOD = stage;
-      peak_stage_mAOD = stage;
+      resolvedTriggerStage = stage;
+      resolvedPeakStage = stage;
       peak_time = readingTime;
       trigger_rate_15m_m_per_hr = currentRate15m;
       trigger_rate_1h_m_per_hr = currentRate1h;
@@ -4860,12 +4875,12 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       firstNominalReading = null;
     } else {
       action = 'UPDATE';
-      // Plateau invariant [RULE-HUM-01]: Only advance peak_time and peak_stage_mAOD on strict increase (> +0.001m)
-      if (stage !== null && stage > (activeSession.peak_stage_mAOD ?? stage) + 0.001) {
-        peak_stage_mAOD = stage;
+      // Plateau invariant [RULE-HUM-01]: Only advance peak_time and peak stage on strict increase (> +0.001m)
+      if (stage !== null && stage > (activePeakStage ?? stage) + 0.001) {
+        resolvedPeakStage = stage;
         peak_time = readingTime;
       } else {
-        peak_stage_mAOD = activeSession.peak_stage_mAOD ?? stage;
+        resolvedPeakStage = activePeakStage ?? stage;
         peak_time = activeSession.peak_time || activeSession.start_time || readingTime;
       }
 
@@ -4893,7 +4908,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         firstNominalReading = { dateTime: readingTime, value: stage };
         to_state = activeSession.to_state; // Keep elevated badge during debounce window
         severity_tier = activeSession.severity_tier ?? 2; // Latch peak severity during recovery debounce
-        peak_stage_mAOD = activeSession.peak_stage_mAOD ?? stage; // Latch peak stage during recovery debounce
+        resolvedPeakStage = activePeakStage ?? stage; // Latch peak stage during recovery debounce
         peak_time = activeSession.peak_time || activeSession.start_time || readingTime;
         max_rate_1h_m_per_hr = activeSession.max_rate_1h_m_per_hr;
         narrative = `${assetDef.name} level receding below threshold; confirming 30-min debounce recovery (1/2 confirmed)...`;
@@ -4902,7 +4917,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         action = 'CLOSE';
         to_state = evaluatedState;
         severity_tier = 1;
-        peak_stage_mAOD = activeSession.peak_stage_mAOD; // Retain peak stage on close
+        resolvedPeakStage = activePeakStage; // Retain peak stage on close
         peak_time = activeSession.peak_time || activeSession.start_time || readingTime;
         max_rate_1h_m_per_hr = activeSession.max_rate_1h_m_per_hr;
         end_time = firstNominalReading?.dateTime || readingTime;
@@ -4912,13 +4927,10 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     }
   }
 
-  const assetStationId = assetDef.station_id || assetDef.asset_id;
-  const assetReg = STATION_REGISTRY[assetStationId];
-  const isAssetRelative = Boolean(
-    assetDef.asset_type === 'gauge'
-    && assetReg
-    && (assetReg.datum_offset_mAOD === null || assetReg.is_relative_datum)
-  );
+  const trigger_stage_mAOD = isAssetRelative ? null : resolvedTriggerStage;
+  const peak_stage_mAOD = isAssetRelative ? null : resolvedPeakStage;
+  const trigger_stage_local_m = isAssetRelative ? resolvedTriggerStage : null;
+  const peak_stage_local_m = isAssetRelative ? resolvedPeakStage : null;
 
   return {
     action,
@@ -4935,6 +4947,8 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     } : {}),
     trigger_stage_mAOD,
     peak_stage_mAOD,
+    trigger_stage_local_m,
+    peak_stage_local_m,
     peak_time,
     trigger_rate_15m_m_per_hr,
     trigger_rate_1h_m_per_hr,
@@ -4953,6 +4967,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       consecutiveNominalCount,
       firstNominalReading,
       peak_stage_mAOD,
+      peak_stage_local_m,
       peak_time,
       trigger_rate_15m_m_per_hr,
       trigger_rate_1h_m_per_hr,

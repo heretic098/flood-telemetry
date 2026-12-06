@@ -65,7 +65,7 @@ const EA_STATION_CALIBRATIONS = {
   '52130': { name: 'Chetnole', datum: 62.95, minOnRecord: 62.95, typLow: 62.989, typHigh: 64.05, maxOnRecord: 65.292 },
   '52115': { name: 'Donyatt', datum: 35.00, minOnRecord: 35.00, typLow: 35.124, typHigh: 36.20, maxOnRecord: 37.632 },
   '52114': { name: 'Ashford Mill', datum: 14.73, minOnRecord: 14.76, typLow: 14.805, typHigh: 16.03, maxOnRecord: 16.932 },
-  '52125': { name: 'West Sedgemoor PS (River Parrett)', datum: 0.00, minOnRecord: 4.655, typLow: 4.554, typHigh: 7.613, maxOnRecord: 7.947 }
+  '52125': { name: 'West Sedgemoor PS (River Parrett)', datum: 0.00, minOnRecord: 0.00, typLow: 4.554, typHigh: 7.613, maxOnRecord: 7.947 }
 };
 
 // ---------------------------------------------------------------------------
@@ -258,11 +258,8 @@ test('HYDRO-09: Inland non-tidal river reaches maintain downhill hydraulic gradi
   const nodeMap = new Map(topology.nodes.map(n => [n.id, n]));
 
   for (const edge of topology.edges) {
-    // Only check open river channel edges that are not tidal, diversion, polder storage, or penning-drawdown exempt
+    // Only check open river channel edges that are not tidal, diversion, or polder storage
     if (edge.type === 'main_river') {
-      if (edge.penning_drawdown_exempt) {
-        continue;
-      }
       const upstream = nodeMap.get(edge.from);
       const downstream = nodeMap.get(edge.to);
 
@@ -272,13 +269,37 @@ test('HYDRO-09: Inland non-tidal river reaches maintain downhill hydraulic gradi
       }
 
       if (upstream && downstream && typeof upstream.stage_mAOD === 'number' && typeof downstream.stage_mAOD === 'number') {
-        const deltaH = upstream.stage_mAOD - downstream.stage_mAOD;
+        const deltaH = Number((upstream.stage_mAOD - downstream.stage_mAOD).toFixed(3));
+        if (edge.penning_drawdown_exempt) {
+          assert.ok(
+            deltaH >= -1.00,
+            `[RULE-SLP-02] Penning-drawdown reach ${edge.from} -> ${edge.to} exceeded bounded Oath Lock drawdown tolerance (-1.00m): Δh = ${deltaH.toFixed(2)}m`
+          );
+          continue;
+        }
         assert.ok(
           deltaH >= -0.05,
           `[RULE-SLP-02] Negative hydraulic slope detected along edge ${edge.from} (${upstream.name}) -> ${edge.to} (${downstream.name}): Δh = ${deltaH.toFixed(2)}m (upstream=${upstream.stage_mAOD}mAOD, downstream=${downstream.stage_mAOD}mAOD)`
         );
       }
     }
+  }
+
+  // Explicit downhill mAOD monotonicity check across calibrated #90 feeder reaches
+  const CALIBRATED_FEEDER_REACHES = [
+    ['52115', '52114'], // Donyatt -> Ashford Mill (River Isle)
+    ['52114', '52153'], // Ashford Mill -> Midelney (River Isle)
+    ['52112', '52120'], // Ilchester -> Huish Episcopi (River Yeo)
+    ['52121', '52112'], // Sherborne Lake -> Ilchester (River Yeo via Pen Mill reach)
+    ['52130', '52112']  // Chetnole (Wriggle) -> Ilchester (Yeo via Pen Mill reach)
+  ];
+  for (const [fromId, toId] of CALIBRATED_FEEDER_REACHES) {
+    const up = nodeMap.get(fromId);
+    const down = nodeMap.get(toId);
+    assert.ok(up && down, `Calibrated feeder nodes ${fromId} -> ${toId} must exist`);
+    assert.ok(typeof up.stage_mAOD === 'number' && typeof down.stage_mAOD === 'number', `Calibrated feeder nodes ${fromId} -> ${toId} must have numeric mAOD`);
+    const drop = Number((up.stage_mAOD - down.stage_mAOD).toFixed(3));
+    assert.ok(drop >= -0.05, `[RULE-SLP-02] Calibrated feeder reach ${fromId} -> ${toId} must flow downhill in mAOD (Δh=${drop.toFixed(2)}m)`);
   }
 });
 
@@ -1434,10 +1455,19 @@ test('HYDRO-29 (Issue #90): Relative-datum honesty (52117/52113), West Sedgemoor
   assert.equal(assets['52117'].status, 'ALERT');
   assert.equal(assets['52117'].stage_mAOD, null);
   assert.equal(assets['52117'].stage_local, 3.45);
+  assert.equal(assets['52117'].trigger_stage_mAOD, null);
+  assert.equal(assets['52117'].peak_stage_mAOD, null);
+  assert.equal(assets['52117'].trigger_stage_local_m, 3.45);
+  assert.equal(assets['52117'].peak_stage_local_m, 3.45);
   assert.equal(assets['52113'].status, 'ALERT');
   assert.equal(assets['52113'].stage_mAOD, null);
   assert.equal(assets['52113'].stage_local, 0.72);
+  assert.equal(assets['52113'].trigger_stage_mAOD, null);
+  assert.equal(assets['52113'].peak_stage_mAOD, null);
+  assert.equal(assets['52113'].trigger_stage_local_m, 0.72);
+  assert.equal(assets['52113'].peak_stage_local_m, 0.72);
   assert.equal(assets['52125'].status, 'ALERT');
+  assert.equal(STATION_REGISTRY['52118'].downstream_node_id, '52158');
 });
 
 

@@ -1122,12 +1122,12 @@ function renderSVGNetwork() {
     const stageDisplay = isUncalibratedRel
       ? (typeof node.stage_local === 'number' ? `${node.stage_local.toFixed(2)} ${node.unit || 'm'}` : '--')
       : (typeof node.stage_mAOD === 'number' ? `${node.stage_mAOD.toFixed(2)}m` : '--');
-    const { line1X, line1Y, line2X, line2Y, stageX, stageY, textAnchor, labelParts, pos: labelPos } = computeSmartLabelLayout(node, coord, placedLabelBoxes, nodes);
+    const { line1X, line1Y, line2X, line2Y, stageX, stageY, textAnchor, labelParts } = computeSmartLabelLayout(node, coord, placedLabelBoxes, nodes);
     const localPillWidth = 114;
     const localPillX = textAnchor === 'end'
       ? stageX - localPillWidth
       : (textAnchor === 'start' ? stageX : stageX - localPillWidth / 2);
-    const localPillY = labelPos === 'top' ? stageY + 4 : stageY + 4;
+    const localPillY = stageY + 4;
     const localPillSvg = isUncalibratedRel ? `
         <rect x="${localPillX}" y="${localPillY}" width="${localPillWidth}" height="13" rx="3" fill="rgba(30, 41, 59, 0.92)" stroke="#64748b" stroke-width="1" stroke-dasharray="2 2" />
         <text x="${localPillX + localPillWidth / 2}" y="${localPillY + 6.5}" text-anchor="middle" dominant-baseline="central" fill="#e2e8f0" font-size="7.2" font-weight="700" letter-spacing="0.03em">LOCAL DATUM (NO mAOD)</text>
@@ -2024,20 +2024,23 @@ function inspectNode(nodeId, restoreFocus = false) {
       const sumpKey = Object.keys(statusMeasures).find(k => k.startsWith('52155-')) || '52155-level-sump_level-i-15_min-mAOD';
       const sumpReadings = historyMeasures[sumpKey] || statusMeasures[sumpKey] || [];
       const sumpRaw = Array.isArray(sumpReadings) && sumpReadings.length > 0 ? sumpReadings[0]?.value : null;
-      const sumpStage = (typeof sumpRaw === 'number' && Number.isFinite(sumpRaw)) ? sumpRaw : (STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64);
-      const riverHeadAboveSump = stage !== null ? (stage - sumpStage) : null;
+      const sumpFallback = STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64;
+      const sumpStage = (typeof sumpRaw === 'number' && Number.isFinite(sumpRaw)) ? sumpRaw : sumpFallback;
+      const hasValidSump = typeof sumpStage === 'number' && Number.isFinite(sumpStage);
+      const riverHeadAboveSump = (stage !== null && hasValidSump) ? (stage - sumpStage) : null;
       const headDiffText = riverHeadAboveSump !== null
         ? `${riverHeadAboveSump >= 0 ? '+' : ''}${riverHeadAboveSump.toFixed(2)}m ${riverHeadAboveSump >= 0 ? 'river head above sump' : 'sump above river'}`
         : '--';
+      const sumpStageDisplay = hasValidSump ? `${sumpStage.toFixed(2)}m AOD (52155)` : '--';
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
         <div class="stat-card">
           <span class="stat-title">River Parrett vs Sump (52155)</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace; color:#38bdf8;">${headDiffText}</strong>
+          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace; color:#38bdf8;">${escapeHTML(headDiffText)}</strong>
         </div>
         <div class="stat-card">
           <span class="stat-title">West Sedgemoor Drain Sump</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${sumpStage.toFixed(2)}m AOD (52155)</strong>
+          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${escapeHTML(sumpStageDisplay)}</strong>
         </div>
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Lower Parrett Channel &amp; Oath Lock Context</span>
