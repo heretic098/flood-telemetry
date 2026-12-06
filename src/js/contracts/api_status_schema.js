@@ -42,6 +42,12 @@ import {
   catchmentSaturationSchema,
   validateCatchmentSaturation
 } from './catchment_saturation_schema.js';
+import {
+  trajectoriesMapSchema,
+  huishCutoffMarginSchema,
+  monksClyseHeadroomSchema,
+  validateTrajectoryInvariants
+} from './api_trajectory_schema.js';
 
 import { CANONICAL_ASSET_TYPES, CANONICAL_STATES } from '../db_migrations.js';
 
@@ -181,6 +187,9 @@ export const apiStatusSchema = object({
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
   tidal_intelligence: tidalIntelligenceFieldSchema,
+  trajectories: optional(trajectoriesMapSchema),
+  huish_cutoff_margin: optional(huishCutoffMarginSchema),
+  monks_clyse_headroom: optional(monksClyseHeadroomSchema),
   active_events: array(activeEventSchema),
   roads: object({
     counts: optional(roadCountsSchema),
@@ -240,6 +249,10 @@ export function validateApiStatusPayload(payload) {
 
   if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {
     errors.push(...validateSoilGroundwaterContext(payload.soil_groundwater_context, 'api_status.soil_groundwater_context').errors);
+  }
+
+  if (payload.trajectories !== undefined && payload.trajectories !== null) {
+    errors.push(...validateTrajectoryInvariants(payload.trajectories, 'api_status.trajectories'));
   }
 
   return {

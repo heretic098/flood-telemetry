@@ -24,6 +24,9 @@ import {
   STATION_BASELINES,
   computeTrendVector,
   computeStageRates,
+  computeTrajectoryMetrics,
+  evaluateHuishCutoffMargin,
+  evaluateMonksClyseHeadroom,
   disambiguateRiverTrend,
   formatClearanceText,
   ASSET_DEFINITIONS,
@@ -1737,6 +1740,58 @@ function inspectNode(nodeId, restoreFocus = false) {
     `;
   }
 
+  const nodeTrajectory = node.trajectory ||
+    statusData?.trajectories?.[node.id] ||
+    topologyData?.trajectories?.[node.id] ||
+    computeTrajectoryMetrics(statusMeasures[measureKey] || readings, {
+      stationId: node.id,
+      stageMAOD: stage,
+      stageLocalM: stageLocal
+    });
+  const huishCutoffMargin = topologyData?.huish_cutoff_margin ||
+    statusData?.huish_cutoff_margin ||
+    evaluateHuishCutoffMargin(statusMeasures, { stageMAOD: node.id === '52120' ? stage : undefined });
+  const monksClyseHeadroom = topologyData?.monks_clyse_headroom ||
+    statusData?.monks_clyse_headroom ||
+    evaluateMonksClyseHeadroom(statusMeasures);
+  const traj52152 = topologyData?.trajectories?.['52152'] ||
+    statusData?.trajectories?.['52152'] ||
+    computeTrajectoryMetrics(statusMeasures['52152-level-stage-i-15_min-mASD'] || [], { stationId: '52152' });
+  const traj52155 = topologyData?.trajectories?.['52155'] ||
+    statusData?.trajectories?.['52155'] ||
+    computeTrajectoryMetrics(statusMeasures['52155-level-sump_level-i-15_min-mAOD'] || [], { stationId: '52155' });
+
+  const trajTone = nodeTrajectory?.badge_tone || 'slate';
+  const trajTitle = nodeTrajectory?.is_pumped_basin
+    ? '6h Cycle-Matched Rate &amp; Inflection (Anti-Sawtooth)'
+    : '1h / 3h Stage Rate &amp; Inflection';
+  const trajExplainCopy = nodeTrajectory?.is_pumped_basin
+    ? 'Pumped drains &amp; moors cycle every 60–90 min, causing noisy 1h swings. A 6h least-squares trend and 6h-vs-prior-6h inflection strip out routine pump cycling while catching sustained rises or slowdowns.'
+    : 'Compares 1h stage rate against the 3h rate (and for 52120, headroom to the 8.20 mAOD Huish pump cut-off). All rates and runways pause automatically if a sensor freezes or goes stale.';
+  const trajectoryCardHTML = nodeTrajectory ? `
+    <div class="stat-card trajectory-stat-card" id="node-trajectory-card">
+      <span class="stat-title">${trajTitle}</span>
+      <div>
+        <span class="trajectory-pill-badge trajectory-pill--${escapeAttr(trajTone)}">${escapeHTML(nodeTrajectory.label)}</span>
+      </div>
+      <div class="trajectory-subtext">${escapeHTML(nodeTrajectory.detail)}</div>
+      ${(!nodeTrajectory.suppressed && nodeTrajectory.runway) ? `
+        <div class="trajectory-runway-box">
+          ${escapeHTML(nodeTrajectory.runway.label)} <span style="color:#94a3b8; font-weight:400;">(linear rate estimate, not a flood forecast)</span>
+        </div>
+      ` : ''}
+      ${(!nodeTrajectory.suppressed && nodeTrajectory.observed_drawdown_band) ? `
+        <div class="trajectory-subtext" style="color:#93c5fd;">
+          📊 ${escapeHTML(nodeTrajectory.observed_drawdown_band.comparison_note)}
+        </div>
+      ` : ''}
+      <details class="trajectory-explain-details">
+        <summary class="trajectory-explain-trigger">ℹ️ Why 6h Rate &amp; Cut-Off Margin?</summary>
+        <p class="trajectory-explain-body">${trajExplainCopy}</p>
+      </details>
+    </div>
+  ` : '';
+
   if (statsGrid) {
     statsGrid.style.display = 'grid';
     if (node.id === '52120') {
@@ -1746,15 +1801,24 @@ function inspectNode(nodeId, restoreFocus = false) {
       const pumpText = isCutoff
         ? '🔒 PUMPS LOCKED (RIVER FULL - ≥8.20m Cut-off)'
         : (isAlert ? '▲ FLOOD ALERT (≥8.48m AOD)' : '🟢 STANDBY (GRAVITY DRAIN - <8.20m Cut-off)');
+      const cutoffDisplay = huishCutoffMargin?.suppressed
+        ? huishCutoffMargin.status_label
+        : (huishCutoffMargin?.status_label || (stage !== null ? (8.20 - stage >= 0 ? `+${(8.20 - stage).toFixed(2)}m clearance` : `${Math.abs(8.20 - stage).toFixed(2)}m above cutoff`) : '--'));
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card">
-          <span class="stat-title">8.20m River Cut-off Margin</span>
-          <strong class="stat-val" style="color: ${isCutoff ? '#ef4444' : '#38bdf8'}">${stage !== null ? (8.20 - stage >= 0 ? `+${(8.20 - stage).toFixed(2)}m clearance` : `${Math.abs(8.20 - stage).toFixed(2)}m above cutoff`) : '--'}</strong>
+          <span class="stat-title">8.20m River Cut-off Margin &amp; Closing Rate</span>
+          <strong class="stat-val" style="color: ${isCutoff ? '#ef4444' : '#38bdf8'}; font-size:0.82rem;">${escapeHTML(cutoffDisplay)}</strong>
         </div>
         <div class="stat-card">
           <span class="stat-title">8.48m Flood Alert Margin</span>
           <strong class="stat-val" style="color: ${isAlert ? '#ef4444' : '#10b981'}">${stage !== null ? (8.48 - stage >= 0 ? `+${(8.48 - stage).toFixed(2)}m margin` : `▲ FLOOD ALERT`) : '--'}</strong>
+        </div>
+        <div class="stat-card" style="grid-column: span 2;">
+          <span class="stat-title">Longload Main Drain @ Huish PS (52152 • 6h Cycle-Matched)</span>
+          <strong class="stat-val" style="font-size:0.8rem; color:#f8fafc;">${escapeHTML(traj52152?.label || '--')}</strong>
+          ${(!traj52152?.suppressed && traj52152?.runway) ? `<span class="trajectory-subtext" style="color:#fef3c7;">${escapeHTML(traj52152.runway.label)}</span>` : ''}
         </div>
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Huish Episcopi Pumping Station (8.20m River Cut-off Interlock)</span>
@@ -1767,6 +1831,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       const midelneyEval = evaluateMidelney(stage, parrettStage);
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card">
           <span class="stat-title">Midelney Sluice State</span>
           <strong class="stat-val" style="color:${midelneyEval.isAlert ? '#ef4444' : (midelneyEval.isHeadLocked ? '#f59e0b' : '#10b981')}">${midelneyEval.isAlert ? '🚨 FSA Overflow / Alert' : (midelneyEval.isHeadLocked ? '🔒 Head-Locked (Pumping)' : '🟢 Gravity Flap Sluice')}</strong>
@@ -1796,6 +1861,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         : '--';
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Dunball Sea Door State</span>
           <strong class="stat-val" style="color: ${doorStateColor}; font-size:0.84rem;">${doorStateText}</strong>
@@ -1824,6 +1890,7 @@ function inspectNode(nodeId, restoreFocus = false) {
 
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
           <div class="stat-card">
             <span class="stat-title">Currymoor Pumping Station (Inferred)</span>
             <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${pumpText}</strong>
@@ -1844,6 +1911,7 @@ function inspectNode(nodeId, restoreFocus = false) {
 
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
           <div class="stat-card">
             <span class="stat-title">Saltmoor &amp; Northmoor PS (Inferred)</span>
             <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${pumpText}</strong>
@@ -1873,6 +1941,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       if (node.id === '52118') {
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
           <div class="stat-card">
             <span class="stat-title">Spill Duration</span>
             <strong class="stat-val" id="node-duration-val">${durText}</strong>
@@ -1891,6 +1960,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       } else if (node.id === '52158') {
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
           <div class="stat-card">
             <span class="stat-title">Overtopping Status</span>
             <strong class="stat-val" id="node-duration-val">${durText}</strong>
@@ -1927,6 +1997,11 @@ function inspectNode(nodeId, restoreFocus = false) {
           : evaluateOathLock(upStageForOath, downStage);
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
+          <div class="stat-card" style="grid-column: span 2;">
+            <span class="stat-title">Differential Head Margin (52233 vs 52234)</span>
+            <strong class="stat-val" style="font-size:0.8rem; color:${monksClyseHeadroom?.suppressed ? '#cbd5e1' : (monksClyseHeadroom?.shrinkage_warning ? '#fbbf24' : '#38bdf8')};">${escapeHTML(monksClyseHeadroom?.status_label || '--')}</strong>
+          </div>
           <div class="stat-card">
             <span class="stat-title">Monk's Leaze ${renderJargonTerm('Clyse')} Sluice</span>
             <strong class="stat-val" style="font-size:0.78rem; font-family:monospace; color:#38bdf8;">Sill: ${fmtM(T_MONKS.SILL_MAOD)}m • Trigger: ${fmtM(T_MONKS.TRIGGER_MAOD)}m AOD</strong>
@@ -1952,6 +2027,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         });
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
           <div class="stat-card">
             <span class="stat-title">Sowy Spur &amp; Lang Acre Tilting Weirs</span>
             <strong class="stat-val" style="font-size:0.78rem; font-family:monospace; color:${bwEval.isTiltingWeirsActive ? '#38bdf8' : '#cbd5e1'};">${bwEval.isTiltingWeirsActive ? `🔵 ACTIVE CONVEYANCE (≥${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m)` : `⚪ PENNING (<${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m AOD)`}</strong>
@@ -1973,6 +2049,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       } else {
         statsGrid.innerHTML = `
           ${activeEventCardHTML}
+          ${trajectoryCardHTML}
           <div class="stat-card">
             <span class="stat-title">Spill / Flow Duration</span>
             <strong class="stat-val" id="node-duration-val">${durText}</strong>
@@ -1987,6 +2064,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       const waveDetected = (bwRates.rate_1h_m_per_hr !== null && bwRates.rate_1h_m_per_hr >= 0.02) || bwStage >= T_BEER.ALERT_MAOD;
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card">
           <span class="stat-title">Sowy Intake Channel Envelope</span>
           <strong class="stat-val" style="font-size:0.78rem; font-family:monospace;">Bed: ${fmtM(T_MONKS.SILL_MAOD)}m • Cap: ${fmtM(T_MONKS.DOWNSTREAM_ALERT_MAOD)}m AOD</strong>
@@ -2005,6 +2083,7 @@ function inspectNode(nodeId, restoreFocus = false) {
     } else if (isUncalibratedRel) {
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card">
           <span class="stat-title">Hydraulic Asset Type</span>
           <strong class="stat-val">Relative-Datum Feeder Gauge</strong>
@@ -2034,6 +2113,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       const sumpStageDisplay = hasValidSump ? `${sumpStage.toFixed(2)}m AOD (52155)` : '--';
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card">
           <span class="stat-title">River Parrett vs Sump (52155)</span>
           <strong class="stat-val" style="font-size:0.8rem; font-family:monospace; color:#38bdf8;">${escapeHTML(headDiffText)}</strong>
@@ -2041,6 +2121,10 @@ function inspectNode(nodeId, restoreFocus = false) {
         <div class="stat-card">
           <span class="stat-title">West Sedgemoor Drain Sump</span>
           <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${escapeHTML(sumpStageDisplay)}</strong>
+        </div>
+        <div class="stat-card" style="grid-column: span 2;">
+          <span class="stat-title">West Sedgemoor Sump 6h Trajectory (52155)</span>
+          <strong class="stat-val" style="font-size:0.8rem; color:#f8fafc;">${escapeHTML(traj52155?.label || '--')}</strong>
         </div>
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Lower Parrett Channel &amp; Oath Lock Context</span>
@@ -2053,6 +2137,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       const datumSubtext = datum !== undefined ? `Gauge Zero: ${datum.toFixed(2)}mAOD` : `River Corridor`;
       statsGrid.innerHTML = `
         ${activeEventCardHTML}
+        ${trajectoryCardHTML}
         <div class="stat-card">
           <span class="stat-title">Hydraulic Asset Type</span>
           <strong class="stat-val">In-Channel River Gauging</strong>

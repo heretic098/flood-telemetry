@@ -30,6 +30,13 @@ import {
   catchmentSaturationSchema,
   validateCatchmentSaturation
 } from './catchment_saturation_schema.js';
+import {
+  stationTrajectorySchema,
+  trajectoriesMapSchema,
+  huishCutoffMarginSchema,
+  monksClyseHeadroomSchema,
+  validateTrajectoryInvariants
+} from './api_trajectory_schema.js';
 
 export const CANONICAL_STRUCTURAL_CLASSES = Object.freeze([
   'spillway',
@@ -77,6 +84,7 @@ export const topologyNodeSchema = object({
   narrative: optional(string({ minLength: 1 })),
   has_live_telemetry: optional(boolean()),
   has_sparkline: optional(boolean()),
+  trajectory: optional(stationTrajectorySchema),
   sparkline: optional(array(object({
     dateTime: isoDate({ allowSqlite: true }),
     stage_mAOD: number()
@@ -92,7 +100,10 @@ export const apiTopologySchema = object({
   updated_at: isoDate({ allowSqlite: true }),
   chains: array(topologyChainSchema, { minLength: 1 }),
   tidal_intelligence: tidalIntelligenceFieldSchema,
-  catchment_saturation: optional(nullable(catchmentSaturationSchema))
+  catchment_saturation: optional(nullable(catchmentSaturationSchema)),
+  trajectories: optional(trajectoriesMapSchema),
+  huish_cutoff_margin: optional(huishCutoffMarginSchema),
+  monks_clyse_headroom: optional(monksClyseHeadroomSchema)
 });
 
 /**
@@ -168,6 +179,10 @@ export function validateApiTopologyPayload(payload) {
 
   if (payload.catchment_saturation !== undefined && payload.catchment_saturation !== null) {
     errors.push(...validateCatchmentSaturation(payload.catchment_saturation, 'api_topology.catchment_saturation').errors);
+  }
+
+  if (payload.trajectories !== undefined && payload.trajectories !== null) {
+    errors.push(...validateTrajectoryInvariants(payload.trajectories, 'api_topology.trajectories'));
   }
 
   // Enforce [RULE-CALC-01]
