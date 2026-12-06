@@ -1,4 +1,4 @@
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity } from './hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { createRefreshController } from './modules/refresh_controller.js';
@@ -822,6 +822,17 @@ export async function refreshLiveDashboard() {
     stationFreshnessById.set('52153', midelneyFreshness);
     stationFreshnessById.set('52155', westSedgemoorSumpFreshness);
 
+    const serverTrajectories = dbData?.trajectories || null;
+    const traj52127 = serverTrajectories?.['52127'] || computeTrajectoryMetrics(cmMoorReadings, { stationId: '52127', freshness: cmMoorFreshness });
+    const traj52159 = serverTrajectories?.['52159'] || computeTrajectoryMetrics(nmMoorReadings, { stationId: '52159', freshness: nmMoorFreshness });
+    const traj52152 = serverTrajectories?.['52152'] || computeTrajectoryMetrics(huishDrainReadings, { stationId: '52152', freshness: huishDrainFreshness });
+    const traj52155 = serverTrajectories?.['52155'] || computeTrajectoryMetrics(westSedgemoorSumpReadings, { stationId: '52155', freshness: westSedgemoorSumpFreshness });
+    const huishCutoffMargin = dbData?.huish_cutoff_margin || evaluateHuishCutoffMargin(huishReadings, { stageMAOD: huishLevel });
+    const monksClyseHeadroom = dbData?.monks_clyse_headroom || evaluateMonksClyseHeadroom({
+      '52233-level-stage-i-15_min-mAOD': monksUpReadings,
+      '52234-level-downstage-i-15_min-mAOD': monksDownReadings
+    });
+
     // Build trend histories according to selected lookback period (24h, 7d, 30d)
     const rangeLimitMap = { '24h': 96, '7d': 672, '30d': 2688 };
     const maxLimit = rangeLimitMap[currentActiveRange] || 96;
@@ -1056,7 +1067,8 @@ export async function refreshLiveDashboard() {
       {
         html: `<strong>Stanmoor PS:</strong> ${stanmoorPillMode} (Curry Moor ${cmMoorLevel.toFixed(2)}m • ${stanmoorTriggerDelta.statusText})`,
         tooltip: `📍 Stanmoor Pumping Station: Driven by water stage in Curry Moor Basin (Station 52127). Inferred from EA Trigger Point Plan.`
-      }
+      },
+      buildOverviewTrajectoryPill('Curry Moor 6h Trajectory (52127)', traj52127)
     ],
     camLinks: [
       { label: "Hookbridge Spillway", url: "https://thecfh.org/parretttonewsom.php#hook", title: "View 3-min EA Snapshot Camera at Hookbridge" },
@@ -1179,7 +1191,9 @@ export async function refreshLiveDashboard() {
         tooltip: `📍 Athelney Spillway Crest: ${athelneyCrest.toFixed(2)}m AOD (${athelneyScheme}) | Overspill relief cascade from Curry Moor into Northmoor retention storage`
       },
       `<strong>Overland Conduit:</strong> Curry Moor (52127) relieves into Northmoor (52159) retention storage`,
-      `<strong>Hydraulic Threshold:</strong> Engineered broad-crested concrete spillway crest at 7.35m AOD`
+      `<strong>Hydraulic Threshold:</strong> Engineered broad-crested concrete spillway crest at 7.35m AOD`,
+      buildOverviewTrajectoryPill('Curry Moor 6h Trajectory (52127)', traj52127),
+      buildOverviewTrajectoryPill('Northmoor 6h Trajectory (52159)', traj52159)
     ],
     camLinks: [
       { label: "Athelney Spillway", url: "https://thecfh.org/parretttonewsom.php#athelneyspillway", title: "View 3-min EA Snapshot Camera at Athelney" }
@@ -1334,7 +1348,8 @@ export async function refreshLiveDashboard() {
       {
         html: `<strong>Northmoor PS:</strong> ${northmoorPillMode} (Northmoor ${nmMoorLevel.toFixed(2)}m • ${nmTriggerDelta.statusText})`,
         tooltip: `📍 Northmoor Pumping Station: Driven by water stage in Northmoor Main Drain (Station 52159), NOT the River Parrett. Inferred from EA Trigger Point Plan.`
-      }
+      },
+      buildOverviewTrajectoryPill('Northmoor 6h Trajectory (52159)', traj52159)
     ],
     camLinks: [
       { label: "Athelney Spillway", url: "https://thecfh.org/parretttonewsom.php#athelneyspillway", title: "View 3-min EA Snapshot Camera at Athelney" },
@@ -1508,7 +1523,9 @@ export async function refreshLiveDashboard() {
         html: `<strong>Beer Wall Culverts &amp; Beazeley Spillway (52157):</strong> ${beerWallSowyEval.statusText} (Greylake ${beerWallLevel.toFixed(2)}m AOD / ${HYDRO_THRESHOLDS.BEERWALL.CREST_MAOD.toFixed(2)}m Box Culverts)`,
         tooltip: `📍 4-bay A372 concrete box culverts at ${HYDRO_THRESHOLDS.BEERWALL.CREST_MAOD.toFixed(2)}m AOD (decoupled from >${HYDRO_THRESHOLDS.BEERWALL.A372_CROWN_MAOD.toFixed(2)}m A372 road crown). Beazeley Spillway crest: pending EA Asset Survey.`
       },
-      `<strong>Upstream Tributary Inflow:</strong> River Yeo: ${huishLevel.toFixed(2)}m AOD | River Isle: ${midelneyLevel.toFixed(2)}m AOD`
+      `<strong>Upstream Tributary Inflow:</strong> River Yeo: ${huishLevel.toFixed(2)}m AOD | River Isle: ${midelneyLevel.toFixed(2)}m AOD`,
+      buildMonksHeadroomPill(monksClyseHeadroom, monksDownFreshness),
+      buildOverviewTrajectoryPill('West Sedgemoor Sump 6h (52155)', traj52155)
     ],
     camLinks: [
       { label: "Monk's Leaze Clyse", url: "https://thecfh.org/parretttonewsom.php#monksleaze", title: "View 3-min EA Snapshot Camera at Monk's Leaze Clyse" },
@@ -1787,6 +1804,8 @@ export async function refreshLiveDashboard() {
         html: `<strong>Yeo Bankfull Cut-off:</strong> ${huishEval.clearanceText} (Limit: 8.20m AOD)`,
         tooltip: `📍 8.20m AOD bankfull interlock: Huish permanent pumps lock out to protect Parrett defences`
       },
+      buildHuishCutoffPill(huishCutoffMargin),
+      buildOverviewTrajectoryPill('Longload Drain 6h (52152)', traj52152),
       {
         html: `<strong>Midelney PS & Sluice (River Isle):</strong> ${midelneyEval.isHeadLocked ? '🕒 HEAD-LOCKED BY PARRETT' : '🟢 GRAVITY DISCHARGE'}`,
         tooltip: `📍 Midelney: Gravity flap doors close when Parrett exceeds Isle stage`
@@ -1987,6 +2006,68 @@ let latestActiveEAWarnings = [];
 export function resetDashboardStaffGaugeState() {
   dashboardStaffGaugeState.clear();
   stationFreshnessById.clear();
+}
+
+export function buildOverviewTrajectoryPill(labelPrefix, traj) {
+  if (!traj) return null;
+  const tone = traj.badge_tone || 'slate';
+  const className = `trajectory-pill trajectory-pill--${tone}`;
+  if (traj.suppressed) {
+    return {
+      className,
+      html: `<strong>${escapeHTML(labelPrefix)}:</strong> ${escapeHTML(traj.label)}`,
+      tooltip: `📍 ${traj.detail || 'Rate & runway paused while reading is frozen'}`
+    };
+  }
+  const runwayHtml = traj.runway
+    ? ` <span class="trajectory-runway-inline">${escapeHTML(traj.runway.label)}</span>`
+    : '';
+  const bandHtml = traj.observed_drawdown_band
+    ? ` <span class="trajectory-band-inline">(Jan–Feb median ${traj.observed_drawdown_band.median_cm_per_hr.toFixed(2)} cm/h)</span>`
+    : '';
+  const tooltipParts = [traj.detail];
+  if (traj.runway) tooltipParts.push(`${traj.runway.label} (linear rate estimate, not a flood forecast)`);
+  if (traj.observed_drawdown_band) tooltipParts.push(traj.observed_drawdown_band.comparison_note);
+  return {
+    className,
+    html: `<strong>${escapeHTML(labelPrefix)}:</strong> ${escapeHTML(traj.label)}${runwayHtml}${bandHtml}`,
+    tooltip: `📍 ${tooltipParts.filter(Boolean).join(' • ')}`
+  };
+}
+
+export function buildHuishCutoffPill(cutoffMargin) {
+  if (!cutoffMargin) return null;
+  const tone = cutoffMargin.suppressed
+    ? 'slate'
+    : (cutoffMargin.is_cutoff || (typeof cutoffMargin.closing_rate_cm_per_hr === 'number' && cutoffMargin.closing_rate_cm_per_hr >= 1.0 && typeof cutoffMargin.headroom_m === 'number' && cutoffMargin.headroom_m <= 0.50)
+      ? 'amber'
+      : (typeof cutoffMargin.closing_rate_cm_per_hr === 'number' && cutoffMargin.closing_rate_cm_per_hr >= 1.0 ? 'amber_slate' : 'sky'));
+  return {
+    className: `trajectory-pill trajectory-pill--${tone}`,
+    html: `<strong>8.20m Cut-Off Headroom (52120):</strong> ${escapeHTML(cutoffMargin.status_label)}`,
+    tooltip: `📍 ${cutoffMargin.provenance_note}. Rate & runway pause automatically if sensor is frozen or stale.`
+  };
+}
+
+export function buildMonksHeadroomPill(clyseHeadroom, downFreshness = null) {
+  if (!clyseHeadroom) return null;
+  if (clyseHeadroom.suppressed) {
+    const isFrozen = downFreshness?.isFlatlined || String(clyseHeadroom.suppression_reason || '').includes('FLATLINED');
+    const staticText = (downFreshness?.isFlatlined && downFreshness?.flatlineHours)
+      ? `❄️ SENSOR FROZEN (52234 Static • >${downFreshness.flatlineHours}h)`
+      : `❄️ ${clyseHeadroom.status_label}`;
+    return {
+      className: 'trajectory-pill trajectory-pill--slate',
+      html: `<strong>Monk's Leaze Headroom (52233–52234):</strong> ${escapeHTML(isFrozen ? staticText : clyseHeadroom.status_label)}`,
+      tooltip: '📍 Rate, runway & 52233−52234 differential head shrinkage alerts are paused while 52234 is frozen, stale, or offline.'
+    };
+  }
+  const tone = clyseHeadroom.shrinkage_warning ? 'amber' : 'sky';
+  return {
+    className: `trajectory-pill trajectory-pill--${tone}`,
+    html: `<strong>Monk's Leaze Headroom (52233–52234):</strong> ${escapeHTML(clyseHeadroom.status_label)}`,
+    tooltip: `📍 Differential head (Δh = 52233 − 52234) tracks closing margin before THROTTLED (Δh < ${clyseHeadroom.min_delta_h_m.toFixed(2)}m) or REVERSE_LOCK.`
+  };
 }
 
 /**
@@ -2231,11 +2312,12 @@ export function createMoorCard(opts) {
     </div>
     <div>
       <div class="infra-footer">
-        ${opts.pills.map(p => {
+        ${opts.pills.filter(Boolean).map(p => {
           if (typeof p === 'object' && p !== null) {
             const safeTooltip = escapeAttr(p.tooltip);
             const tooltipAttr = p.tooltip ? ` data-tooltip="${safeTooltip}" title="${safeTooltip}" tabindex="0"` : '';
-            return `<div class="infra-pill"${tooltipAttr}>${p.html}</div>`;
+            const extraClass = p.className ? ` ${escapeAttr(p.className)}` : '';
+            return `<div class="infra-pill${extraClass}"${tooltipAttr}>${p.html}</div>`;
           }
           return `<div class="infra-pill">${p}</div>`;
         }).join('')}

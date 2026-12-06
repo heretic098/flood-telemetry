@@ -34,6 +34,12 @@ import {
   tidalIntelligenceFieldSchema,
   validateTidalIntelligence
 } from './api_tidal_intelligence_schema.js';
+import {
+  trajectoriesMapSchema,
+  huishCutoffMarginSchema,
+  monksClyseHeadroomSchema,
+  validateTrajectoryInvariants
+} from './api_trajectory_schema.js';
 
 import { CANONICAL_ASSET_TYPES, CANONICAL_STATES } from '../db_migrations.js';
 
@@ -171,6 +177,9 @@ export const apiStatusSchema = object({
   ea_warnings: optional(eaWarningsSummarySchema),
   rainfall_summary: optional(rainfallSummarySchema),
   tidal_intelligence: tidalIntelligenceFieldSchema,
+  trajectories: optional(trajectoriesMapSchema),
+  huish_cutoff_margin: optional(huishCutoffMarginSchema),
+  monks_clyse_headroom: optional(monksClyseHeadroomSchema),
   active_events: array(activeEventSchema),
   roads: object({
     counts: optional(roadCountsSchema),
@@ -222,6 +231,10 @@ export function validateApiStatusPayload(payload) {
 
   if (payload.tidal_intelligence !== undefined && payload.tidal_intelligence !== null) {
     errors.push(...validateTidalIntelligence(payload.tidal_intelligence, 'api_status.tidal_intelligence').errors);
+  }
+
+  if (payload.trajectories !== undefined && payload.trajectories !== null) {
+    errors.push(...validateTrajectoryInvariants(payload.trajectories, 'api_status.trajectories'));
   }
 
   return {

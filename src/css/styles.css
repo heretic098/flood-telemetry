@@ -8235,3 +8235,184 @@ a.basin-rain-pill:focus-visible {
     border: 1px solid #cbd5e1 !important;
   }
 }
+
+/* ============================================================================
+   Issue #92: Cycle-Matched Trajectory, Bounded Runway & 52234 Frozen Pill
+   ============================================================================ */
+.infra-pill.trajectory-pill {
+  font-weight: 600;
+  color: #f8fafc;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  line-height: 1.35;
+}
+
+.trajectory-pill--amber {
+  background: rgba(69, 26, 3, 0.9);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+.trajectory-pill--amber_slate {
+  background: rgba(30, 41, 59, 0.92);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.trajectory-pill--emerald {
+  background: rgba(6, 78, 59, 0.9);
+  border-color: #10b981;
+  color: #d1fae5;
+}
+
+.trajectory-pill--sky {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.trajectory-pill--slate {
+  background: #1e293b;
+  border-color: #64748b;
+  color: #f8fafc;
+}
+
+.trajectory-runway-inline {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.12rem 0.4rem;
+  border-radius: 0.25rem;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.trajectory-band-inline {
+  color: #cbd5e1;
+  font-size: 0.71rem;
+  font-weight: 500;
+}
+
+.stat-card.trajectory-stat-card {
+  grid-column: 1 / -1;
+  gap: 0.4rem;
+}
+
+.trajectory-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.375rem;
+  border: 1px solid #64748b;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.trajectory-pill-badge.trajectory-pill--amber {
+  background: rgba(69, 26, 3, 0.92);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+.trajectory-pill-badge.trajectory-pill--amber_slate {
+  background: #1e293b;
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.trajectory-pill-badge.trajectory-pill--emerald {
+  background: rgba(6, 78, 59, 0.92);
+  border-color: #10b981;
+  color: #d1fae5;
+}
+
+.trajectory-pill-badge.trajectory-pill--sky {
+  background: #0f172a;
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.trajectory-pill-badge.trajectory-pill--slate {
+  background: #1e293b;
+  border-color: #64748b;
+  color: #f8fafc;
+}
+
+.trajectory-subtext {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.trajectory-runway-box {
+  margin-top: 0.2rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.375rem;
+  background: #0f172a;
+  border: 1px solid #f59e0b;
+  color: #fef3c7;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.trajectory-explain-details {
+  margin-top: 0.25rem;
+}
+
+.trajectory-explain-trigger {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.375rem;
+  background: #1e293b;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.trajectory-explain-trigger:hover,
+.trajectory-explain-trigger:focus-visible {
+  background: rgba(56, 189, 248, 0.14);
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.trajectory-explain-body {
+  margin: 0.4rem 0 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.375rem;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 600px) {
+  .infra-pill.trajectory-pill {
+    flex: 1 1 100%;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .infra-pill.trajectory-pill[data-tooltip]::after {
+    left: 0;
+    transform: translateY(4px);
+    max-width: calc(100vw - 48px);
+  }
+
+  .infra-pill.trajectory-pill[data-tooltip]:hover::after,
+  .infra-pill.trajectory-pill[data-tooltip]:focus-visible::after {
+    transform: translateY(0);
+  }
+}

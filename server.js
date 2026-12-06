@@ -24,6 +24,7 @@ import {
   evaluateStationFreshness,
   computeStageRates,
   computeBatchStageRates,
+  computeAllStationTrajectories,
   RAINGAUGE_PROVENANCE
 } from './src/js/hydro_engine.js';
 
@@ -1148,7 +1149,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/topology' || pathname === '/api/topology/') {
     const stored = getStoredTelemetry();
     const nowMs = Date.now();
-    const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig);
+    const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, { nowMs });
     topologyPayload.tidal_intelligence = getTidalIntelligenceMemoized({ nowMs, stored });
 
     const topologyValidation = validateApiTopologyPayload(topologyPayload);
@@ -1579,6 +1580,7 @@ const server = http.createServer(async (req, res) => {
     const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
     const eaWarningsSummary = getEAWarningsSummary(db);
     const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs });
+    const trajectorySummary = computeAllStationTrajectories(measures, { nowMs });
 
     const statusPayload = {
       status: "ok",
@@ -1598,6 +1600,9 @@ const server = http.createServer(async (req, res) => {
       ea_warnings: eaWarningsSummary,
       rainfall_summary: rainfallSnapshot.rainfall_summary,
       tidal_intelligence: tidalIntelligence,
+      trajectories: trajectorySummary.stations,
+      huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
+      monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
       roads: roadNetwork,
       road_corridors: roadNetwork.corridors_list,
       measures_summary: stored.measures_summary,
