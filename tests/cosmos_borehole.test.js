@@ -372,6 +372,10 @@ test('Resilient Ingestion & Stale Fallback: healthy sync populates SQLite, and 4
   assert.equal(kr.delta_24h_m, 0.13);
   assert.equal(kr.delta_7d_m, null);
   assert.equal(kr.range_band, 'WITHIN_TYPICAL');
+  assert.ok(
+    mockUpstream.requests.some(r => r.includes('44237-level-groundwater-i-15_min-mAOD/readings') && r.includes('_limit=720')),
+    'pollDorsetBoreholes must request _limit=720 by default for cold-start 24h & 7d deltas'
+  );
 
   // Seed a 7-day-old borehole row and verify delta_7d_m computation
   const sevenDaysAgoIso = new Date(fixedNow - 7 * 86_400_000 - 15 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');

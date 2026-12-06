@@ -55,7 +55,7 @@ export const COSMOS_UK_STATIONS = Object.freeze({
     region: 'Dorset Chalk Downs (Headwater Hills)',
     hydro_role: 'Upland headwater soil moisture & PE above the Parrett and Yeo catchments',
     soil_type: 'Mineral soil (chalk downland)',
-    altitude_mASL: 247,
+    altitude_mASL: 249,
     lat: 50.828373,
     long: -2.527891,
     parameters: Object.freeze(['cosmos_vwc', 'pe', 'precip'])
@@ -531,6 +531,15 @@ export async function pollCosmosSoilMoisture(dbInstance, options = {}) {
         continue;
       }
 
+      const rawContentLen = res.headers?.get ? Number(res.headers.get('content-length')) : NaN;
+      if (Number.isFinite(rawContentLen) && rawContentLen > MAX_ZIP_BYTES) {
+        const msg = `COSMOS-UK ${siteId} ZIP content-length (${rawContentLen}) exceeds ${MAX_ZIP_BYTES} bytes`;
+        console.warn(`[COSMOS-UK Ingest Warning] ${msg}`);
+        errors.push(msg);
+        siteResults[siteId] = { ok: false, inserted: 0, error: msg };
+        continue;
+      }
+
       const arrBuf = await res.arrayBuffer();
       const extracted = extractFirstCsvFromZipBuffer(Buffer.from(arrBuf));
       if (!extracted) {
@@ -585,7 +594,7 @@ export async function pollCosmosSoilMoisture(dbInstance, options = {}) {
  * @param {object} [options]
  * @param {typeof globalThis.fetch} [options.fetchFn=globalThis.fetch]
  * @param {number} [options.nowMs=Date.now()]
- * @param {number} [options.limit=96]
+ * @param {number} [options.limit=720]
  * @param {number} [options.timeoutMs=15000]
  * @returns {Promise<{ ok: boolean, stations: Record<string, object> }>}
  */
@@ -593,7 +602,7 @@ export async function pollDorsetBoreholes(dbInstance, options = {}) {
   const fetchFn = options.fetchFn || globalThis.fetch;
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const limit = Number.isFinite(options.limit) && options.limit > 0 ? Math.min(1000, Math.floor(options.limit)) : 96;
+  const limit = Number.isFinite(options.limit) && options.limit > 0 ? Math.min(1000, Math.floor(options.limit)) : 720;
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
     ? options.timeoutMs
     : DEFAULT_FETCH_TIMEOUT_MS;
@@ -875,7 +884,7 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
           FROM groundwater_boreholes
           WHERE station_id = ?
           ORDER BY date_time DESC
-          LIMIT 672
+          LIMIT 800
         `).all(stMeta.station_id);
       } catch {
         rows = [];
