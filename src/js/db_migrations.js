@@ -491,6 +491,50 @@ export const MIGRATIONS = [
           ON telemetry_events(severity_tier, status);
       `);
     }
+  },
+  {
+    version: 14,
+    name: 'provision_cosmos_and_borehole_tables',
+    up: (db) => {
+      // Dedicated UKCEH COSMOS-UK daily soil moisture / PE and EA Dorset chalk borehole tables
+      // Strictly isolated from civil `telemetry_events` ([RULE-ENT-01]) and `historical_radar_*` ([RULE-PROV-01]).
+      // `TADHM` is explicitly excluded by schema CHECK constraint (inactive/empty feed, Issue #96).
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS cosmos_soil_moisture (
+          site_id TEXT NOT NULL CHECK(site_id IN ('NWYKE', 'SYDLG')),
+          observed_date TEXT NOT NULL,
+          cosmos_vwc_pct REAL,
+          pe_mm REAL,
+          precip_mm REAL,
+          is_unchecked_qc_window INTEGER NOT NULL DEFAULT 1 CHECK(is_unchecked_qc_window IN (0, 1)),
+          ingested_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (site_id, observed_date)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_cosmos_soil_moisture_site_dt
+          ON cosmos_soil_moisture(site_id, observed_date DESC);
+
+        CREATE TABLE IF NOT EXISTS groundwater_boreholes (
+          station_id TEXT NOT NULL CHECK(station_id IN ('44239', '44240', '44237', '44236')),
+          measure_id TEXT NOT NULL,
+          date_time TEXT NOT NULL,
+          level_mAOD REAL NOT NULL,
+          ingested_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (station_id, date_time)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_groundwater_boreholes_station_dt
+          ON groundwater_boreholes(station_id, date_time DESC);
+
+        CREATE TABLE IF NOT EXISTS external_context_sync (
+          source_key TEXT PRIMARY KEY,
+          last_attempt_at TEXT,
+          last_success_at TEXT,
+          last_status TEXT NOT NULL,
+          last_error TEXT
+        );
+      `);
+    }
   }
 ];
 

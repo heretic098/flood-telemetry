@@ -43,6 +43,7 @@ Somerset Flood Telemetry (https://floodtelemetry.uk/) is an independent, communi
 - **Unheated Funnels & Snow Blindness:** Rural EA funnels are unheated; freezing precipitation causes snow-capping / frozen funnel blockages (false zero readings followed by a delayed meltwater spike upon thaw).
 - **Provenance & Scope (`[RULE-PROV-01]`, `[RULE-CALC-01]`, `[RULE-ENT-01]`):** Raingauges are ambient environmental sensors (not civil state-machine entities) republished under OGL v3.0. No volumetric runoff or catchment discharge rates (cubic metres per second) are inferred from mm rainfall.
 - **UK Met Office 1 km Rain Radar (CC BY-SA 4.0):** Optional spatial coverage context on `/rainfall.html` and `/api/rainfall` (`radar` block) contains Met Office data © British Crown copyright 2026, the Met Office, made available via the Registry of Open Data on AWS (`https://registry.opendata.aws/met-office-uk-radar-observations/`), licensed under CC BY-SA 4.0. Adapted: clipped to Somerset and classified into intensity tiers; the adapted radar outputs are themselves licensed under CC BY-SA 4.0, strictly segregated from OGL v3.0 EA gauges and the Apache-2.0 codebase.
+- **UKCEH COSMOS-UK Soil Moisture & EA Dorset Chalk Boreholes (OGL v3.0):** Daily soil volumetric water content (`cosmos_vwc`, `%`) and potential evaporation (`pe`, `mm/day`) from `NWYKE` (North Wyke) and `SYDLG` (Sydling; `TADHM` Tadham Moor excluded as inactive) plus live EA Dorset chalk borehole levels (`44239` Kingston Russell, `44240` Delcombe Wood, `44237` Dickley Down, `44236` Doles Ash) are surfaced as ambient `soil_groundwater_context` under OGL v3.0. Contains UKCEH COSMOS-UK data © UK Centre for Ecology & Hydrology (**last 10 days unchecked / subject to routine UKCEH QC**).
 
 ## Core Domain Invariants & Epistemic Humility
 - **[RULE-HUM-01] Epistemic Humility Invariant:** All highway passability assessments, overtopping states, and operational alerts are mathematical inferences derived from raw river/moor telemetry compared against surveyed road crowns and weir crests. They DO NOT constitute visual on-the-ground human confirmation. Surface flooding, sudden debris, or council gate actions can occur independently of sensor readings. Never drive through floodwater.
@@ -59,6 +60,7 @@ Somerset Flood Telemetry (https://floodtelemetry.uk/) is an independent, communi
 - [/api/status](https://floodtelemetry.uk/api/status): Live telemetry evaluations, road network states, and spillway statuses (JSON, updated every 60s).
 - [/api/topology](https://floodtelemetry.uk/api/topology): Hydro-network topological graph connecting gauges, spillways, polders, and reaches (JSON).
 - [/api/events](https://floodtelemetry.uk/api/events): Canonical asset state transition ledger (JSON).
+- [/api/soil-groundwater](https://floodtelemetry.uk/api/soil-groundwater): UKCEH COSMOS-UK (`NWYKE`, `SYDLG`) daily soil moisture/PE and EA Dorset chalk borehole (`44239`, `44240`, `44237`, `44236`) context (JSON, OGL v3.0).
 - [/api/summary.md](https://floodtelemetry.uk/api/summary.md): Real-time plain-text Markdown situation report formatted for LLMs, autonomous agents, and CLI.
 
 ## Full Context Documentation

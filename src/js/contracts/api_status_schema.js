@@ -34,6 +34,10 @@ import {
   tidalIntelligenceFieldSchema,
   validateTidalIntelligence
 } from './api_tidal_intelligence_schema.js';
+import {
+  soilGroundwaterContextSchema,
+  validateSoilGroundwaterContext
+} from './cosmos_borehole_schema.js';
 
 import { CANONICAL_ASSET_TYPES, CANONICAL_STATES } from '../db_migrations.js';
 
@@ -170,6 +174,7 @@ export const apiStatusSchema = object({
   }),
   ea_warnings: optional(eaWarningsSummarySchema),
   rainfall_summary: optional(rainfallSummarySchema),
+  soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
   tidal_intelligence: tidalIntelligenceFieldSchema,
   active_events: array(activeEventSchema),
   roads: object({
@@ -222,6 +227,10 @@ export function validateApiStatusPayload(payload) {
 
   if (payload.tidal_intelligence !== undefined && payload.tidal_intelligence !== null) {
     errors.push(...validateTidalIntelligence(payload.tidal_intelligence, 'api_status.tidal_intelligence').errors);
+  }
+
+  if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {
+    errors.push(...validateSoilGroundwaterContext(payload.soil_groundwater_context, 'api_status.soil_groundwater_context').errors);
   }
 
   return {

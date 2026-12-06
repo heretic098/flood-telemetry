@@ -33,9 +33,16 @@ import {
   validateApiTopologyPayload,
   validateApiHistoryPayload,
   validateApiRainfallPayload,
-  validateTidalIntelligence
+  validateTidalIntelligence,
+  validateSoilGroundwaterContext
 } from './src/js/contracts/index.js';
 import { buildTidalIntelligence } from './src/js/tidal_intelligence.js';
+import {
+  DEFAULT_BOREHOLE_POLL_INTERVAL_MS,
+  syncCosmosAndBoreholes,
+  getSoilAndGroundwaterContext,
+  isCosmosBoreholeSyncActive
+} from './src/js/cosmos_borehole_manager.js';
 
 import { CameraBufferWorker } from './src/js/api/camera_buffer.js';
 import { STAFF_GAUGE_CAMERA_MAP } from './src/js/staff_gauge_cameras.js';
@@ -780,6 +787,19 @@ if (isMainModule) {
   }, 15 * 60 * 1000);
   if (radarSyncTimer && radarSyncTimer.unref) radarSyncTimer.unref();
 
+  // Fault-isolated non-blocking daily UKCEH COSMOS-UK & EA Dorset borehole context sync (Issue #96)
+  setImmediate(() => {
+    syncCosmosAndBoreholes(db).catch(err => {
+      console.warn('[COSMOS/Borehole Sync Warning]', err.message);
+    });
+  });
+  const cosmosBoreholeTimer = setInterval(() => {
+    syncCosmosAndBoreholes(db).catch(err => {
+      console.warn('[COSMOS/Borehole Sync Warning]', err.message);
+    });
+  }, DEFAULT_BOREHOLE_POLL_INTERVAL_MS);
+  if (cosmosBoreholeTimer && cosmosBoreholeTimer.unref) cosmosBoreholeTimer.unref();
+
   if (shouldTriggerBackfill()) {
     console.log('[SQLite Ingest] BACKFILL_TELEMETRY flag active. Triggering non-blocking background worker...');
     setImmediate(() => {
@@ -1008,6 +1028,18 @@ function renderSummaryMarkdown(stored = getStoredTelemetry(), dbInstance = db) {
     return `| ${r.name} | **${r.status}** | ${stage} | ${crown} | ${r.clearance_text || 'N/A'} | ${r.momentum_text || 'Steady'} | ${r.driving_station_label || r.primary_station} |`;
   }).join('\n');
 
+  const soilCtx = getSoilAndGroundwaterContext(dbInstance, { nowMs });
+  const cosmosSummaryLines = (soilCtx.cosmos_uk?.sites || []).map(s => {
+    const vwc = typeof s.latest_vwc_pct === 'number' ? `${s.latest_vwc_pct.toFixed(1)}% VWC` : 'VWC N/A';
+    const pe = typeof s.latest_pe_mm_day === 'number' ? `${s.latest_pe_mm_day.toFixed(1)} mm/day PE` : 'PE N/A';
+    const dt = s.latest_observed_date ? s.latest_observed_date.slice(0, 10) : 'Pending sync';
+    return `- **${s.name} (${s.site_id}):** ${vwc}, ${pe} (${dt}; ${s.is_stale ? 'stale/cached' : 'observed'})`;
+  }).join('\n');
+  const boreholeSummaryLines = (soilCtx.dorset_boreholes?.stations || []).map(b => {
+    const lvl = typeof b.level_mAOD === 'number' ? `${b.level_mAOD.toFixed(2)} mAOD` : 'N/A';
+    return `- **${b.name} (${b.station_id}):** ${lvl} (${b.range_band})`;
+  }).join('\n');
+
   return `# Somerset Levels & Moors Flood Telemetry — Live Situation Report
 
 > Generated: ${nowIso} | DB Synced: ${dbSyncedAt} | Latest EA Reading: ${latestEaReadingAt}
@@ -1047,6 +1079,11 @@ ${roadRows}
 - **Parrett Estuary Stage (52163):** ${seaStage.toFixed(2)} mAOD
 - **Inland King's Sedgemoor Drain Stage (E9094):** ${dunballInlandStage.toFixed(2)} mAOD
 - **Hydrostatic Differential Head:** ${(dunballInlandStage - seaStage).toFixed(2)}m (${isTideLocked ? 'Sea stage higher than drain; gravity flapper closed to prevent estuarine backflow' : 'Inland stage higher than sea; gravity discharge active'})
+
+## Soil Moisture & Regional Chalk Borehole Context (OGL v3.0)
+- *UKCEH COSMOS-UK Caveat:* Last 10 days unchecked / subject to routine UKCEH QC (TADHM Tadham Moor excluded: inactive).
+${cosmosSummaryLines}
+${boreholeSummaryLines}
 
 ## Official Authorities & Emergency Information
 - Travel Somerset Road Closures & Live Traffic: https://www.travelsomerset.co.uk
@@ -1196,6 +1233,7 @@ const server = http.createServer(async (req, res) => {
         gauge_history_90d_weekly: snapshot.gauge_history_90d_weekly,
         gauge_period_totals: snapshot.gauge_period_totals,
         radar: radarSnapshot,
+        soil_groundwater_context: getSoilAndGroundwaterContext(db, { nowMs }),
         forecast: null
       };
 
@@ -1222,6 +1260,33 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+
+  // API Route: UKCEH COSMOS-UK Soil Moisture & EA Dorset Chalk Boreholes Context (Issue #96)
+  if (pathname === '/api/soil-groundwater' || pathname === '/api/soil-groundwater/') {
+    try {
+      const nowMs = Date.now();
+      const contextPayload = getSoilAndGroundwaterContext(db, { nowMs });
+      const validation = validateSoilGroundwaterContext(contextPayload);
+      if (!validation.valid) {
+        console.error('[Contract Violation] /api/soil-groundwater:', validation.errors);
+        if (validation.errors.some(e => e.includes('strictly prohibited'))) {
+          res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ status: 'error', message: 'Domain contract violation: prohibited keys' }));
+          return;
+        }
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600'
+      });
+      res.end(JSON.stringify(contextPayload));
+    } catch (err) {
+      console.error('[API Soil-Groundwater Error]', err);
+      res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ status: 'error', message: 'Failed to retrieve soil and groundwater context' }));
+    }
+    return;
+  }
 
   // API Route: List catchments
   if (pathname === '/api/catchments' || pathname === '/api/catchments/') {
@@ -1597,6 +1662,7 @@ const server = http.createServer(async (req, res) => {
       active_events: activeEvents,
       ea_warnings: eaWarningsSummary,
       rainfall_summary: rainfallSnapshot.rainfall_summary,
+      soil_groundwater_context: getSoilAndGroundwaterContext(db, { nowMs }),
       tidal_intelligence: tidalIntelligence,
       roads: roadNetwork,
       road_corridors: roadNetwork.corridors_list,
@@ -1720,7 +1786,7 @@ export async function gracefulShutdown(signal) {
 
   // Drain pending async sync tasks (up to 2500ms) [COND-SEC-04]
   const drainStart = Date.now();
-  while ((isSyncRunning || isWarningSyncActive()) && Date.now() - drainStart < 2500) {
+  while ((isSyncRunning || isWarningSyncActive() || isCosmosBoreholeSyncActive()) && Date.now() - drainStart < 2500) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
 
@@ -1764,5 +1830,7 @@ export {
   syncRainfallMeasure,
   ingestRainfallBatch,
   getRainfallMeasureIds,
-  getRainfallTelemetrySnapshot
+  getRainfallTelemetrySnapshot,
+  syncCosmosAndBoreholes,
+  getSoilAndGroundwaterContext
 };

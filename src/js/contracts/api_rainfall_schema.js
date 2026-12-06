@@ -24,6 +24,10 @@ import {
   assertNoForbiddenKeys,
   validate
 } from './schema_validator.js';
+import {
+  soilGroundwaterContextSchema,
+  validateSoilGroundwaterContext
+} from './cosmos_borehole_schema.js';
 
 export const RAINFALL_RATE_CATEGORIES = Object.freeze([
   'DRY',
@@ -238,6 +242,7 @@ export const apiRainfallSchema = object({
   }),
   stations: array(rainfallStationSchema),
   radar: optional(nullable(radarBlockSchema)),
+  soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
   forecast: optional(nullable(object({})))
 });
 
@@ -369,6 +374,10 @@ export function validateApiRainfallPayload(payload) {
         }
       }
     }
+  }
+
+  if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {
+    errors.push(...validateSoilGroundwaterContext(payload.soil_groundwater_context, 'api_rainfall.soil_groundwater_context').errors);
   }
 
   // Deep recursive ban on volumetric discharge keys [RULE-CALC-01]

@@ -185,6 +185,7 @@ Upstream tipping-bucket raingauge (TBR) telemetry provides early-warning catchme
 - **OGL v3.0 Stewardship (`[RULE-PROV-01]`):** All rainfall interval measurements (`mm`) are sourced directly from the UK Environment Agency Real Time flood monitoring API (`rainfall` measures) and republished under the **Open Government Licence v3.0 (OGL v3.0)** (*Contains Environment Agency information © Crown copyright and database right*).
 - **Ambient Environmental Sensors (`[RULE-ENT-01]`):** Raingauges are classified strictly as **ambient environmental sensors** providing meteorological context. They are **not** civil state-machine entities (`road`, `spillway`, `polder`, `tidal_gate`, `sluice`, `gauge`) and do not emit canonical infrastructure alerts or state transitions.
 - **No Volumetric Runoff or Discharge Inference (`[RULE-CALC-01]`):** Point rainfall depth (`mm`) does not measure soil moisture deficit, infiltration capacity, evapotranspiration, or open-channel rating curves. Inferring or reporting volumetric runoff or catchment discharge quantities (cubic metres per second) from millimetre rainfall totals is strictly prohibited.
+- **UKCEH COSMOS-UK Soil Moisture & EA Dorset Chalk Boreholes (OGL v3.0):** Daily soil moisture (`cosmos_vwc`, `%`), potential evaporation (`pe`, `mm/day`), and precipitation (`precip`, `mm`) from UKCEH COSMOS-UK sites `NWYKE` (North Wyke) and `SYDLG` (Sydling; `TADHM` Tadham Moor explicitly excluded due to inactive/empty feed), alongside live EA Dorset chalk boreholes (`44239` Kingston Russell, `44240` Delcombe Wood, `44237` Dickley Down, `44236` Doles Ash), are ingested as ambient environmental context under OGL v3.0. Mandatory UKCEH caveat: **Last 10 days unchecked / subject to routine UKCEH QC**. Contains UKCEH COSMOS-UK data © UK Centre for Ecology & Hydrology.
 
 ---
 
@@ -214,11 +215,13 @@ Upstream tipping-bucket raingauge (TBR) telemetry provides early-warning catchme
 ## 9. Open Source & Licensing
 
 - Upstream Hydrological Data: UK Environment Agency under the Open Government Licence v3.0 (OGL v3.0). Contains Environment Agency information © Crown copyright and database right.
+- Upstream Soil Moisture & Potential Evaporation: UK Centre for Ecology & Hydrology (UKCEH COSMOS-UK) under OGL v3.0. Contains UKCEH COSMOS-UK data © UK Centre for Ecology & Hydrology (last 10 days unchecked / subject to routine UKCEH QC).
 - Upstream Spatial Rain Radar: Contains Met Office data © British Crown copyright 2026, the Met Office, made available via the Registry of Open Data on AWS (`https://registry.opendata.aws/met-office-uk-radar-observations/`), licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). Adapted: clipped to Somerset and classified into intensity tiers; adapted radar outputs in the `/api/rainfall` `radar` block are licensed under CC BY-SA 4.0.
 - Platform Code & Schemas: Released under the Apache License 2.0.
 - Machine Endpoints:
   - JSON Status: https://floodtelemetry.uk/api/status
   - JSON Topology: https://floodtelemetry.uk/api/topology
   - JSON Rainfall & Radar: https://floodtelemetry.uk/api/rainfall
+  - JSON Soil & Borehole Context: https://floodtelemetry.uk/api/soil-groundwater
   - JSON Events: https://floodtelemetry.uk/api/events
   - Markdown Summary: https://floodtelemetry.uk/api/summary.md
