@@ -3121,17 +3121,20 @@ function formatOverviewSpongeMeta(saturation) {
   if (!saturation || typeof saturation !== 'object') return null;
   const days = Number(saturation.window_days_available) || 0;
   if (saturation.is_cold_start || typeof saturation.api_30_mm !== 'number' || !Number.isFinite(saturation.api_30_mm)) {
+    const tooltip = `Ground Wetness (API₃₀): ${days}/30 days observed (partial archive; paired with upland baseflow)`;
     return {
-      pillHtml: `<span class="sponge-inline-pill sponge-partial">🕒 Sponge: ${days}/30d (Cold start)</span>`,
-      tooltip: `Catchment Sponge (API₃₀): ${days}/30 days observed (cold start; paired with upland baseflow)`
+      pillHtml: `<span class="sponge-inline-pill sponge-partial" title="${escapeAttr(tooltip)}">🕒 Ground: Partial (${days}/30d)</span>`,
+      tooltip
     };
   }
   const regimeMeta = classifyApi30Regime(saturation.api_30_mm);
-  const mmRounded = Math.round(saturation.api_30_mm);
-  const partialTag = saturation.is_normalized ? ` • ${days}/30d` : '';
+  const plainBannerLabel = regimeMeta.code === 'SATURATED'
+    ? 'Ground: Saturated (rapid runoff)'
+    : (regimeMeta.code === 'MOIST' ? 'Ground: Wetting up' : 'Ground: Dry');
+  const tooltip = `Ground Wetness (API₃₀): ${regimeMeta.display_label} (${saturation.api_30_mm.toFixed(1)} mm, ${days}/30d) — ${regimeMeta.description}`;
   return {
-    pillHtml: `<span class="sponge-inline-pill ${escapeAttr(regimeMeta.badge_class)}">${escapeHTML(regimeMeta.icon)} Sponge: ${escapeHTML(regimeMeta.label)} (API₃₀ ${mmRounded} mm${escapeHTML(partialTag)})</span>`,
-    tooltip: `Catchment Sponge (API₃₀): ${regimeMeta.display_label} (${saturation.api_30_mm.toFixed(1)} mm, ${days}/30d) — ${regimeMeta.description}`
+    pillHtml: `<span class="sponge-inline-pill ${escapeAttr(regimeMeta.badge_class)}" title="${escapeAttr(tooltip)}">${escapeHTML(regimeMeta.icon)} ${escapeHTML(plainBannerLabel)}</span>`,
+    tooltip
   };
 }
 

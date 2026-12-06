@@ -340,17 +340,36 @@ test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badge
   updateBasinRainHeaderBadge(payload);
   updateRainfallSummaryBanner(payload);
 
-  assert.match(rainPill.title, /Catchment Sponge \(API₃₀\): Saturated \/ Hair-Trigger/);
+  assert.match(rainPill.title, /Ground Wetness \(API₃₀\): Saturated \/ Hair-Trigger/);
   assert.match(summaryText.innerHTML, /class="sponge-inline-pill sponge-saturated"/);
-  assert.match(summaryText.innerHTML, /Sponge: Saturated \(API₃₀ 62 mm\)/);
+  assert.match(summaryText.innerHTML, /Ground: Saturated \(rapid runoff\)/);
+  assert.ok(!/Sponge|API₃₀/.test(summaryText.innerHTML.replace(/title="[^"]*"/g, '')), 'Visible Overview banner pill must not contain Sponge or API₃₀ jargon');
   assert.ok(summaryBanner.className.includes('precip-moderate'));
+
+  // Check DRY and MOIST plain-English banner pills too
+  const dryPayload = {
+    ...payload,
+    catchment_saturation: { ...saturated, api_30_mm: 12.0, regime: 'DRY' }
+  };
+  updateRainfallSummaryBanner(dryPayload);
+  assert.match(summaryText.innerHTML, /Ground: Dry/);
+
+  const moistPayload = {
+    ...payload,
+    catchment_saturation: { ...saturated, api_30_mm: 35.0, regime: 'MOIST' }
+  };
+  updateRainfallSummaryBanner(moistPayload);
+  assert.match(summaryText.innerHTML, /Ground: Wetting up/);
 
   const html = renderCatchmentRainfallOverview(payload);
   assert.match(html, /id="rainfall-kpi-sponge"/);
+  assert.match(html, /Ground Wetness \(30-Day Index\)/);
   assert.match(html, /SATURATED/);
   assert.match(html, /62\.2 mm/);
-  assert.match(html, /30\/30d observed/);
-  assert.equal((html.match(/Sponge: Saturated \(62 mm\)/g) || []).length, 4, 'All 4 catchment zone rows must render a Sponge badge');
+  assert.match(html, /API₃₀ \(30\/30d observed\)/);
+  assert.equal((html.match(/Ground: Saturated \(62 mm\)/g) || []).length, 4, 'All 4 catchment zone rows must render a Ground Wetness badge');
+  assert.ok(!/Sponge:/.test(html), 'Zone rows must not render Sponge: jargon');
+  assert.match(html, /<span class="rz-key">24h<\/span>\s*<strong>22\.0 mm<\/strong>/);
 
   // UKCEH COSMOS-UK strip & mandatory QC caveat + TADHM exclusion
   assert.match(html, /Observed Soil Moisture \(UKCEH COSMOS-UK, OGL v3\.0\)/);
@@ -373,8 +392,8 @@ test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badge
     })
   };
   updateRainfallSummaryBanner(coldPayload);
-  assert.match(summaryText.innerHTML, /Sponge: 0\/30d \(Cold start\)/);
+  assert.match(summaryText.innerHTML, /Ground: Partial \(0\/30d\)/);
   const coldHtml = renderCatchmentRainfallOverview(coldPayload);
-  assert.match(coldHtml, /0\/30d Cold Start/);
+  assert.match(coldHtml, /Partial \(0\/30d\)/);
   assert.match(coldHtml, /Paired with upland baseflow \(52108 76\.19m \(base 76\.14m\) • 52116 20\.85m \(base 20\.75m\)\)/);
 });

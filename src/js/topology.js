@@ -115,7 +115,7 @@ let activeAreaFilter = null;
 // Node layout mapping for 1160x680 SVG viewBox (Geographically Calibrated Somerset Topology)
 const NODE_COORDINATES = {
   // Northern Terminus: Dunball Estuary & King's Sedgemoor Drain (Tier 1: y = 70 to 110)
-  '52163': { x: 300, y: 70,  labelPos: 'left' },   // Dunball Tidal Outfall (Parrett Estuary terminus)
+  '52163': { x: 320, y: 74,  labelPos: 'top' },    // Dunball Tidal Outfall (Parrett Estuary terminus)
   'E9094': { x: 440, y: 70,  labelPos: 'top' },    // Dunball Inland KSD Outfall (Discharges into Estuary)
   'E9531': { x: 640, y: 110, labelPos: 'top' },    // Bradney (King's Sedgemoor Drain)
   '52157': { x: 770, y: 200, labelPos: 'right' },  // Beerwall Upstream (Greylake / Mid-Sowy Relief)
@@ -143,7 +143,7 @@ const NODE_COORDINATES = {
   '52120': { x: 800, y: 420, labelPos: 'right' },  // Huish Episcopi PS (River Yeo Gateway, East of Langport)
   '52112': { x: 970, y: 445, labelPos: 'bottom' }, // Ilchester (Mid River Yeo)
   '52113': { x: 1045, y: 360, labelPos: 'top' },   // Weston Bampfylde (River Cam, local datum)
-  '52117': { x: 965, y: 545, labelPos: 'left' },   // Pen Mill (Yeovil, Upper River Yeo, local datum)
+  '52117': { x: 992, y: 550, labelPos: 'left' },   // Pen Mill (Yeovil, Upper River Yeo, local datum)
   '52130': { x: 930, y: 625, labelPos: 'left' },   // Chetnole (River Wriggle)
   '52121': { x: 1075, y: 590, labelPos: 'top' },   // Sherborne Lake (Upper River Yeo)
   '52233': { x: 680, y: 355, labelPos: 'top' },    // Monk's Leaze Clyse Upstream (Parrett at Langport)
@@ -826,8 +826,8 @@ function renderSVGNetwork() {
     <g class="geographic-anchors" aria-hidden="true">
       <!-- Bridgwater Bay / Bristol Channel (Sea Outfall) -->
       <g class="geographic-anchor">
-        <text x="130" y="48" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">🌊 BRIDGWATER BAY / BRISTOL CHANNEL</text>
-        <text x="130" y="60" fill="#64748b" font-size="8" font-weight="500">Tidal Estuary Outfall (Dunball Macro-Tidal Gates)</text>
+        <text x="24" y="38" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">🌊 BRIDGWATER BAY / BRISTOL CHANNEL</text>
+        <text x="24" y="50" fill="#64748b" font-size="8" font-weight="500">Tidal Estuary Outfall (Dunball Macro-Tidal Gates)</text>
       </g>
       <!-- Bridgwater Corridor -->
       <g class="geographic-anchor">
@@ -993,7 +993,7 @@ function renderSVGNetwork() {
         </g>
       `;
     } else if (edge.type === 'polder_overflow' || (edge.from === '52127' && edge.to === '52159')) {
-      const bX = 516, bY = 310, bW = 148;
+      const bX = 544, bY = 322, bW = 148;
       const bLabel = isFlowActive ? '▲ Athelney Cascade Active 7.35m' : 'Athelney Spillway 7.35m (Cuts Rd)';
       const bBg = isFlowActive ? 'rgba(127, 29, 29, 0.95)' : 'rgba(15, 23, 42, 0.92)';
       const bStroke = isFlowActive ? '#ef4444' : '#475569';
@@ -1077,13 +1077,14 @@ function renderSVGNetwork() {
     : (TOPOLOGY_NETWORK_CONFIG.upland_rainfall_origins || []);
 
   const placedLabelBoxes = [
-    { x: 130, y: 38, w: 180, h: 26 },
+    { x: 24, y: 26, w: 225, h: 32 },
     { x: 215, y: 145, w: 90, h: 26 },
     { x: 460, y: 258, w: 95, h: 26 },
     { x: 195, y: 455, w: 80, h: 26 },
     { x: 705, y: 385, w: 80, h: 26 },
     { x: 745, y: 470, w: 80, h: 26 },
     { x: 365, y: 335, w: 75, h: 24 },
+    { x: 470, y: 313, w: 148, h: 18 },
     { x: 677, y: 133, w: 142, h: 18 },
     ...uplandOrigins
       .filter(o => o && o.svg_anchor)
@@ -1223,7 +1224,7 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
     let boxY = coord.y + 16;
 
     if (pos === 'top') {
-      const topExtra = isUncalibratedRel ? 16 : 0;
+      const topExtra = isUncalibratedRel ? 24 : 0;
       line1Y = coord.y - (labelParts.line2 ? 42 : 30) - topExtra;
       line2Y = coord.y - 30 - topExtra;
       stageY = coord.y - 18 - topExtra;
@@ -1302,7 +1303,7 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
   let stageY = coord.y + (labelParts.line2 ? 51 : 39);
   let textAnchor = 'middle';
   if (preferred === 'top') {
-    const topExtra = isUncalibratedRel ? 16 : 0;
+    const topExtra = isUncalibratedRel ? 24 : 0;
     line1Y = coord.y - (labelParts.line2 ? 42 : 30) - topExtra;
     line2Y = coord.y - 30 - topExtra;
     stageY = coord.y - 18 - topExtra;
@@ -2648,7 +2649,7 @@ function getCatchmentLabel(c) {
   return 'Somerset Catchment';
 }
 
-export function getInspectorNarrative(node, stage, crest) {
+export function getInspectorNarrative(node, stage, crest, options = {}) {
   const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
   if (isUncalibratedRel) {
     const unit = node.unit || STATION_REGISTRY[node.id]?.stage_unit || 'm';
@@ -2693,7 +2694,9 @@ export function getInspectorNarrative(node, stage, crest) {
   if (node.status === 'SLACK_RESTRICTED') {
     return `CLOSED BY TIDE: Sea level in the Parrett Estuary is higher than the inland drain, pushing the one-way outfall doors shut until the tide drops.`;
   }
-  return `NOMINAL / SECURE: Telemetry is live & active (96 readings synced today). River stage (${stageStr}) is in steady summer baseflow, securely below the alert threshold (${crestStr}).`;
+  const regime = options.seasonalRegime || getSeasonalRegime();
+  const baseflowPhrase = regime.isSummer ? 'steady summer baseflow' : 'steady winter baseflow';
+  return `NOMINAL / SECURE: Telemetry is live & active (96 readings synced today). River stage (${stageStr}) is in ${baseflowPhrase}, securely below the alert threshold (${crestStr}).`;
 }
 
 function formatPolderPumpSummary(stage, def, stationName, pumpCount, isSummer) {

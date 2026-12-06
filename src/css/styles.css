@@ -346,6 +346,10 @@ h1 {
   border: 1px solid rgba(251, 191, 36, 0.3);
 }
 
+.gt-relative-age:empty {
+  display: none;
+}
+
 .gt-sync-status {
   font-size: 0.8rem;
   color: #94a3b8;
@@ -3894,6 +3898,20 @@ svg.inspector-sparkline-svg {
     display: none !important;
   }
 
+  .svg-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .zoom-controls-overlay {
+    position: static;
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    box-shadow: none;
+  }
+
   .time-preset-group {
     width: 100%;
     justify-content: space-between;
@@ -4022,6 +4040,20 @@ svg.inspector-sparkline-svg {
 
   .nav-btn-kofi {
     display: none !important;
+  }
+
+  .svg-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .zoom-controls-overlay {
+    position: static;
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    box-shadow: none;
   }
 
   .time-preset-group {
@@ -6533,7 +6565,7 @@ a.basin-rain-pill:focus-visible {
 
 .rainfall-summary-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 0.65rem;
   margin-bottom: 1rem;
 }
@@ -6690,6 +6722,7 @@ a.basin-rain-pill:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.3rem;
 }
 
 .rainfall-zone-stat.is-focus {
@@ -7068,6 +7101,12 @@ a.basin-rain-pill:focus-visible {
   .rainfall-summary-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .rainfall-kpi-sponge:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+  .rainfall-kpi-sponge:nth-child(3n + 2) {
+    grid-column: span 2;
+  }
 }
 
 @media (max-width: 900px) {
@@ -7080,8 +7119,11 @@ a.basin-rain-pill:focus-visible {
   .rainfall-summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .rainfall-kpi-sponge {
+  .rainfall-kpi-sponge:nth-child(odd) {
     grid-column: 1 / -1;
+  }
+  .rainfall-kpi-sponge:nth-child(even) {
+    grid-column: span 1;
   }
   .rainfall-cosmos-grid {
     grid-template-columns: 1fr;

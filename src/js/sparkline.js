@@ -1047,7 +1047,7 @@ export function bindSparklineEvents(container = document, options = {}) {
       banner.classList.remove('active-inspection');
       if (badge) badge.innerText = '📡 REAL-TIME STREAM';
       if (timeDisplay) timeDisplay.innerText = 'Showing latest live telemetry across all catchments';
-      if (ageDisplay) ageDisplay.innerText = '';
+      if (ageDisplay) ageDisplay.textContent = '';
       if (syncStatus) syncStatus.innerText = '💡 Hover over or scrub any sparkline to inspect synchronized crosshair';
       return;
     }

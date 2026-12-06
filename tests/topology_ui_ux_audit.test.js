@@ -775,7 +775,7 @@ test('UI/UX Audit 6.1 (Issue #5): Geographic Reference Anchors rendered with zer
 
   // 3. Anchors pre-seeded into collision detector
   assert.ok(
-    topologyJs.includes('placedLabelBoxes = [') && topologyJs.includes('{ x: 130, y: 38,'),
+    topologyJs.includes('placedLabelBoxes = [') && topologyJs.includes('{ x: 24, y: 26,'),
     'Geographic anchors must be registered in placedLabelBoxes to guarantee zero label collisions'
   );
 });
@@ -1428,4 +1428,29 @@ test('UI/UX Audit 9.1 (Issue #90): 1160x680 SVG viewport, Penpot layout parity, 
   assert.ok(appJs.includes('REL &bull; No mAOD') || appJs.includes('REL • No mAOD'), 'app.js must display relative-datum disclosure pill in feeder rows');
   const inspectBtnRule = stylesCss.match(/\.tributary-step-inspect-btn\s*\{[\s\S]*?\}/);
   assert.ok(inspectBtnRule && inspectBtnRule[0].includes('min-height: 44px;') && inspectBtnRule[0].includes('min-width: 44px;'), '.tributary-step-inspect-btn must enforce 44x44px touch target');
+});
+
+test('UI/UX Audit (Polish): Seasonal baseflow inspector narrative, empty status pill hidden, and mobile zoom toolbar docked', async () => {
+  const { getInspectorNarrative } = await import('../src/js/topology.js');
+  const { getSeasonalRegime } = await import('../src/js/hydro_engine.js');
+
+  const winterText = getInspectorNarrative(
+    { id: '52118', node_type: 'spillway', status: 'SECURE' },
+    5.97,
+    7.45,
+    { seasonalRegime: getSeasonalRegime(new Date('2026-12-06T12:00:00Z')) }
+  );
+  assert.match(winterText, /steady winter baseflow/);
+  assert.doesNotMatch(winterText, /steady summer baseflow/);
+
+  const summerText = getInspectorNarrative(
+    { id: '52118', node_type: 'spillway', status: 'SECURE' },
+    5.97,
+    7.45,
+    { seasonalRegime: getSeasonalRegime(new Date('2026-07-15T12:00:00Z')) }
+  );
+  assert.match(summerText, /steady summer baseflow/);
+
+  assert.match(stylesCss, /\.gt-relative-age:empty\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(stylesCss, /@media\s*\(max-width:\s*640px\)[\s\S]*?\.zoom-controls-overlay\s*\{[\s\S]*?position:\s*static;/);
 });

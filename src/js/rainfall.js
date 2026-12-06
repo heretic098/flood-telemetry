@@ -332,7 +332,7 @@ function renderCatchmentZoneRow(zoneId, zoneData, primaryKeys = ['6h', '24h'], p
   const focusKeys = period !== '24h' ? [...primaryKeys, period] : primaryKeys;
   const metricsHtml = windows.map((w) => {
     const isFocus = focusKeys.includes(w.key);
-    const displayVal = allStale ? '—' : `${w.val.toFixed(1)}mm`;
+    const displayVal = allStale ? '—' : `${w.val.toFixed(1)} mm`;
     return `
       <span class="rainfall-zone-stat${isFocus ? ' is-focus' : ''}">
         <span class="rz-key">${w.key}</span>
@@ -357,11 +357,12 @@ function renderCatchmentZoneRow(zoneId, zoneData, primaryKeys = ['6h', '24h'], p
   if (zoneSaturation && typeof zoneSaturation === 'object') {
     const zDays = Number(zoneSaturation.observed_days) || 0;
     if (zoneSaturation.is_cold_start || typeof zoneSaturation.api_30_mm !== 'number' || !Number.isFinite(zoneSaturation.api_30_mm)) {
-      spongeBadgeHtml = `<span class="rainfall-zone-badge sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days; regime suppressed below 7 days)">🕒 Sponge: ${zDays}/30d</span>`;
+      spongeBadgeHtml = `<span class="rainfall-zone-badge sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days; regime suppressed below 7 days)">🕒 Ground: Partial (${zDays}/30d)</span>`;
     } else {
       const zMeta = classifyApi30Regime(zoneSaturation.api_30_mm);
+      const zoneGroundLabel = zMeta.code === 'MOIST' ? 'Wetting up' : zMeta.label;
       const partialNote = zoneSaturation.is_normalized ? ` • ${zDays}/30d` : '';
-      spongeBadgeHtml = `<span class="rainfall-zone-badge ${escapeAttr(zMeta.badge_class)}" title="${escapeAttr(zMeta.display_label)} (API₃₀ ${zoneSaturation.api_30_mm.toFixed(1)} mm across ${zDays}/30 valid days)">${escapeHTML(zMeta.icon)} Sponge: ${escapeHTML(zMeta.label)} (${Math.round(zoneSaturation.api_30_mm)} mm${escapeHTML(partialNote)})</span>`;
+      spongeBadgeHtml = `<span class="rainfall-zone-badge ${escapeAttr(zMeta.badge_class)}" title="${escapeAttr(zMeta.display_label)} (API₃₀ ${zoneSaturation.api_30_mm.toFixed(1)} mm across ${zDays}/30 valid days)">${escapeHTML(zMeta.icon)} Ground: ${escapeHTML(zoneGroundLabel)} (${Math.round(zoneSaturation.api_30_mm)} mm${escapeHTML(partialNote)})</span>`;
     }
   }
 
@@ -422,27 +423,27 @@ function renderCatchmentSpongeKpiTile(saturation) {
 
     return `
       <div class="rainfall-kpi-tile rainfall-kpi-sponge sponge-partial" id="rainfall-kpi-sponge">
-        <span class="rainfall-kpi-label">${renderJargonTerm('Catchment Sponge', 'Catchment Sponge (API₃₀)')}</span>
-        <strong class="rainfall-kpi-value">🕒 ${days}/30d Cold Start</strong>
-        <span class="rainfall-kpi-sub">${days}/30 days available • Paired with upland baseflow (${escapeHTML(tText)} • ${escapeHTML(pText)})</span>
+        <span class="rainfall-kpi-label">${renderJargonTerm('Catchment Sponge', 'Ground Wetness (30-Day Index)')}</span>
+        <strong class="rainfall-kpi-value">🕒 Partial (${days}/30d)</strong>
+        <span class="rainfall-kpi-sub">API₃₀ requires 7+ days (${days}/30d available) • Paired with upland baseflow (${escapeHTML(tText)} • ${escapeHTML(pText)})</span>
       </div>
     `;
   }
 
   const regimeMeta = classifyApi30Regime(sat.api_30_mm);
-  const regimeBadgeText = regimeMeta.code === 'MOIST' ? 'MOIST / PRIMED' : regimeMeta.code;
+  const regimeBadgeText = regimeMeta.code === 'MOIST' ? 'WETTING UP' : regimeMeta.code;
   const covText = sat.is_normalized
     ? `${days}/30d observed (normalized)`
     : `${days}/30d observed`;
 
   return `
     <div class="rainfall-kpi-tile rainfall-kpi-sponge ${escapeAttr(regimeMeta.badge_class)}" id="rainfall-kpi-sponge">
-      <span class="rainfall-kpi-label">${renderJargonTerm('Catchment Sponge', 'Catchment Sponge (API₃₀)')}</span>
+      <span class="rainfall-kpi-label">${renderJargonTerm('Catchment Sponge', 'Ground Wetness (30-Day Index)')}</span>
       <strong class="rainfall-kpi-value">
         <span class="sponge-regime-pill ${escapeAttr(regimeMeta.badge_class)}">${escapeHTML(regimeMeta.icon)} ${escapeHTML(regimeBadgeText)}</span>
         <span class="sponge-mm-val">${sat.api_30_mm.toFixed(1)} mm</span>
       </strong>
-      <span class="rainfall-kpi-sub">${escapeHTML(regimeMeta.description)} • ${escapeHTML(covText)}</span>
+      <span class="rainfall-kpi-sub">${escapeHTML(regimeMeta.description)} • API₃₀ (${escapeHTML(covText)})</span>
     </div>
   `;
 }

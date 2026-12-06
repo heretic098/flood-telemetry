@@ -46,8 +46,8 @@ export const JARGON_DEFINITIONS = {
   },
   'Catchment Sponge': {
     term: 'Catchment Sponge',
-    title: 'Catchment Sponge (API₃₀ Ground Wetness Index)',
-    definition: 'A 30-day rolling rainfall memory index (k = 0.90) built purely from observed Environment Agency tipping-bucket raingauges (OGL v3.0). Below 25 mm is Dry (ground absorbing rain); 25 to 50 mm is Moist (primed); 50 mm or more is Saturated (rapid river response). Measures prior rainfall only — never river discharge.'
+    title: 'Ground Wetness (30-Day API₃₀ Index)',
+    definition: 'A 30-day rolling rainfall memory index (API₃₀, k = 0.90) built purely from observed Environment Agency tipping-bucket raingauges (OGL v3.0). Below 25 mm is Dry (ground absorbing rain); 25 to 50 mm is Wetting up (primed); 50 mm or more is Saturated (rapid runoff). Measures prior rainfall only — never river discharge.'
   },
   'Catchment Lag': {
     term: 'Catchment Lag',
