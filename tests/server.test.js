@@ -2,13 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { server, tigrisArchiveStore } from '../server.js';
+import { startMockEaService } from './helpers/mock_ea_service.js';
+
+// Hermetic clean-room fixture ([RULE-TEST-02]): the server opens a throwaway SQLite file (never the
+// developer's telemetry.db), and every outbound EA call is redirected to a loopback mock.
+// These must be set before server.js is imported because it opens its DB at module load.
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'server-test-'));
+process.env.TEST_DB_PATH = path.join(tmpDir, 'telemetry.db');
+process.env.CAMERA_BUFFER_DIR = path.join(tmpDir, 'camera_buffer');
+
+const eaMock = await startMockEaService();
+const realFetch = globalThis.fetch;
+globalThis.fetch = eaMock.fetch;
+
+const { server, db, tigrisArchiveStore, syncAllTelemetry } = await import('../server.js');
+const {
+  validateApiStatusPayload,
+  validateApiTopologyPayload,
+  validateApiHistoryPayload
+} = await import('../src/js/contracts/index.js');
+tigrisArchiveStore.fallbackDir = path.join(tmpDir, 'archive');
 
 let testPort;
 let baseUrl;
 
 test.before(async () => {
+  // Seed deterministic fixtures from the mock EA feed so contract tests run against populated data.
+  await syncAllTelemetry(null, eaMock.fetch);
   await new Promise((resolve) => {
     server.listen(0, () => {
       testPort = server.address().port;
@@ -22,6 +44,18 @@ test.after(async () => {
   await new Promise((resolve) => {
     server.close(resolve);
   });
+  globalThis.fetch = realFetch;
+  await eaMock.close();
+  try { db.close(); } catch { /* already closed */ }
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('Hermetic fixture: server runs on the ephemeral TEST_DB_PATH database, not a developer database', () => {
+  assert.equal(path.resolve(db.name), path.resolve(process.env.TEST_DB_PATH));
+  assert.ok(path.resolve(db.name).startsWith(path.resolve(os.tmpdir())));
+  const seeded = db.prepare('SELECT COUNT(*) AS n FROM telemetry').get().n;
+  assert.ok(seeded > 0, 'fixture must have been seeded from the mock EA service');
+  assert.ok(eaMock.requests.length > 0, 'seeding must go through the mock, never the real EA API');
 });
 
 function httpGet(path, headers = {}) {
@@ -377,8 +411,45 @@ test('Static HTML injects versioned asset tags and ES module importmap matching 
   }
 });
 
+test('Contracts: live /api/status, /api/topology and /api/history responses satisfy their schemas', async () => {
+  const bodies = {};
+  for (const route of ['/api/status', '/api/topology', '/api/history?range=24h']) {
+    const res = await httpGet(route);
+    assert.equal(res.status, 200, `${route} must return 200`);
+    assert.ok(res.headers['content-type'].includes('application/json'), `${route} must be JSON`);
+    bodies[route] = JSON.parse(res.body);
+  }
 
+  const status = validateApiStatusPayload(bodies['/api/status']);
+  assert.deepEqual(status.errors, [], '/api/status violates its contract');
+  assert.equal(status.valid, true);
 
+  const topology = validateApiTopologyPayload(bodies['/api/topology']);
+  assert.deepEqual(topology.errors, [], '/api/topology violates its contract');
+  assert.equal(topology.valid, true);
 
+  const history = validateApiHistoryPayload(bodies['/api/history?range=24h']);
+  assert.deepEqual(history.errors, [], '/api/history violates its contract');
+  assert.equal(history.valid, true);
+  assert.ok(history.valid && bodies['/api/history?range=24h'].total_records > 0, 'seeded history must be non-empty');
+});
 
+test('Contracts: schema validators reject a violating payload (guards against vacuous passes)', () => {
+  assert.equal(validateApiStatusPayload({ status: 'ok', discharge_m3s: 12 }).valid, false);
+  assert.equal(validateApiTopologyPayload({}).valid, false);
+  assert.equal(validateApiHistoryPayload({ status: 'ok', measures: 'nope' }).valid, false);
+});
 
+test('Legal footer [AMEND-LEGAL-04]: every key page carries OGL v3.0 Crown copyright, Travel Somerset and Apache-2.0 notices', async () => {
+  const pages = ['/', '/topology.html', '/roads.html', '/methodology.html'];
+  for (const page of pages) {
+    const res = await httpGet(page);
+    assert.equal(res.status, 200, `${page} must return 200`);
+    const body = res.body;
+    assert.match(body, /Contains Environment Agency data (&copy;|©) Crown copyright and database right/, `${page} must carry the EA Crown copyright notice`);
+    assert.ok(body.includes('Open Government Licence v3.0'), `${page} must name Open Government Licence v3.0`);
+    assert.ok(body.includes('https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/'), `${page} must link the OGL v3.0 text`);
+    assert.ok(body.includes('https://www.travelsomerset.co.uk'), `${page} must link Travel Somerset for official road closures`);
+    assert.match(body, /Apache[- ]2\.0/, `${page} must identify the Apache-2.0 source licence`);
+  }
+});

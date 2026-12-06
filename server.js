@@ -77,7 +77,8 @@ const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'src');
 const PARTIALS_DIR = path.join(PUBLIC_DIR, 'partials');
-const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'telemetry.db');
+// TEST_DB_PATH (ephemeral test fixture, [RULE-TEST-02]) takes precedence over DB_PATH.
+const DB_PATH = process.env.TEST_DB_PATH || process.env.DB_PATH || path.join(__dirname, 'telemetry.db');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8')).version || '1.0.0';
 const ASSET_VERSION = encodeURIComponent(APP_VERSION);
 
@@ -566,6 +567,20 @@ export async function syncBackfillTelemetry(dbInstance = db, measures = null, fe
   return totalInserted;
 }
 
+/** Upper bound for any single upstream EA request, so a hung socket can never wedge the sync loop. */
+export const EA_FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * Wraps a fetch implementation so every outbound EA request carries an AbortSignal timeout
+ * (combined with any caller-supplied signal, whichever fires first). Aborts also cover stalled response bodies.
+ */
+function withEaTimeout(fetchFn, timeoutMs = EA_FETCH_TIMEOUT_MS) {
+  return (url, init = {}) => fetchFn(url, {
+    ...init,
+    signal: init.signal ? globalThis.AbortSignal.any([init.signal, globalThis.AbortSignal.timeout(timeoutMs)]) : globalThis.AbortSignal.timeout(timeoutMs)
+  });
+}
+
 export async function syncMeasure(measureId, limit = 96, fetchFn = globalThis.fetch, dbInstance = db) {
   if (isRainfallMeasureId(measureId)) {
     return syncRainfallMeasure(measureId, limit, fetchFn, dbInstance);
@@ -633,32 +648,33 @@ export function resetIncompleteSyncCooldown() {
   lastIncompleteSyncAttemptMs = 0;
 }
 
-export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThis.fetch) {
+export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThis.fetch, dbInstance = db, options = {}) {
   if (isSyncRunning) {
     console.log('[SQLite Ingest] Sync already in progress, skipping concurrent run.');
     return;
   }
   isSyncRunning = true;
+  const guardedFetch = withEaTimeout(fetchFn, options.timeoutMs ?? EA_FETCH_TIMEOUT_MS);
   try {
     const isBackfill = shouldTriggerBackfill();
     const limit = overrideLimit || (isBackfill ? 2688 : 96);
     const rainfallMeasureIds = getRainfallMeasureIds();
     const rainfallLimit = overrideLimit || (isBackfill ? 2688 : DEFAULT_RAINGAUGE_SYNC_LIMIT);
     await Promise.all([
-      ...MEASURE_IDS.map(id => syncMeasure(id, limit, fetchFn)),
-      ...rainfallMeasureIds.map(id => syncMeasure(id, rainfallLimit, fetchFn))
+      ...MEASURE_IDS.map(id => syncMeasure(id, limit, guardedFetch, dbInstance)),
+      ...rainfallMeasureIds.map(id => syncMeasure(id, rainfallLimit, guardedFetch, dbInstance))
     ]);
 
     // Process canonical telemetry events & correlate camera keyframes (Issue #23)
     try {
-      const stored = getStoredTelemetry();
-      const decisions = processTelemetryEvents(db, stored);
+      const stored = getStoredTelemetry(dbInstance);
+      const decisions = processTelemetryEvents(dbInstance, stored);
       if (cameraBufferWorker) {
-        await correlateEventDecisions(db, decisions, {
+        await correlateEventDecisions(dbInstance, decisions, {
           bufferWorker: cameraBufferWorker,
           archiveStore: tigrisArchiveStore
         });
-        await backfillPendingEventSequences(db, {
+        await backfillPendingEventSequences(dbInstance, {
           bufferWorker: cameraBufferWorker,
           archiveStore: tigrisArchiveStore
         });
@@ -669,7 +685,7 @@ export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThi
 
     // Process EA Flood Alerts & Warnings (Issue #39)
     try {
-      await pollAndProcessEAWarnings(db, fetchFn);
+      await pollAndProcessEAWarnings(dbInstance, guardedFetch);
     } catch (warnErr) {
       console.warn('[EA Warning Manager Warning] Failed to sync warnings:', warnErr.message);
     }
@@ -678,8 +694,8 @@ export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThi
   }
 }
 
-function getStoredTelemetry() {
-  const rows = db.prepare('SELECT measure_id, readings_json, updated_at FROM telemetry').all();
+function getStoredTelemetry(dbInstance = db) {
+  const rows = dbInstance.prepare('SELECT measure_id, readings_json, updated_at FROM telemetry').all();
   const measures = {};
   const measures_summary = {};
   let latestDbUpdate = null;
