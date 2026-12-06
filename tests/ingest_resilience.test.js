@@ -230,3 +230,24 @@ test('a hung upstream releases the sync lock so overlapping runs are skipped, th
 test('no unhandled promise rejections escaped any adverse scenario', () => {
   assert.deepEqual(unhandled, []);
 });
+
+test('EA fetch timeout tiers: 10s live, 30s bulk backfill, explicit override wins', async () => {
+  const { resolveEaFetchTimeoutMs, EA_FETCH_TIMEOUT_MS, EA_BULK_FETCH_TIMEOUT_MS } = await import('../server.js');
+  assert.equal(EA_FETCH_TIMEOUT_MS, 10_000);
+  assert.equal(EA_BULK_FETCH_TIMEOUT_MS, 30_000);
+  assert.equal(resolveEaFetchTimeoutMs(96), 10_000, 'routine stage poll');
+  assert.equal(resolveEaFetchTimeoutMs(192), 10_000, 'routine rainfall poll');
+  assert.equal(resolveEaFetchTimeoutMs(2688), 30_000, 'bulk backfill pull');
+  assert.equal(resolveEaFetchTimeoutMs(2688, 250), 250, 'explicit timeoutMs overrides tiering');
+  assert.equal(resolveEaFetchTimeoutMs(96, 0), 10_000, 'non-positive override is ignored');
+});
+
+test('bulk-limit sync still aborts a hung upstream when an explicit timeoutMs is given', async () => {
+  const d = freshDb();
+  ea.setScenario('timeout');
+  const started = Date.now();
+  await assert.doesNotReject(syncAllTelemetry(2688, ea.fetch, d, { timeoutMs: SYNC_TIMEOUT_MS }));
+  assert.ok(Date.now() - started < MAX_SYNC_WALL_MS);
+  assert.equal(snapshot(d).telemetry.length, 0);
+  d.close();
+});

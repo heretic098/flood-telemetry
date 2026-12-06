@@ -569,6 +569,15 @@ export async function syncBackfillTelemetry(dbInstance = db, measures = null, fe
 
 /** Upper bound for any single upstream EA request, so a hung socket can never wedge the sync loop. */
 export const EA_FETCH_TIMEOUT_MS = 10_000;
+/** Larger allowance for bulk backfill pulls (e.g. 2,688 readings per measure). */
+export const EA_BULK_FETCH_TIMEOUT_MS = 30_000;
+const EA_BULK_LIMIT_THRESHOLD = DEFAULT_RAINGAUGE_SYNC_LIMIT; // largest routine live pull (192); above that is a bulk backfill
+
+/** Picks the per-request timeout: explicit override, else 30s for bulk limits, else 10s. */
+export function resolveEaFetchTimeoutMs(limit, explicitTimeoutMs) {
+  if (Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) return explicitTimeoutMs;
+  return limit > EA_BULK_LIMIT_THRESHOLD ? EA_BULK_FETCH_TIMEOUT_MS : EA_FETCH_TIMEOUT_MS;
+}
 
 /**
  * Wraps a fetch implementation so every outbound EA request carries an AbortSignal timeout
@@ -654,12 +663,12 @@ export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThi
     return;
   }
   isSyncRunning = true;
-  const guardedFetch = withEaTimeout(fetchFn, options.timeoutMs ?? EA_FETCH_TIMEOUT_MS);
   try {
     const isBackfill = shouldTriggerBackfill();
     const limit = overrideLimit || (isBackfill ? 2688 : 96);
     const rainfallMeasureIds = getRainfallMeasureIds();
     const rainfallLimit = overrideLimit || (isBackfill ? 2688 : DEFAULT_RAINGAUGE_SYNC_LIMIT);
+    const guardedFetch = withEaTimeout(fetchFn, resolveEaFetchTimeoutMs(Math.max(limit, rainfallLimit), options.timeoutMs));
     await Promise.all([
       ...MEASURE_IDS.map(id => syncMeasure(id, limit, guardedFetch, dbInstance)),
       ...rainfallMeasureIds.map(id => syncMeasure(id, rainfallLimit, guardedFetch, dbInstance))
