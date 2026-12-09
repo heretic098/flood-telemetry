@@ -327,7 +327,8 @@ export function getCatchmentSaturationSnapshot(dbInstance, options = {}) {
 
   const nowDate = new Date(nowMs);
   const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
-  const since31dDate = new Date(todayUtcMs - 30 * 86400000).toISOString().slice(0, 10);
+  // Fetch 60d lookback so every point in the 30-day rolling daily_series has full 30-day API_30 history
+  const since60dDate = new Date(todayUtcMs - 59 * 86400000).toISOString().slice(0, 10);
 
   let stationDailyRows = [];
   if (dbInstance && typeof dbInstance.prepare === 'function') {
@@ -343,7 +344,7 @@ export function getCatchmentSaturationSnapshot(dbInstance, options = {}) {
           AND rainfall_mm >= 0
           AND rainfall_mm <= 100
         GROUP BY measure_id, substr(date_time, 1, 10)
-      `).all(since31dDate, upperBoundIso);
+      `).all(since60dDate, upperBoundIso);
     } catch {
       stationDailyRows = [];
     }

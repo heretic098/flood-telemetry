@@ -3123,17 +3123,19 @@ function formatOverviewSpongeMeta(saturation) {
   if (saturation.is_cold_start || typeof saturation.api_30_mm !== 'number' || !Number.isFinite(saturation.api_30_mm)) {
     const tooltip = `Ground Wetness (API₃₀): ${days}/30 days observed (partial archive; paired with upland baseflow)`;
     return {
-      pillHtml: `<span class="sponge-inline-pill sponge-partial" title="${escapeAttr(tooltip)}">🕒 Ground: Partial (${days}/30d)</span>`,
+      pillHtml: `<a href="/rainfall.html#rainfall-history-section" class="sponge-inline-pill sponge-partial" title="${escapeAttr(tooltip)}">🕒 Ground: Partial (${days}/30d)</a>`,
       tooltip
     };
   }
   const regimeMeta = classifyApi30Regime(saturation.api_30_mm);
-  const plainBannerLabel = regimeMeta.code === 'SATURATED'
-    ? 'Ground: Saturated (rapid runoff)'
-    : (regimeMeta.code === 'MOIST' ? 'Ground: Wetting up' : 'Ground: Dry');
+  const plainBannerLabel = regimeMeta.code === 'WATERLOGGED'
+    ? 'Ground: Waterlogged (rapid runoff)'
+    : (regimeMeta.code === 'SATURATED'
+      ? 'Ground: Saturated (rapid runoff)'
+      : (regimeMeta.code === 'MOIST' ? 'Ground: Wetting up' : 'Ground: Dry'));
   const tooltip = `Ground Wetness (API₃₀): ${regimeMeta.display_label} (${saturation.api_30_mm.toFixed(1)} mm, ${days}/30d) — ${regimeMeta.description}`;
   return {
-    pillHtml: `<span class="sponge-inline-pill ${escapeAttr(regimeMeta.badge_class)}" title="${escapeAttr(tooltip)}">${escapeHTML(regimeMeta.icon)} ${escapeHTML(plainBannerLabel)}</span>`,
+    pillHtml: `<a href="/rainfall.html#rainfall-history-section" class="sponge-inline-pill ${escapeAttr(regimeMeta.badge_class)}" title="${escapeAttr(tooltip)}">${escapeHTML(regimeMeta.icon)} ${escapeHTML(plainBannerLabel)}</a>`,
     tooltip
   };
 }
@@ -3185,11 +3187,11 @@ export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null
   const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
   const sponge = formatOverviewSpongeMeta(sat);
   const spongeCue = sponge ? ` ${sponge.pillHtml}` : '';
-  if (meta.isAllStale) {
-    textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}${spongeCue}`;
-    return;
-  }
-  textEl.innerHTML = `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}${spongeCue}`;
+  const mainHref = '/rainfall.html';
+  const mainContent = meta.isAllStale
+    ? `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}`
+    : `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}`;
+  textEl.innerHTML = `<a href="${mainHref}" class="rainfall-banner-main-link">${mainContent}</a>${spongeCue}`;
 }
 
 if (typeof document !== 'undefined') {

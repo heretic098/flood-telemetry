@@ -4315,15 +4315,32 @@ svg.inspector-sparkline-svg {
 .rainfall-banner-text {
   display: inline-flex;
   align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.rainfall-banner-main-link {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
   gap: 0.35rem;
   flex-wrap: wrap;
 }
 
+.rainfall-banner-main-link:hover {
+  text-decoration: underline;
+}
+
 .rainfall-banner-action {
+  color: inherit;
   font-weight: 600;
   text-decoration: underline;
   margin-left: 0.75rem;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .ea-warning-banner {
@@ -6814,35 +6831,50 @@ a.basin-rain-pill:focus-visible {
   color: #cbd5e1;
 }
 
-/* Issue #95 / #96: Catchment Sponge (API_30) & UKCEH COSMOS-UK Soil Moisture */
+.rainfall-history-jump-note {
+  margin-top: 0.45rem;
+  font-size: 0.75rem;
+}
+
+.rainfall-history-jump-link {
+  color: #c7d2fe;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rainfall-history-jump-link:hover {
+  color: #ffffff;
+}
+
+/* Issue #95 / #96: Ground Wetness (API_30) 4-Tier Scale & Ground Observations */
 .sponge-inline-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.14rem 0.52rem;
+  padding: 0.16rem 0.56rem;
   border-radius: 9999px;
   font-size: 0.74rem;
   font-weight: 700;
   color: #f8fafc;
   white-space: nowrap;
+  text-decoration: none;
+}
+
+a.sponge-inline-pill:hover {
+  filter: brightness(1.15);
+  text-decoration: underline;
 }
 
 .sponge-regime-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.12rem 0.45rem;
+  padding: 0.14rem 0.5rem;
   border-radius: 0.35rem;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: #f8fafc;
-}
-
-.sponge-mm-val {
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: #f8fafc;
-  margin-left: 0.3rem;
 }
 
 .sponge-dry {
@@ -6863,59 +6895,16 @@ a.basin-rain-pill:focus-visible {
   color: #f8fafc;
 }
 
+.sponge-waterlogged {
+  background: rgba(112, 26, 117, 0.78);
+  border: 1px solid var(--precip-4);
+  color: #fdf4ff;
+}
+
 .sponge-partial {
   background: rgba(30, 41, 59, 0.9);
   border: 1px solid #94a3b8;
   color: #f8fafc;
-}
-
-.rainfall-kpi-sponge .rainfall-kpi-value {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-  font-family: inherit;
-  font-size: 0.88rem;
-}
-
-.rainfall-kpi-sponge.sponge-dry {
-  background: rgba(30, 41, 59, 0.78);
-  border-color: var(--precip-0);
-}
-
-.rainfall-kpi-sponge.sponge-moist {
-  background: rgba(30, 27, 75, 0.65);
-  border-color: var(--precip-1);
-}
-
-.rainfall-kpi-sponge.sponge-saturated {
-  background: rgba(46, 16, 101, 0.58);
-  border-color: var(--precip-3);
-}
-
-.rainfall-kpi-sponge.sponge-partial {
-  background: rgba(30, 41, 59, 0.78);
-  border-color: #94a3b8;
-}
-
-.rainfall-cosmos-strip {
-  background: rgba(30, 27, 75, 0.42);
-  border: 1px solid rgba(129, 140, 248, 0.35);
-  border-radius: 0.5rem;
-  padding: 0.65rem 0.8rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.rainfall-cosmos-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  font-size: 0.8rem;
-  color: #e0e7ff;
 }
 
 .rainfall-cosmos-tag {
@@ -6926,49 +6915,6 @@ a.basin-rain-pill:focus-visible {
   border: 1px solid rgba(148, 163, 184, 0.35);
   border-radius: 9999px;
   padding: 0.1rem 0.45rem;
-}
-
-.rainfall-cosmos-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.rainfall-cosmos-site {
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(129, 140, 248, 0.35);
-  border-radius: 0.4rem;
-  padding: 0.45rem 0.6rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.rainfall-cosmos-site-name {
-  font-size: 0.76rem;
-  font-weight: 600;
-  color: #e0e7ff;
-}
-
-.rainfall-cosmos-site-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.78rem;
-  color: #f8fafc;
-}
-
-.rainfall-cosmos-date {
-  font-size: 0.72rem;
-  color: #cbd5e1;
-}
-
-.rainfall-cosmos-caveat {
-  margin: 0;
-  font-size: 0.73rem;
-  line-height: 1.4;
-  color: #cbd5e1;
 }
 
 .rainfall-card-footer {
@@ -7101,12 +7047,6 @@ a.basin-rain-pill:focus-visible {
   .rainfall-summary-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .rainfall-kpi-sponge:nth-child(3n + 1) {
-    grid-column: 1 / -1;
-  }
-  .rainfall-kpi-sponge:nth-child(3n + 2) {
-    grid-column: span 2;
-  }
 }
 
 @media (max-width: 900px) {
@@ -7118,15 +7058,6 @@ a.basin-rain-pill:focus-visible {
 @media (max-width: 640px) {
   .rainfall-summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .rainfall-kpi-sponge:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-  .rainfall-kpi-sponge:nth-child(even) {
-    grid-column: span 1;
-  }
-  .rainfall-cosmos-grid {
-    grid-template-columns: 1fr;
   }
   .rainfall-zone-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -7681,9 +7612,412 @@ a.basin-rain-pill:focus-visible {
 }
 
 .history-row-label small {
+  display: block;
   font-size: 0.74rem;
   color: #7dd3fc;
   font-weight: 600;
+}
+
+.history-zone-wetness {
+  display: inline-block;
+  margin-top: 0.25rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* Unified Section 3 Ground Wetness Hero Card & 4-Tier Meter */
+.history-wetness-hero {
+  background: rgba(17, 24, 39, 0.92);
+  border: 1px solid rgba(129, 140, 248, 0.32);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.history-wetness-hero.sponge-dry {
+  border-color: var(--precip-0);
+}
+
+.history-wetness-hero.sponge-moist {
+  background: rgba(30, 27, 75, 0.55);
+  border-color: var(--precip-1);
+}
+
+.history-wetness-hero.sponge-saturated {
+  background: rgba(46, 16, 101, 0.48);
+  border-color: var(--precip-3);
+}
+
+.history-wetness-hero.sponge-waterlogged {
+  background: rgba(112, 26, 117, 0.45);
+  border-color: var(--precip-4);
+}
+
+.history-wetness-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.history-wetness-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.history-wetness-kicker {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #e0e7ff;
+}
+
+.history-wetness-readout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.history-wetness-readout strong {
+  font-size: 1.02rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #f8fafc;
+}
+
+.history-wetness-readout span {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.history-wetness-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #e2e8f0;
+}
+
+.wetness-meter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.1rem;
+}
+
+.wetness-meter-bar {
+  position: relative;
+  display: flex;
+  height: 10px;
+  border-radius: 9999px;
+  overflow: visible;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.wetness-seg {
+  height: 100%;
+  display: block;
+}
+
+.wetness-seg-dry {
+  background: var(--precip-0);
+  border-radius: 9999px 0 0 9999px;
+  opacity: 0.65;
+}
+
+.wetness-seg-moist {
+  background: var(--precip-1);
+  opacity: 0.75;
+}
+
+.wetness-seg-saturated {
+  background: var(--precip-3);
+  opacity: 0.85;
+}
+
+.wetness-seg-waterlogged {
+  background: var(--precip-4);
+  border-radius: 0 9999px 9999px 0;
+  opacity: 0.9;
+}
+
+.wetness-meter-marker {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #0f172a;
+  box-shadow: 0 0 0 2px #e0e7ff, 0 2px 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.wetness-meter-labels {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.wetness-lbl-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+.wetness-lbl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Aligned 30-Day Rolling API_30 Curve inside #history-soak-matrix */
+.history-api30-curve-row {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: rgba(129, 140, 248, 0.28);
+}
+
+.history-api30-chart-wrap {
+  position: relative;
+  height: 72px;
+  background: #0b1120;
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.history-api30-svg {
+  width: 100%;
+  height: 72px;
+  display: block;
+}
+
+.history-api30-guide-lbl {
+  position: absolute;
+  right: 4px;
+  transform: translateY(-50%);
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1;
+  background: rgba(11, 17, 32, 0.82);
+  padding: 0 3px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.history-api30-cols {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.history-api30-col {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.history-api30-col:hover,
+.history-api30-col.is-day-active,
+.history-api30-col:focus-visible {
+  background: rgba(165, 180, 252, 0.18);
+  outline: none;
+}
+
+.history-api30-col.is-day-active::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: #e0e7ff;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.history-api30-dot {
+  position: absolute;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid #0b1120;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.history-api30-col:hover .history-api30-dot,
+.history-api30-col.is-day-active .history-api30-dot,
+.history-api30-col:focus-visible .history-api30-dot {
+  width: 9px;
+  height: 9px;
+  opacity: 1;
+  box-shadow: 0 0 0 2px #f8fafc;
+}
+
+.soak-tile.is-day-active {
+  outline: 1.5px solid #f8fafc;
+  outline-offset: -1px;
+  filter: brightness(1.2);
+}
+
+/* 2-Column Ground Observations Sub-Panel (COSMOS-UK + EA Dorset Chalk Boreholes) */
+.ground-observations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.85rem;
+}
+
+.ground-obs-card {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(129, 140, 248, 0.28);
+  border-radius: 8px;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ground-obs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.ground-obs-header h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #e0e7ff;
+}
+
+.ground-obs-header h3 small {
+  font-weight: 500;
+  color: #cbd5e1;
+  font-size: 0.75rem;
+}
+
+.ground-obs-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.45rem;
+}
+
+.ground-obs-borehole-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.ground-obs-item {
+  background: rgba(17, 24, 39, 0.85);
+  border: 1px solid rgba(129, 140, 248, 0.22);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.ground-obs-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.ground-obs-item-name {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #e0e7ff;
+}
+
+.ground-obs-item-name code {
+  font-size: 0.7rem;
+  color: #cbd5e1;
+}
+
+.ground-obs-item-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem;
+  font-size: 0.78rem;
+  color: #f8fafc;
+}
+
+.ground-obs-item-date,
+.ground-obs-item-sub {
+  font-size: 0.71rem;
+  color: #cbd5e1;
+}
+
+.borehole-band-pill {
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 0.08rem 0.4rem;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.borehole-band-within {
+  background: rgba(49, 46, 129, 0.5);
+  border: 1px solid var(--precip-1);
+  color: #e0e7ff;
+}
+
+.borehole-band-above {
+  background: rgba(88, 28, 135, 0.6);
+  border: 1px solid var(--precip-3);
+  color: #f5d0fe;
+}
+
+.borehole-band-below {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid var(--precip-0);
+  color: #cbd5e1;
+}
+
+.borehole-band-unavailable {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid #64748b;
+  color: #cbd5e1;
+}
+
+.ground-obs-caveat {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #cbd5e1;
 }
 
 .history-tracks-stack {
@@ -7755,6 +8089,13 @@ a.basin-rain-pill:focus-visible {
   }
   .history-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wetness-meter-labels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ground-observations-grid,
+  .ground-obs-borehole-grid {
+    grid-template-columns: 1fr;
   }
 }
 

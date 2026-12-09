@@ -26,6 +26,7 @@ const {
   validateCatchmentSaturation
 } = await import('../src/js/contracts/index.js');
 const { renderCatchmentRainfallOverview } = await import('../src/js/rainfall.js');
+const { renderSpatialRadarSections, resetRadarGridStateForTests } = await import('../src/js/radar_grid.js');
 const { updateBasinRainHeaderBadge, updateRainfallSummaryBanner } = await import('../src/js/app.js');
 
 const originalFetch = globalThis.fetch;
@@ -107,7 +108,7 @@ test.after(async () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('API_30 SSOT config & 3-tier regime boundaries (<25 DRY, 25..<50 MOIST, >=50 SATURATED)', () => {
+test('API_30 SSOT config & 4-tier regime boundaries (<25 DRY, 25..<50 MOIST, 50..<70 SATURATED, >=70 WATERLOGGED)', () => {
   assert.equal(API30_CONFIG.decay_k, 0.90);
   assert.equal(API30_CONFIG.window_days, 30);
   assert.equal(API30_CONFIG.min_valid_slots_per_day, 48);
@@ -124,9 +125,12 @@ test('API_30 SSOT config & 3-tier regime boundaries (<25 DRY, 25..<50 MOIST, >=5
   assert.equal(classifyApi30Regime(25.0).code, 'MOIST');
   assert.equal(classifyApi30Regime(49.9).code, 'MOIST');
   assert.equal(classifyApi30Regime(50.0).code, 'SATURATED');
-  assert.equal(classifyApi30Regime(93.1).code, 'SATURATED');
+  assert.equal(classifyApi30Regime(69.9).code, 'SATURATED');
+  assert.equal(classifyApi30Regime(70.0).code, 'WATERLOGGED');
+  assert.equal(classifyApi30Regime(93.1).code, 'WATERLOGGED');
   assert.equal(API30_REGIMES.MOIST.color_hex, '#818cf8');
   assert.equal(API30_REGIMES.SATURATED.color_hex, '#c084fc');
+  assert.equal(API30_REGIMES.WATERLOGGED.color_hex, '#f0abfc');
 });
 
 test('API_30 uses equal 4-zone mean (Basin_4z) rather than unweighted 14-gauge average', () => {
@@ -145,11 +149,12 @@ test('API_30 uses equal 4-zone mean (Basin_4z) rather than unweighted 14-gauge a
 
   const sat = computeCatchmentSaturation(rows, { nowMs });
   assert.equal(sat.zones.isle_upland.api_30_mm, 95.8);
-  assert.equal(sat.zones.isle_upland.regime, 'SATURATED');
+  assert.equal(sat.zones.isle_upland.regime, 'WATERLOGGED');
   assert.equal(sat.zones.tone_upland.api_30_mm, 0);
   // Equal 4-zone mean: (0 + 0 + 95.8 + 0) / 4 = 23.95 -> 23.9 mm (DRY), NOT 95.8 / 14 = 6.8 mm
   assert.equal(sat.api_30_mm, 23.9);
   assert.equal(sat.regime, 'DRY');
+  assert.equal(sat.daily_series.length, 30);
   assert.equal(validateCatchmentSaturation(sat).valid, true);
 });
 
@@ -235,13 +240,14 @@ test('Live SQLite + /api/rainfall, /api/status, /api/topology [RULE-PAR-01] pari
   const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
   const anchorMs = (nowMs - todayUtcMs) >= 12 * 3600 * 1000 ? todayUtcMs : todayUtcMs - 86400000;
 
-  // Seed 29 valid days (1-day DB gap at d=6, mirroring 2026-11-30 gap) with 48 slots/day
+  // Seed 59 valid days (1-day DB gap at d=6, mirroring 2026-11-30 gap) with 48 slots/day
+  // so that all 30 days in daily_series have full 30-day API_30 lookback.
   const batchesByMeasure = new Map();
   for (const st of Object.values(RAINGAUGE_REGISTRY)) {
     batchesByMeasure.set(st.measure_id, []);
   }
 
-  for (let d = 0; d < 30; d++) {
+  for (let d = 0; d < 60; d++) {
     if (d === 6) continue; // simulated 1-day gap
     const dayStartMs = anchorMs - d * 86400000;
     for (let slot = 0; slot < 48; slot++) {
@@ -282,8 +288,15 @@ test('Live SQLite + /api/rainfall, /api/status, /api/topology [RULE-PAR-01] pari
 
   assert.ok(rainJson.catchment_saturation);
   assert.equal(rainJson.catchment_saturation.regime, 'SATURATED');
-  assert.ok(rainJson.catchment_saturation.api_30_mm >= 50.0);
+  assert.ok(rainJson.catchment_saturation.api_30_mm >= 50.0 && rainJson.catchment_saturation.api_30_mm < 70.0);
   assert.equal(rainJson.catchment_saturation.window_days_available, 29);
+  assert.equal(rainJson.catchment_saturation.daily_series.length, 30);
+  assert.equal(
+    rainJson.catchment_saturation.daily_series.map(p => p.date).join(','),
+    rainJson.gauge_history_30d.tone_upland.map(p => p.date).join(','),
+    'daily_series dates must align 1:1 with gauge_history_30d'
+  );
+  assert.ok(rainJson.catchment_saturation.daily_series.slice(0, 29).every(p => p.is_cold_start === false && typeof p.api_30_mm === 'number'));
 
   // [RULE-PAR-01]: Exact parity across all 3 endpoints
   assert.deepEqual(statusJson.catchment_saturation, rainJson.catchment_saturation);
@@ -293,19 +306,24 @@ test('Live SQLite + /api/rainfall, /api/status, /api/topology [RULE-PAR-01] pari
   assert.match(summaryRes.body, /Catchment Sponge \(API_30, k=0\.90, Basin_4z\):.*SATURATED/);
 });
 
-test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badges, and UKCEH COSMOS-UK strip', () => {
+test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unified Section 3 (4-tier meter, curve, COSMOS-UK & Dorset boreholes)', () => {
+  resetRadarGridStateForTests();
   const { MockEl } = setupMinimalDom();
   const rainPill = new MockEl('a', 'basin-rain-pill');
   const summaryBanner = new MockEl('div', 'rainfall-summary-banner');
   const summaryText = new MockEl('span', 'rainfall-banner-text');
 
+  // Seed 60 days at 6.5 mm/day -> ~62.2 mm (SATURATED), plus test WATERLOGGED (>=70 mm)
   const nowMs = Date.parse('2026-12-06T18:00:00Z');
   const rows = [];
-  for (let d = 0; d < 30; d++) {
+  for (let d = 0; d < 60; d++) {
     const dayUtc = new Date(Date.UTC(2026, 11, 6 - d)).toISOString().slice(0, 10);
     rows.push(...makeAllStationRowsForDay(dayUtc, 6.5, 96));
   }
   const saturated = computeCatchmentSaturation(rows, { nowMs });
+
+  const dates30d = saturated.daily_series.map(p => p.date);
+  const makeZoneHist = (mm) => dates30d.map(date => ({ date, mean_mm: mm, soak_tier: 1, reporting_gauges: 1 }));
 
   const payload = {
     rainfall_summary: {
@@ -319,6 +337,18 @@ test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badge
       rate_category: 'MODERATE'
     },
     catchment_saturation: saturated,
+    gauge_history_30d: {
+      tone_upland: makeZoneHist(6.5),
+      parrett_upland: makeZoneHist(6.5),
+      isle_upland: makeZoneHist(6.5),
+      moors_lowland: makeZoneHist(6.5)
+    },
+    gauge_period_totals: {
+      tone_upland: { mean_7d_mm: 45.5, mean_30d_mm: 195.0, mean_90d_mm: 390.0, wet_days_30d: 30, wet_days_90d: 60 },
+      parrett_upland: { mean_7d_mm: 45.5, mean_30d_mm: 195.0, mean_90d_mm: 390.0, wet_days_30d: 30, wet_days_90d: 60 },
+      isle_upland: { mean_7d_mm: 45.5, mean_30d_mm: 195.0, mean_90d_mm: 390.0, wet_days_30d: 30, wet_days_90d: 60 },
+      moors_lowland: { mean_7d_mm: 45.5, mean_30d_mm: 195.0, mean_90d_mm: 390.0, wet_days_30d: 30, wet_days_90d: 60 }
+    },
     catchments: {
       tone_upland: { short_label: 'Blackdowns', river: 'River Tone', station_count: 6, active_station_count: 6, mean_1h_mm: 2.5, mean_6h_mm: 8.5, mean_24h_mm: 22, mean_48h_mm: 34, peak_station: 'Maundown', peak_24h_mm: 28, all_stale: false },
       parrett_upland: { short_label: 'Dorset Hills', river: 'River Parrett & Yeo', station_count: 3, active_station_count: 3, mean_1h_mm: 2.1, mean_6h_mm: 7.5, mean_24h_mm: 20, mean_48h_mm: 31, peak_station: 'South Perrott', peak_24h_mm: 24, all_stale: false },
@@ -333,6 +363,14 @@ test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badge
           { site_id: 'SYDLG', name: 'Sydling', latest_vwc_pct: 41.7, latest_vwc_date: '2026-12-04', latest_pe_mm_day: 0.4, is_stale: false },
           { site_id: 'TADHM', name: 'Tadham Moor', latest_vwc_pct: 99.9, latest_vwc_date: '2020-01-01', latest_pe_mm_day: 0.0, is_stale: true }
         ]
+      },
+      dorset_boreholes: {
+        stations: [
+          { station_id: '44239', name: 'Kingston Russell', level_mAOD: 110.25, delta_24h_m: 0.14, delta_7d_m: 0.62, typical_range_low_mAOD: 103.665, typical_range_high_mAOD: 113.0, range_band: 'WITHIN_TYPICAL', is_stale: false },
+          { station_id: '44240', name: 'Delcombe Wood', level_mAOD: 131.10, delta_24h_m: 0.25, delta_7d_m: 1.15, typical_range_low_mAOD: 124.937, typical_range_high_mAOD: 130.0, range_band: 'ABOVE_TYPICAL', is_stale: false },
+          { station_id: '44237', name: 'Dickley Down', level_mAOD: 155.80, delta_24h_m: -0.05, delta_7d_m: 0.10, typical_range_low_mAOD: 152.325, typical_range_high_mAOD: 162.0, range_band: 'WITHIN_TYPICAL', is_stale: false },
+          { station_id: '44236', name: 'Doles Ash', level_mAOD: 113.50, delta_24h_m: 0.00, delta_7d_m: -0.08, typical_range_low_mAOD: 113.794, typical_range_high_mAOD: 118.5, range_band: 'BELOW_TYPICAL', is_stale: false }
+        ]
       }
     }
   };
@@ -340,45 +378,122 @@ test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badge
   updateBasinRainHeaderBadge(payload);
   updateRainfallSummaryBanner(payload);
 
-  assert.match(rainPill.title, /Ground Wetness \(API₃₀\): Saturated \/ Hair-Trigger/);
+  assert.match(rainPill.title, /Ground Wetness \(API₃₀\): Saturated \/ Rapid runoff/);
+  assert.match(summaryText.innerHTML, /href="\/rainfall\.html#rainfall-history-section"/);
   assert.match(summaryText.innerHTML, /class="sponge-inline-pill sponge-saturated"/);
   assert.match(summaryText.innerHTML, /Ground: Saturated \(rapid runoff\)/);
   assert.ok(!/Sponge|API₃₀/.test(summaryText.innerHTML.replace(/title="[^"]*"/g, '')), 'Visible Overview banner pill must not contain Sponge or API₃₀ jargon');
   assert.ok(summaryBanner.className.includes('precip-moderate'));
 
-  // Check DRY and MOIST plain-English banner pills too
-  const dryPayload = {
-    ...payload,
-    catchment_saturation: { ...saturated, api_30_mm: 12.0, regime: 'DRY' }
-  };
-  updateRainfallSummaryBanner(dryPayload);
+  // Check DRY, MOIST, and WATERLOGGED plain-English banner pills too
+  updateRainfallSummaryBanner({ ...payload, catchment_saturation: { ...saturated, api_30_mm: 12.0, regime: 'DRY' } });
   assert.match(summaryText.innerHTML, /Ground: Dry/);
 
-  const moistPayload = {
-    ...payload,
-    catchment_saturation: { ...saturated, api_30_mm: 35.0, regime: 'MOIST' }
-  };
-  updateRainfallSummaryBanner(moistPayload);
+  updateRainfallSummaryBanner({ ...payload, catchment_saturation: { ...saturated, api_30_mm: 35.0, regime: 'MOIST' } });
   assert.match(summaryText.innerHTML, /Ground: Wetting up/);
 
-  const html = renderCatchmentRainfallOverview(payload);
-  assert.match(html, /id="rainfall-kpi-sponge"/);
-  assert.match(html, /Ground Wetness \(30-Day Index\)/);
-  assert.match(html, /SATURATED/);
-  assert.match(html, /62\.2 mm/);
-  assert.match(html, /API₃₀ \(30\/30d observed\)/);
-  assert.equal((html.match(/Ground: Saturated \(62 mm\)/g) || []).length, 4, 'All 4 catchment zone rows must render a Ground Wetness badge');
-  assert.ok(!/Sponge:/.test(html), 'Zone rows must not render Sponge: jargon');
-  assert.match(html, /<span class="rz-key">24h<\/span>\s*<strong>22\.0 mm<\/strong>/);
+  updateRainfallSummaryBanner({ ...payload, catchment_saturation: { ...saturated, api_30_mm: 78.4, regime: 'WATERLOGGED' } });
+  assert.match(summaryText.innerHTML, /class="sponge-inline-pill sponge-waterlogged"/);
+  assert.match(summaryText.innerHTML, /Ground: Waterlogged/);
 
-  // UKCEH COSMOS-UK strip & mandatory QC caveat + TADHM exclusion
-  assert.match(html, /Observed Soil Moisture \(UKCEH COSMOS-UK, OGL v3\.0\)/);
-  assert.match(html, /45\.3% VWC/);
-  assert.match(html, /41\.7% VWC/);
-  assert.match(html, /Last 10 days unchecked \/ subject to routine UKCEH weekly quality control checks/);
-  assert.ok(!html.includes('99.9% VWC'), 'Excluded TADHM readings must never render in UI');
-  assert.ok(!/(cumecs|m3\/s|megalitres|runoff volume)/i.test(html));
-  assert.ok(!/\[RULE-[A-Z0-9-]+\]/.test(html));
+  // De-scattered #card-rainfall assertions
+  const cardHtml = renderCatchmentRainfallOverview(payload);
+  assert.ok(!cardHtml.includes('id="rainfall-kpi-sponge"'), '#card-rainfall must remove #rainfall-kpi-sponge');
+  assert.ok(!cardHtml.includes('id="rainfall-cosmos-strip"'), '#card-rainfall must remove #rainfall-cosmos-strip');
+  assert.ok(!/Ground: (Dry|Wetting up|Saturated|Waterlogged|Partial)/.test(cardHtml), '#card-rainfall zone rows must remove duplicate Ground: badges');
+  assert.match(cardHtml, /href="#rainfall-history-section"/, '.rainfall-lag-callout must link up to #rainfall-history-section');
+  assert.match(cardHtml, /<span class="rz-key">24h<\/span>\s*<strong>22\.0 mm<\/strong>/);
+
+  // Unified Section 3 (#rainfall-history-section) assertions + lockstep hover interaction
+  const tiles = [];
+  const curveCols = [];
+  const readoutBar = { textContent: '' };
+  const makeClassList = () => ({
+    set: new Set(),
+    toggle(cls, force) {
+      if (force) this.set.add(cls);
+      else this.set.delete(cls);
+    },
+    contains(cls) { return this.set.has(cls); }
+  });
+  const historyMatrixMock = {
+    querySelectorAll: (sel) => (sel === '.soak-tile' ? tiles : (sel === '.history-api30-col' ? curveCols : []))
+  };
+  const radarRoot = new MockEl('section', 'radar-spatial-root');
+  radarRoot.querySelectorAll = () => [];
+  radarRoot.querySelector = (sel) => {
+    if (sel === '#history-readout-bar') return readoutBar;
+    if (sel === '#history-soak-matrix') return historyMatrixMock;
+    return null;
+  };
+
+  renderSpatialRadarSections(payload, 'all', null);
+  const s3Html = radarRoot.innerHTML;
+
+  assert.match(s3Html, /30-Day Rainfall History &amp; Ground Wetness/);
+  assert.match(s3Html, /id="history-ground-wetness-hero"/);
+  assert.match(s3Html, /API₃₀ 62\.2 mm/);
+  assert.match(s3Html, /30\/30d observed/);
+  assert.match(s3Html, /0–25 Dry/);
+  assert.match(s3Html, /25–50 Wetting up/);
+  assert.match(s3Html, /50–70 Saturated/);
+  assert.match(s3Html, /70\+ Waterlogged/);
+  assert.match(s3Html, /wetness-meter-marker/);
+  assert.equal((s3Html.match(/Ground: Saturated · 62 mm/g) || []).length, 4, 'All 4 catchment rows in #history-soak-matrix must show wetness pill');
+  assert.match(s3Html, /class="history-api30-svg"/);
+  assert.match(s3Html, /stroke="#818cf8"/);
+  assert.match(s3Html, /stroke="#c084fc"/);
+  assert.match(s3Html, /stroke="#f0abfc"/);
+  assert.equal((s3Html.match(/class="history-api30-col"/g) || []).length, 30, 'Must render 30 aligned daily curve columns');
+
+  // Left: UKCEH COSMOS-UK
+  assert.match(s3Html, /Direct Soil Moisture/);
+  assert.match(s3Html, /TADHM excluded/);
+  assert.match(s3Html, /45\.3% VWC/);
+  assert.match(s3Html, /41\.7% VWC/);
+  assert.match(s3Html, /PE 0\.3 mm\/day/);
+  assert.match(s3Html, /Last 10 days unchecked \/ subject to routine UKCEH weekly quality control checks/);
+  assert.match(s3Html, /UKCEH NERC NE\/R016429\/1 \(OGL v3\.0\)/);
+  assert.ok(!s3Html.includes('99.9% VWC'), 'Excluded TADHM readings must never render in UI');
+
+  // Right: EA Dorset Chalk Boreholes
+  assert.match(s3Html, /EA Dorset Chalk Boreholes/);
+  assert.match(s3Html, /Kingston Russell/);
+  assert.match(s3Html, /110\.25 mAOD/);
+  assert.match(s3Html, /24h: \+0\.14 m/);
+  assert.match(s3Html, /7d: \+0\.62 m/);
+  assert.match(s3Html, /Within typical/);
+  assert.match(s3Html, /Delcombe Wood/);
+  assert.match(s3Html, /Above typical/);
+  assert.match(s3Html, /Dickley Down/);
+  assert.match(s3Html, /Doles Ash/);
+  assert.match(s3Html, /Below typical/);
+
+  assert.ok(!/(cumecs|m3\/s|megalitres|runoff volume)/i.test(s3Html));
+  assert.ok(!/\[RULE-[A-Z0-9-]+\]/.test(s3Html));
+
+  // Verify lockstep hover/tap interaction between heatmap tiles and daily curve columns
+  const tileListeners = {};
+  const colListeners = {};
+  const tileDay15 = {
+    dataset: { dayIdx: '15', zone: 'tone_upland', track: 'EA Gauges', date: '21 Nov', val: '6.5 mm' },
+    classList: makeClassList(),
+    addEventListener: (ev, fn) => { tileListeners[ev] = fn; }
+  };
+  const colDay15 = {
+    dataset: { dayIdx: '15', date: '21 Nov', rain: '6.5 mm', api30: 'Saturated (62.2 mm)' },
+    classList: makeClassList(),
+    addEventListener: (ev, fn) => { colListeners[ev] = fn; }
+  };
+  tiles.push(tileDay15);
+  curveCols.push(colDay15);
+  renderSpatialRadarSections(payload, 'all', null);
+  assert.equal(typeof tileListeners.mouseenter, 'function');
+  assert.equal(typeof colListeners.click, 'function');
+  tileListeners.mouseenter();
+  assert.equal(tileDay15.classList.contains('is-day-active'), true);
+  assert.equal(colDay15.classList.contains('is-day-active'), true);
+  assert.match(readoutBar.textContent, /21 Nov.*EA Gauges: 6\.5 mm.*Ground Wetness: Saturated \(62\.2 mm\)/);
 
   // Cold-start UI suppression check (<7d)
   const coldPayload = {
@@ -393,7 +508,10 @@ test('UI rendering: Overview banner inline pill, Rainfall KPI tile, 4 zone badge
   };
   updateRainfallSummaryBanner(coldPayload);
   assert.match(summaryText.innerHTML, /Ground: Partial \(0\/30d\)/);
-  const coldHtml = renderCatchmentRainfallOverview(coldPayload);
-  assert.match(coldHtml, /Partial \(0\/30d\)/);
-  assert.match(coldHtml, /Paired with upland baseflow \(52108 76\.19m \(base 76\.14m\) • 52116 20\.85m \(base 20\.75m\)\)/);
+  tiles.length = 0;
+  curveCols.length = 0;
+  renderSpatialRadarSections(coldPayload, 'all', null);
+  assert.match(radarRoot.innerHTML, /Partial \(0\/30d\)/);
+  assert.match(radarRoot.innerHTML, /Paired with upland baseflow \(52108 76\.19m \(base 76\.14m\) • 52116 20\.85m \(base 20\.75m\)\)/);
+  resetRadarGridStateForTests();
 });

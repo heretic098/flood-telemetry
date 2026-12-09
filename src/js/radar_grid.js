@@ -14,11 +14,14 @@
  */
 
 import {
+  API30_CONFIG,
   RAINFALL_CATCHMENT_ZONES,
   RAINFALL_ZONE_DISPLAY_ORDER,
   RADAR_RATE_PALETTE,
-  DAILY_SOAK_PALETTE
+  DAILY_SOAK_PALETTE,
+  classifyApi30Regime
 } from './hydro_engine.js';
+import { renderJargonTerm } from './jargon_popover.js';
 
 const ZONE_ORDER = RAINFALL_ZONE_DISPLAY_ORDER;
 const MASK_CODE_TO_ZONE = {
@@ -549,9 +552,318 @@ function buildRainfallTimelineHtml(payload, activeZone) {
   `;
 }
 
+function buildGroundWetnessHeroHtml(saturation) {
+  const sat = (saturation && typeof saturation === 'object') ? saturation : null;
+  const days = sat ? (Number(sat.window_days_available) || 0) : 0;
+  const isColdStart = !sat || sat.is_cold_start || typeof sat.api_30_mm !== 'number' || !Number.isFinite(sat.api_30_mm);
+
+  const meterSegmentsHtml = `
+    <div class="wetness-meter-wrap" aria-label="Ground Wetness 4-tier scale">
+      <div class="wetness-meter-bar">
+        <span class="wetness-seg wetness-seg-dry" style="width:25%"></span>
+        <span class="wetness-seg wetness-seg-moist" style="width:25%"></span>
+        <span class="wetness-seg wetness-seg-saturated" style="width:20%"></span>
+        <span class="wetness-seg wetness-seg-waterlogged" style="width:30%"></span>
+        ${!isColdStart ? `<span class="wetness-meter-marker" style="left:${Math.max(1.5, Math.min(98.5, (sat.api_30_mm / 100) * 100)).toFixed(1)}%;" title="API₃₀ ${sat.api_30_mm.toFixed(1)} mm"></span>` : ''}
+      </div>
+      <div class="wetness-meter-labels">
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#64748b;"></i>0–25 Dry</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#818cf8;"></i>25–50 Wetting up</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#c084fc;"></i>50–70 Saturated</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#f0abfc;"></i>70+ Waterlogged</span>
+      </div>
+    </div>
+  `;
+
+  if (isColdStart) {
+    const u52108 = sat?.upland_baseflow_context?.upper_tone_52108;
+    const u52116 = sat?.upland_baseflow_context?.upper_parrett_52116;
+    const base52108 = u52108?.baseline_mAOD ?? API30_CONFIG.upland_baseflow_benchmarks['52108'].baseline_mAOD;
+    const base52116 = u52116?.baseline_mAOD ?? API30_CONFIG.upland_baseflow_benchmarks['52116'].baseline_mAOD;
+    const tText = typeof u52108?.stage_mAOD === 'number'
+      ? `52108 ${u52108.stage_mAOD.toFixed(2)}m (base ${base52108.toFixed(2)}m)`
+      : `52108 base ${base52108.toFixed(2)}m`;
+    const pText = typeof u52116?.stage_mAOD === 'number'
+      ? `52116 ${u52116.stage_mAOD.toFixed(2)}m (base ${base52116.toFixed(2)}m)`
+      : `52116 base ${base52116.toFixed(2)}m`;
+
+    return `
+      <div class="history-wetness-hero sponge-partial" id="history-ground-wetness-hero">
+        <div class="history-wetness-top">
+          <div class="history-wetness-heading">
+            <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', 'Ground Wetness (30-Day Index)')}</span>
+            <span class="sponge-regime-pill sponge-partial">🕒 Partial (${days}/30d)</span>
+          </div>
+          <div class="history-wetness-readout">
+            <strong>API₃₀ Awaiting 7+ days</strong>
+            <span>${days}/30d observed</span>
+          </div>
+        </div>
+        <p class="history-wetness-desc">API₃₀ requires 7+ valid days (${days}/30d available) • Paired with upland baseflow (${escapeHtml(tText)} • ${escapeHtml(pText)})</p>
+        ${meterSegmentsHtml}
+      </div>
+    `;
+  }
+
+  const regimeMeta = classifyApi30Regime(sat.api_30_mm);
+  const covText = sat.is_normalized
+    ? `${days}/30d observed (normalized)`
+    : `${days}/30d observed`;
+
+  return `
+    <div class="history-wetness-hero ${escapeHtml(regimeMeta.badge_class)}" id="history-ground-wetness-hero">
+      <div class="history-wetness-top">
+        <div class="history-wetness-heading">
+          <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', 'Ground Wetness (30-Day Index)')}</span>
+          <span class="sponge-regime-pill ${escapeHtml(regimeMeta.badge_class)}">${escapeHtml(regimeMeta.icon)} ${escapeHtml(regimeMeta.label)}</span>
+        </div>
+        <div class="history-wetness-readout">
+          <strong>API₃₀ ${sat.api_30_mm.toFixed(1)} mm</strong>
+          <span>${escapeHtml(covText)}</span>
+        </div>
+      </div>
+      <p class="history-wetness-desc">${escapeHtml(regimeMeta.description)} • 30-day decayed EA rain gauge average (k = 0.90)</p>
+      ${meterSegmentsHtml}
+    </div>
+  `;
+}
+
+function buildApi30CurveRowHtml(saturation, gaugeHist) {
+  const rawSeries = Array.isArray(saturation?.daily_series) ? saturation.daily_series : null;
+  const fallbackDates = (gaugeHist?.tone_upland || []).map(c => c?.date || '');
+  const points = rawSeries && rawSeries.length === 30
+    ? rawSeries
+    : Array.from({ length: 30 }, (_, i) => ({
+      date: fallbackDates[i] || '',
+      basin_rain_mm: null,
+      api_30_mm: null,
+      regime: null,
+      is_cold_start: true
+    }));
+
+  const validVals = points
+    .map(p => (typeof p?.api_30_mm === 'number' && Number.isFinite(p.api_30_mm) ? p.api_30_mm : null))
+    .filter(v => v !== null);
+  const maxVal = validVals.length > 0 ? Math.max(...validVals) : 0;
+  const yMax = Math.max(100, Math.ceil((maxVal + 10) / 10) * 10);
+  const svgW = 600;
+  const svgH = 72;
+  const padTop = 6;
+  const drawH = 60;
+  const yFor = (val) => padTop + (1 - Math.max(0, Math.min(yMax, val)) / yMax) * drawH;
+  const xFor = (idx) => ((idx + 0.5) / 30) * svgW;
+
+  let linePath = '';
+  let areaPath = '';
+  let run = [];
+  const flushRun = () => {
+    if (run.length === 0) return;
+    linePath += run.map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+    const baseY = (padTop + drawH).toFixed(1);
+    areaPath += `M${run[0].x.toFixed(1)},${baseY} ` +
+      run.map(pt => `L${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ') +
+      ` L${run[run.length - 1].x.toFixed(1)},${baseY} Z `;
+    run = [];
+  };
+
+  for (let i = 0; i < points.length; i++) {
+    const val = points[i]?.api_30_mm;
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      run.push({ x: xFor(i), y: yFor(val) });
+    } else {
+      flushRun();
+    }
+  }
+  flushRun();
+
+  const guides = [
+    { val: 25, color: '#818cf8', label: '25' },
+    { val: 50, color: '#c084fc', label: '50' },
+    { val: 70, color: '#f0abfc', label: '70' }
+  ];
+  const guideLinesSvg = guides.map((g) => {
+    const y = yFor(g.val).toFixed(1);
+    return `<line x1="0" y1="${y}" x2="${svgW}" y2="${y}" stroke="${g.color}" stroke-width="1" stroke-opacity="0.7" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />`;
+  }).join('');
+  const guideLabelsHtml = guides.map((g) => {
+    const topPct = ((yFor(g.val) / svgH) * 100).toFixed(1);
+    return `<span class="history-api30-guide-lbl" style="top:${topPct}%;color:${g.color};">${g.label}</span>`;
+  }).join('');
+
+  const colsHtml = points.map((pt, i) => {
+    const dateLabel = formatShortDate(pt?.date || '');
+    const rainVal = (typeof pt?.basin_rain_mm === 'number' && Number.isFinite(pt.basin_rain_mm))
+      ? `${pt.basin_rain_mm.toFixed(1)} mm`
+      : 'No gauge archive';
+    const hasApi = typeof pt?.api_30_mm === 'number' && Number.isFinite(pt.api_30_mm);
+    const ptMeta = hasApi ? classifyApi30Regime(pt.api_30_mm) : null;
+    const apiText = hasApi
+      ? `${ptMeta.label} (${pt.api_30_mm.toFixed(1)} mm)`
+      : 'Partial (cold start)';
+    const dotTopPct = hasApi ? ((yFor(pt.api_30_mm) / svgH) * 100).toFixed(2) : null;
+    const dotHtml = dotTopPct !== null
+      ? `<span class="history-api30-dot" style="top:${dotTopPct}%;background:${ptMeta.color_hex};"></span>`
+      : '';
+    return `<button type="button" class="history-api30-col" data-day-idx="${i}" data-date="${escapeHtml(dateLabel)}" data-rain="${escapeHtml(rainVal)}" data-api30="${escapeHtml(apiText)}" aria-label="${escapeHtml(`${dateLabel || `Day ${i + 1}`}: EA Gauges ${rainVal}, Ground Wetness ${apiText}`)}">${dotHtml}</button>`;
+  }).join('');
+
+  return `
+    <div class="history-catchment-row history-api30-curve-row">
+      <div class="history-row-label">
+        <strong>Ground Wetness</strong>
+        <small>Daily API₃₀ (0–${yMax} mm)</small>
+      </div>
+      <div class="history-tracks-stack">
+        <div class="history-track-line history-api30-track-line">
+          <span class="history-track-tag">API₃₀</span>
+          <div class="history-api30-chart-wrap" id="history-api30-chart">
+            <svg class="history-api30-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
+              ${guideLinesSvg}
+              ${areaPath ? `<path d="${areaPath.trim()}" fill="rgba(129, 140, 248, 0.14)" />` : ''}
+              ${linePath ? `<path d="${linePath.trim()}" fill="none" stroke="#e0e7ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />` : ''}
+            </svg>
+            ${guideLabelsHtml}
+            <div class="history-api30-cols" role="group" aria-label="Daily 30-day ground wetness curve">${colsHtml}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function formatBoreholeDelta(deltaM, windowLabel) {
+  if (typeof deltaM !== 'number' || !Number.isFinite(deltaM)) {
+    return `${windowLabel}: N/A`;
+  }
+  const sign = deltaM > 0 ? '+' : '';
+  return `${windowLabel}: ${sign}${deltaM.toFixed(2)} m`;
+}
+
+function formatBoreholeBandMeta(rangeBand) {
+  if (rangeBand === 'ABOVE_TYPICAL') return { label: 'Above typical', cls: 'borehole-band-above' };
+  if (rangeBand === 'WITHIN_TYPICAL') return { label: 'Within typical', cls: 'borehole-band-within' };
+  if (rangeBand === 'BELOW_TYPICAL') return { label: 'Below typical', cls: 'borehole-band-below' };
+  return { label: 'Awaiting sync', cls: 'borehole-band-unavailable' };
+}
+
+function buildGroundObservationsHtml(soilContext) {
+  const rawSites = Array.isArray(soilContext?.cosmos_uk?.sites) ? soilContext.cosmos_uk.sites : [];
+  const allowedIds = ['NWYKE', 'SYDLG'];
+  const siteById = new Map();
+  for (const s of rawSites) {
+    if (s && allowedIds.includes(s.site_id)) {
+      siteById.set(s.site_id, s);
+    }
+  }
+
+  const cosmosDefaults = [
+    { site_id: 'NWYKE', display: 'NWYKE — North Wyke (Devon clay)' },
+    { site_id: 'SYDLG', display: 'SYDLG — Sydling (Dorset chalk hills)' }
+  ];
+
+  const cosmosCardsHtml = cosmosDefaults.map(({ site_id, display }) => {
+    const s = siteById.get(site_id);
+    const vwcText = (s && typeof s.latest_vwc_pct === 'number' && Number.isFinite(s.latest_vwc_pct))
+      ? `${s.latest_vwc_pct.toFixed(1)}% VWC`
+      : 'VWC awaiting sync';
+    const peText = (s && typeof s.latest_pe_mm_day === 'number' && Number.isFinite(s.latest_pe_mm_day))
+      ? `PE ${s.latest_pe_mm_day.toFixed(1)} mm/day`
+      : 'PE N/A';
+    const obsDate = s?.latest_vwc_date
+      ? s.latest_vwc_date.slice(0, 10)
+      : (s?.latest_observed_date ? s.latest_observed_date.slice(0, 10) : null);
+    const statusText = s
+      ? (obsDate ? `${obsDate}${s.is_stale ? ' (cached)' : ''}` : 'Awaiting daily sync')
+      : 'Awaiting daily sync';
+
+    return `
+      <div class="ground-obs-item" data-cosmos-site="${escapeHtml(site_id)}">
+        <div class="ground-obs-item-name">${escapeHtml(display)}</div>
+        <div class="ground-obs-item-metrics">
+          <strong>${escapeHtml(vwcText)}</strong>
+          <span>•</span>
+          <span>${escapeHtml(peText)}</span>
+          <span class="ground-obs-item-date">${escapeHtml(statusText)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const rawBoreholes = Array.isArray(soilContext?.dorset_boreholes?.stations)
+    ? soilContext.dorset_boreholes.stations
+    : [];
+  const boreholeById = new Map();
+  for (const b of rawBoreholes) {
+    if (b && b.station_id) boreholeById.set(String(b.station_id), b);
+  }
+  const boreholeDefaults = [
+    { station_id: '44239', name: 'Kingston Russell' },
+    { station_id: '44240', name: 'Delcombe Wood' },
+    { station_id: '44237', name: 'Dickley Down' },
+    { station_id: '44236', name: 'Doles Ash' }
+  ];
+
+  const boreholeCardsHtml = boreholeDefaults.map(({ station_id, name }) => {
+    const b = boreholeById.get(station_id);
+    const displayName = b?.name || name;
+    const levelText = (b && typeof b.level_mAOD === 'number' && Number.isFinite(b.level_mAOD))
+      ? `${b.level_mAOD.toFixed(2)} mAOD`
+      : 'Awaiting sync';
+    const delta24h = formatBoreholeDelta(b?.delta_24h_m, '24h');
+    const delta7d = formatBoreholeDelta(b?.delta_7d_m, '7d');
+    const band = formatBoreholeBandMeta(b?.range_band);
+    const typicalText = (typeof b?.typical_range_low_mAOD === 'number' && typeof b?.typical_range_high_mAOD === 'number')
+      ? `Typical: ${b.typical_range_low_mAOD.toFixed(1)}–${b.typical_range_high_mAOD.toFixed(1)} mAOD`
+      : 'Typical range via EA Groundwater';
+
+    return `
+      <div class="ground-obs-item" data-borehole-id="${escapeHtml(station_id)}">
+        <div class="ground-obs-item-head">
+          <span class="ground-obs-item-name">${escapeHtml(displayName)} <code>${escapeHtml(station_id)}</code></span>
+          <span class="borehole-band-pill ${escapeHtml(band.cls)}">${escapeHtml(band.label)}</span>
+        </div>
+        <div class="ground-obs-item-metrics">
+          <strong>${escapeHtml(levelText)}</strong>
+          <span>•</span>
+          <span>${escapeHtml(delta24h)}</span>
+          <span>•</span>
+          <span>${escapeHtml(delta7d)}</span>
+        </div>
+        <div class="ground-obs-item-sub">${escapeHtml(typicalText)}${b?.is_stale ? ' (cached)' : ''}</div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="ground-observations-grid" id="history-ground-observations" role="region" aria-label="Ground Observations: Soil Moisture and Chalk Boreholes">
+      <section class="ground-obs-card ground-obs-cosmos" aria-label="Direct Soil Moisture UKCEH COSMOS-UK">
+        <div class="ground-obs-header">
+          <h3>🌱 Direct Soil Moisture <small>(UKCEH COSMOS-UK, OGL v3.0)</small></h3>
+          <span class="rainfall-cosmos-tag">TADHM excluded</span>
+        </div>
+        <div class="ground-obs-list">${cosmosCardsHtml}</div>
+        <p class="ground-obs-caveat">
+          Last 10 days unchecked / subject to routine UKCEH weekly quality control checks • UKCEH NERC NE/R016429/1 (OGL v3.0).
+        </p>
+      </section>
+      <section class="ground-obs-card ground-obs-boreholes" aria-label="EA Dorset Chalk Boreholes">
+        <div class="ground-obs-header">
+          <h3>🪨 EA Dorset Chalk Boreholes <small>(Wessex Chalk, OGL v3.0)</small></h3>
+          <span class="rainfall-cosmos-tag">Upper Parrett &amp; Yeo</span>
+        </div>
+        <div class="ground-obs-borehole-grid">${boreholeCardsHtml}</div>
+        <p class="ground-obs-caveat">
+          Ambient upper-catchment groundwater head (mAOD) vs EA typical range • Contains Environment Agency data (OGL v3.0).
+        </p>
+      </section>
+    </div>
+  `;
+}
+
 /**
- * Renders Section 3: Rainfall History (30d daily / 90d weekly toggle) with paired
- * 2-track Radar (top) + Gauges (bottom) rows in the Sky-Blue soak ramp.
+ * Renders Section 3: 30-Day Rainfall History & Ground Wetness (30d daily / 90d weekly
+ * toggle, 4-tier Ground Wetness meter, paired 2-track Radar + Gauges rows, aligned
+ * daily API_30 curve, and 2-column COSMOS-UK + Dorset Chalk Boreholes sub-panel).
  */
 function buildRainfallHistoryHtml(payload, activeZone) {
   const mode = state.historyMode; // '30d' | '90d'
@@ -560,6 +872,8 @@ function buildRainfallHistoryHtml(payload, activeZone) {
   const gaugeHist = is90d ? payload.gauge_history_90d_weekly : payload.gauge_history_30d;
   const radarHist = radar ? (is90d ? radar.history_90d_weekly : radar.history_30d) : null;
   const totalsByZone = payload.gauge_period_totals || {};
+  const saturation = payload.catchment_saturation || null;
+  const satZones = (saturation && saturation.zones) || {};
 
   const zoneIds = activeZone === 'all' ? ZONE_ORDER : [activeZone];
   let sum7d = 0;
@@ -622,11 +936,23 @@ function buildRainfallHistoryHtml(payload, activeZone) {
       const gDim = state.pinnedSoakTier !== null && gTier !== state.pinnedSoakTier;
 
       radarCellsHtml.push(
-        `<span class="soak-tile${rTier === null ? ' is-nodata' : ''}${rDim ? ' is-tier-dimmed' : ''}" data-soak-tier="${rTier ?? -1}" data-zone="${zoneId}" data-track="Radar" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(rVal)}" style="background:${rHex};"></span>`
+        `<span class="soak-tile${rTier === null ? ' is-nodata' : ''}${rDim ? ' is-tier-dimmed' : ''}" data-day-idx="${i}" data-soak-tier="${rTier ?? -1}" data-zone="${zoneId}" data-track="Radar" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(rVal)}" style="background:${rHex};"></span>`
       );
       gaugeCellsHtml.push(
-        `<span class="soak-tile${gTier === null ? ' is-nodata' : ''}${gDim ? ' is-tier-dimmed' : ''}" data-soak-tier="${gTier ?? -1}" data-zone="${zoneId}" data-track="EA Gauges" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(gVal)}" style="background:${gHex};"></span>`
+        `<span class="soak-tile${gTier === null ? ' is-nodata' : ''}${gDim ? ' is-tier-dimmed' : ''}" data-day-idx="${i}" data-soak-tier="${gTier ?? -1}" data-zone="${zoneId}" data-track="EA Gauges" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(gVal)}" style="background:${gHex};"></span>`
       );
+    }
+
+    const zSat = satZones[zoneId] || null;
+    let zoneWetnessHtml = '';
+    if (zSat && typeof zSat === 'object') {
+      const zDays = Number(zSat.observed_days) || 0;
+      if (zSat.is_cold_start || typeof zSat.api_30_mm !== 'number' || !Number.isFinite(zSat.api_30_mm)) {
+        zoneWetnessHtml = `<span class="history-zone-wetness sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days)">Ground: Partial (${zDays}/30d)</span>`;
+      } else {
+        const zMeta = classifyApi30Regime(zSat.api_30_mm);
+        zoneWetnessHtml = `<span class="history-zone-wetness ${escapeHtml(zMeta.badge_class)}" title="${escapeHtml(zMeta.display_label)} (API₃₀ ${zSat.api_30_mm.toFixed(1)} mm)">Ground: ${escapeHtml(zMeta.label)} · ${Math.round(zSat.api_30_mm)} mm</span>`;
+      }
     }
 
     return `
@@ -634,6 +960,7 @@ function buildRainfallHistoryHtml(payload, activeZone) {
         <div class="history-row-label">
           <strong>${escapeHtml(def.pill_label || def.short_label)}</strong>
           <small>${is90d ? `${(totalsByZone[zoneId]?.mean_90d_mm ?? 0).toFixed(0)} mm` : `${(totalsByZone[zoneId]?.mean_30d_mm ?? 0).toFixed(0)} mm`}</small>
+          ${zoneWetnessHtml}
         </div>
         <div class="history-tracks-stack">
           <div class="history-track-line">
@@ -649,15 +976,17 @@ function buildRainfallHistoryHtml(payload, activeZone) {
     `;
   }).join('');
 
+  const api30CurveHtml = is90d ? '' : buildApi30CurveRowHtml(saturation, gaugeHist);
+
   const archiveNote = radar?.earliest_observed_at
     ? `Radar archive available from ${formatShortDate(radar.earliest_observed_at)}.`
-    : 'Radar archive builds automatically as 15-minute frames are ingested; EA gauge archive shown below.';
+    : 'Radar archive builds automatically as 15-minute frames are ingested; EA gauge archive and ground wetness shown below.';
 
   return `
-    <section class="radar-panel-card rainfall-history-section" id="rainfall-history-section" aria-label="Rainfall history">
+    <section class="radar-panel-card rainfall-history-section" id="rainfall-history-section" aria-label="30-Day Rainfall History and Ground Wetness">
       <div class="radar-section-head">
         <div>
-          <h2 class="radar-section-title">${is90d ? '90-Day Rainfall History (Weekly)' : '30-Day Rainfall History (Daily)'}</h2>
+          <h2 class="radar-section-title">${is90d ? '90-Day Rainfall History &amp; Ground Wetness' : '30-Day Rainfall History &amp; Ground Wetness'}</h2>
           <p class="radar-section-subtitle">${escapeHtml(archiveNote)}</p>
         </div>
         <div class="history-mode-toggle" role="group" aria-label="Select history span">
@@ -665,6 +994,8 @@ function buildRainfallHistoryHtml(payload, activeZone) {
           <button type="button" class="history-mode-btn${is90d ? ' active' : ''}" data-history-mode="90d" aria-pressed="${is90d ? 'true' : 'false'}">90d</button>
         </div>
       </div>
+
+      ${buildGroundWetnessHeroHtml(saturation)}
 
       <div class="radar-key-bar" role="toolbar" aria-label="Filter history tiles by rainfall total">
         <span class="radar-key-prefix">${is90d ? 'WEEKLY RAIN (mm):' : 'DAILY RAIN (mm):'}</span>
@@ -680,11 +1011,16 @@ function buildRainfallHistoryHtml(payload, activeZone) {
 
       <div class="history-matrix" id="history-soak-matrix">
         ${rowsHtml}
+        ${api30CurveHtml}
       </div>
 
       <div class="radar-readout-bar" id="history-readout-bar" role="status" aria-live="polite">
-        Hover any day or week tile to compare radar-estimated rainfall against Environment Agency rain gauges.
+        ${is90d
+          ? 'Hover or tap any week tile to compare radar-estimated rainfall against Environment Agency rain gauges.'
+          : 'Hover or tap any day tile or the Ground Wetness curve above to inspect daily rainfall and API₃₀ saturation.'}
       </div>
+
+      ${buildGroundObservationsHtml(payload.soil_groundwater_context || null)}
     </section>
   `;
 }
@@ -847,9 +1183,57 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
     });
   });
 
-  // 5. History tile hover readout
+  // 5. Lockstep history tile + daily API_30 curve hover/tap/keyboard readout
   const historyReadout = root.querySelector('#history-readout-bar');
-  if (historyReadout) {
+  const historyMatrix = root.querySelector('#history-soak-matrix');
+  if (historyReadout && historyMatrix && typeof historyMatrix.querySelectorAll === 'function') {
+    const allTiles = Array.from(historyMatrix.querySelectorAll('.soak-tile'));
+    const allCurveCols = Array.from(historyMatrix.querySelectorAll('.history-api30-col'));
+    const curveByIdx = new Map(allCurveCols.map(c => [c.dataset.dayIdx, c]));
+
+    const highlightDay = (dayIdx, readoutText) => {
+      for (const el of allTiles) {
+        el.classList?.toggle('is-day-active', el.dataset.dayIdx === dayIdx);
+      }
+      for (const el of allCurveCols) {
+        el.classList?.toggle('is-day-active', el.dataset.dayIdx === dayIdx);
+      }
+      historyReadout.textContent = readoutText;
+    };
+
+    allTiles.forEach((tile) => {
+      const onInspectTile = () => {
+        const zLabel = RAINFALL_CATCHMENT_ZONES[tile.dataset.zone]?.pill_label || tile.dataset.zone;
+        const curveCol = state.historyMode === '30d' ? curveByIdx.get(tile.dataset.dayIdx) : null;
+        const apiSuffix = curveCol
+          ? ` | Ground Wetness: ${curveCol.dataset.api30}`
+          : '';
+        const text = `${tile.dataset.date} • ${zLabel} (${tile.dataset.track}: ${tile.dataset.val})${apiSuffix}`;
+        highlightDay(tile.dataset.dayIdx, text);
+      };
+      tile.addEventListener('mouseenter', onInspectTile);
+      tile.addEventListener('click', onInspectTile);
+    });
+
+    allCurveCols.forEach((col, idx) => {
+      const onInspectCol = () => {
+        const text = `${col.dataset.date} • EA Gauges: ${col.dataset.rain} | Ground Wetness: ${col.dataset.api30}`;
+        highlightDay(col.dataset.dayIdx, text);
+      };
+      col.addEventListener('mouseenter', onInspectCol);
+      col.addEventListener('focus', onInspectCol);
+      col.addEventListener('click', onInspectCol);
+      col.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' && idx + 1 < allCurveCols.length) {
+          e.preventDefault();
+          allCurveCols[idx + 1].focus();
+        } else if (e.key === 'ArrowLeft' && idx - 1 >= 0) {
+          e.preventDefault();
+          allCurveCols[idx - 1].focus();
+        }
+      });
+    });
+  } else if (historyReadout) {
     root.querySelectorAll('.soak-tile').forEach((tile) => {
       tile.addEventListener('mouseenter', () => {
         const zLabel = RAINFALL_CATCHMENT_ZONES[tile.dataset.zone]?.pill_label || tile.dataset.zone;

@@ -4,7 +4,7 @@
  * Enforces:
  * - [RULE-SUB-01] / [RULE-PROV-01]: Purely observed 24h UTC EA TBR rain (k=0.90),
  *   equal-weighted across 4 Somerset zones (Basin_4z), OGL v3.0 attribution.
- * - [RULE-THRESH-01]: Tier 3 Heuristic (<25 DRY, 25..<50 MOIST, >=50 SATURATED),
+ * - [RULE-THRESH-01]: Tier 3 Heuristic (<25 DRY, 25..<50 MOIST, 50..<70 SATURATED, >=70 WATERLOGGED),
  *   with <7 valid days suppressed as COLD_START paired with 52108/52116 baseflow.
  * - [RULE-CALC-01]: Strict ban on volumetric discharge / runoff keys.
  * - [RULE-PAR-01]: Shared contract across /api/status, /api/topology, and /api/rainfall.
@@ -15,6 +15,7 @@ import {
   number,
   boolean,
   enumValues,
+  array,
   object,
   nullable,
   FORBIDDEN_CALC_KEYS,
@@ -22,7 +23,7 @@ import {
   validate
 } from './schema_validator.js';
 
-export const API30_REGIME_CODES = Object.freeze(['DRY', 'MOIST', 'SATURATED']);
+export const API30_REGIME_CODES = Object.freeze(['DRY', 'MOIST', 'SATURATED', 'WATERLOGGED']);
 export const API30_COVERAGE_STATES = Object.freeze(['COLD_START', 'PARTIAL', 'FULL']);
 export const API30_FORBIDDEN_KEYS = Object.freeze([
   ...FORBIDDEN_CALC_KEYS,
@@ -56,6 +57,14 @@ export const uplandBaseflowStationSchema = object({
   is_elevated: nullable(boolean())
 });
 
+export const api30DailyPointSchema = object({
+  date: string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }),
+  basin_rain_mm: nullable(number({ min: 0 })),
+  api_30_mm: nullable(number({ min: 0 })),
+  regime: nullable(enumValues(API30_REGIME_CODES)),
+  is_cold_start: boolean()
+});
+
 export const catchmentSaturationSchema = object({
   model: string({ pattern: /^API_30$/ }),
   decay_k: number({ min: 0.85, max: 0.92 }),
@@ -81,6 +90,7 @@ export const catchmentSaturationSchema = object({
     isle_upland: catchmentSaturationZoneSchema,
     moors_lowland: catchmentSaturationZoneSchema
   }),
+  daily_series: array(api30DailyPointSchema),
   upland_baseflow_context: object({
     upper_tone_52108: uplandBaseflowStationSchema,
     upper_parrett_52116: uplandBaseflowStationSchema
@@ -96,7 +106,8 @@ export const catchmentSaturationSchema = object({
 function expectedRegimeForApi30(mm) {
   if (mm < 25.0) return 'DRY';
   if (mm < 50.0) return 'MOIST';
-  return 'SATURATED';
+  if (mm < 70.0) return 'SATURATED';
+  return 'WATERLOGGED';
 }
 
 /**
@@ -165,6 +176,27 @@ export function validateCatchmentSaturation(payload, path = 'catchment_saturatio
         }
       }
     }
+  }
+
+  if (Array.isArray(payload.daily_series)) {
+    if (payload.daily_series.length !== 30) {
+      errors.push(`${path}.daily_series: expected 30 daily points, received ${payload.daily_series.length}`);
+    }
+    payload.daily_series.forEach((pt, idx) => {
+      if (!pt || typeof pt !== 'object') return;
+      if (pt.is_cold_start) {
+        if (pt.api_30_mm !== null || pt.regime !== null) {
+          errors.push(`${path}.daily_series[${idx}]: is_cold_start=true requires null api_30_mm and regime`);
+        }
+      } else if (typeof pt.api_30_mm !== 'number' || pt.regime === null) {
+        errors.push(`${path}.daily_series[${idx}]: non-cold-start requires numeric api_30_mm and non-null regime`);
+      } else {
+        const ptExp = expectedRegimeForApi30(pt.api_30_mm);
+        if (pt.regime !== ptExp) {
+          errors.push(`${path}.daily_series[${idx}]: api_30_mm=${pt.api_30_mm} expects regime=${ptExp}, got ${pt.regime}`);
+        }
+      }
+    });
   }
 
   if (payload.provenance && payload.provenance.is_civil_state_machine_entity !== false) {
