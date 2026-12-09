@@ -25,6 +25,7 @@ import {
   computeStageRates,
   computeBatchStageRates,
   computeAllStationTrajectories,
+  evaluateHydrographPrecursors,
   RAINGAUGE_PROVENANCE
 } from './src/js/hydro_engine.js';
 
@@ -61,6 +62,7 @@ import {
   getEAWarnings,
   getEAWarningsSummary,
   getActiveEAWarningStatesMap,
+  buildEAWarningsTimelineEntries,
   isWarningSyncActive
 } from './src/js/ea_warning_manager.js';
 import { validateApiWarningsPayload } from './src/js/contracts/ea_warnings_schema.js';
@@ -1499,19 +1501,48 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API Route: Canonical Telemetry Events Ledger (Phase 4)
+  // API Route: Canonical Telemetry Events Ledger (Phase 4) + Unified Chronological Timeline (Issue #91)
   if (pathname === '/api/events' || pathname === '/api/events/') {
     try {
       const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
       const statusParam = urlObj.searchParams.get('status')?.trim()?.toUpperCase() || null;
       const assetIdParam = urlObj.searchParams.get('asset_id')?.trim()?.toLowerCase() || null;
+      const categoryParam = urlObj.searchParams.get('category')?.trim()?.toLowerCase() || 'all';
       const limitParam = urlObj.searchParams.get('limit');
+      const parsedLimit = Math.min(100, Math.max(1, parseInt(limitParam, 10) || 25));
 
       const events = getTelemetryEvents(db, {
         status: statusParam,
         asset_id: assetIdParam,
         limit: limitParam
       });
+
+      const nowMs = Date.now();
+      const stored = getStoredTelemetry();
+      const physicalTimelineItems = events.map(ev => ({
+        ...ev,
+        item_kind: 'telemetry_event',
+        category: 'physical',
+        timestamp: ev.start_time
+      }));
+
+      const includeSecondaryStreams = !assetIdParam && statusParam !== 'CLOSED';
+      const eaTimelineItems = !assetIdParam
+        ? buildEAWarningsTimelineEntries(db, { limit: parsedLimit })
+            .filter(item => !statusParam || String(item.status || '').toUpperCase() === statusParam)
+        : [];
+      const precursorItems = includeSecondaryStreams
+        ? evaluateHydrographPrecursors(stored?.measures || {}, { nowMs })
+        : [];
+
+      let timeline = [...physicalTimelineItems, ...eaTimelineItems, ...precursorItems];
+      if (categoryParam === 'ea') {
+        timeline = timeline.filter(item => item.category === 'ea');
+      } else if (categoryParam === 'physical') {
+        timeline = timeline.filter(item => item.category === 'physical' || item.category === 'precursor');
+      }
+      timeline.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+      timeline = timeline.slice(0, parsedLimit);
 
       const cacheHeader = (statusParam === 'CLOSED')
         ? 'public, max-age=300'
@@ -1524,7 +1555,9 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({
         status: 'ok',
         count: events.length,
-        events
+        events,
+        timeline_count: timeline.length,
+        timeline
       }));
     } catch (err) {
       console.error('[API Events Error]', err);
@@ -1642,9 +1675,11 @@ const server = http.createServer(async (req, res) => {
     const midelneyEval = evaluateMidelney(midelneyStage, monksUpStage);
     const confluenceEval = { name: "Langport Confluence", severity: Math.min(huishEval.severity, midelneyEval.severity) };
 
+    const eaWarningsSummary = getEAWarningsSummary(db);
     const globalStat = aggregateGlobalStatus(
       [hookbridgeOverspill, athelneyOverspill, baltmoorOverspill, confluenceEval],
-      isTideLocked
+      isTideLocked,
+      eaWarningsSummary
     );
 
     // Source active sessions directly from canonical telemetry_events ledger [RULE-ENT-01]
@@ -1653,7 +1688,6 @@ const server = http.createServer(async (req, res) => {
     // Evaluate highway passability across 8 Somerset Levels corridors [Issue #12, Issue #39]
     const eaWarningStates = getActiveEAWarningStatesMap(db);
     const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
-    const eaWarningsSummary = getEAWarningsSummary(db);
     const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs, measures: stored.measures });
     const trajectorySummary = computeAllStationTrajectories(measures, { nowMs });
 

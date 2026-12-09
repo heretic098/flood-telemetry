@@ -535,6 +535,16 @@ export const MIGRATIONS = [
         );
       `);
     }
+  },
+  {
+    version: 15,
+    description: 'Add narrative_history JSON column to ea_warning_events for EA update/escalation evolution snapshots (Issue #91)',
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(ea_warning_events)').all().map(c => c.name);
+      if (!cols.includes('narrative_history')) {
+        db.exec(`ALTER TABLE ea_warning_events ADD COLUMN narrative_history TEXT NOT NULL DEFAULT '[]';`);
+      }
+    }
   }
 ];
 

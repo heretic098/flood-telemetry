@@ -93,8 +93,19 @@ export const warningEventSchema = object({
   duration_seconds: optional(nullable(number({ min: 0 }))),
   duration_formatted: optional(string()),
   narrative: string(),
+  narrative_history: optional(array(object({
+    event_type: optional(enumValues(['raised', 'escalated', 'updated', 'cleared'])),
+    timestamp: isoDate({ allowSqlite: true }),
+    severity_level: number({ min: 1, max: 4, integer: true }),
+    severity_label: optional(string()),
+    message: string(),
+    station_snapshot: optional(nullable(gaugeSnapshotSchema))
+  }))),
   trigger_snapshot: optional(nullable(gaugeSnapshotSchema)),
   latest_snapshot: optional(nullable(gaugeSnapshotSchema)),
+  is_monitored_catchment: optional(boolean()),
+  monitoring_status: optional(string()),
+  monitoring_note: optional(nullable(string())),
   associated_roads: optional(array(string({ minLength: 1 }))),
   correlated_roads: optional(array(object({
     asset_id: string({ minLength: 1 }),

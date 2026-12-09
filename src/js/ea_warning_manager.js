@@ -16,7 +16,8 @@ import {
   STATION_REGISTRY,
   sanitizeStageValue,
   computeStageRates,
-  computeTrendVector
+  computeTrendVector,
+  getEAFloodAreaMonitoringMeta
 } from './hydro_engine.js';
 import { buildStationReadingsMap } from './event_manager.js';
 import { validateEAWarningsIngestPayload } from './contracts/ea_warnings_schema.js';
@@ -71,6 +72,38 @@ export function resetWarningManagerState() {
 export function sanitizeEANarrative(raw) {
   if (typeof raw !== 'string') return '';
   return raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim().slice(0, 2048);
+}
+
+function parseNarrativeHistory(rawJson) {
+  if (Array.isArray(rawJson)) return rawJson.slice();
+  if (typeof rawJson !== 'string' || !rawJson.trim()) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseSnapshotJsonSafe(rawJson) {
+  if (!rawJson) return null;
+  if (typeof rawJson === 'object') return rawJson;
+  try {
+    return JSON.parse(rawJson);
+  } catch {
+    return null;
+  }
+}
+
+function buildHistorySnapshotEntry(eventType, timestamp, severityLevel, severityLabel, message, stationSnapshot) {
+  return {
+    event_type: eventType,
+    timestamp: timestamp || new Date().toISOString(),
+    severity_level: Number(severityLevel),
+    severity_label: severityLabel || mapSeverityLevelToLabel(Number(severityLevel)),
+    message: typeof message === 'string' ? message : '',
+    station_snapshot: stationSnapshot || null
+  };
 }
 
 /**
@@ -267,14 +300,17 @@ export async function pollAndProcessEAWarnings(
 
         if (!activeDb) {
           // OPEN new warning event: trigger_snapshot_json is permanently set
+          const initialHistory = [
+            buildHistorySnapshotEntry('raised', eaRaised, severityLevel, severityLabel, narrative, currentSnapshot)
+          ];
           db.prepare(`
             INSERT INTO ea_warning_events (
               warning_id, target_area_notation, area_name,
               severity_level, severity_label, time_raised,
               time_severity_changed, time_message_changed, time_cleared,
               duration_seconds, narrative, trigger_snapshot_json,
-              latest_snapshot_json, associated_roads_json, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, ?, 'ACTIVE')
+              latest_snapshot_json, associated_roads_json, narrative_history, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, ?, ?, 'ACTIVE')
           `).run(
             eaItem['@id'] || `${notation}-${eaRaised}`,
             notation,
@@ -286,7 +322,8 @@ export async function pollAndProcessEAWarnings(
             eaMessageChanged,
             narrative,
             JSON.stringify(currentSnapshot),
-            associatedRoads
+            associatedRoads,
+            JSON.stringify(initialHistory)
           );
           processedCount++;
         } else {
@@ -297,6 +334,34 @@ export async function pollAndProcessEAWarnings(
           const isMetadataChanged = activeDb.area_name !== catalogName || activeDb.associated_roads_json !== associatedRoads;
 
           if (isSeverityChanged || isNarrativeChanged || isMetadataChanged) {
+            const history = parseNarrativeHistory(activeDb.narrative_history);
+            if (history.length === 0) {
+              history.push(buildHistorySnapshotEntry(
+                'raised',
+                activeDb.time_raised,
+                activeDb.severity_level,
+                activeDb.severity_label,
+                activeDb.narrative,
+                parseSnapshotJsonSafe(activeDb.trigger_snapshot_json)
+              ));
+            }
+            if (isSeverityChanged || isNarrativeChanged) {
+              const eventType = isSeverityChanged
+                ? (severityLevel < activeDb.severity_level ? 'escalated' : 'updated')
+                : 'updated';
+              const snapTs = isSeverityChanged
+                ? (eaSeverityChanged || eaMessageChanged || new Date(nowMs).toISOString())
+                : (eaMessageChanged || eaSeverityChanged || new Date(nowMs).toISOString());
+              history.push(buildHistorySnapshotEntry(
+                eventType,
+                snapTs,
+                severityLevel,
+                severityLabel,
+                narrative,
+                currentSnapshot
+              ));
+            }
+
             db.prepare(`
               UPDATE ea_warning_events
               SET area_name = ?,
@@ -306,7 +371,8 @@ export async function pollAndProcessEAWarnings(
                   time_severity_changed = COALESCE(?, time_severity_changed),
                   time_message_changed = COALESCE(?, time_message_changed),
                   narrative = ?,
-                  latest_snapshot_json = CASE WHEN ? THEN ? ELSE latest_snapshot_json END
+                  latest_snapshot_json = CASE WHEN ? THEN ? ELSE latest_snapshot_json END,
+                  narrative_history = ?
               WHERE id = ?
             `).run(
               catalogName,
@@ -318,6 +384,7 @@ export async function pollAndProcessEAWarnings(
               narrative,
               isSeverityChanged ? 1 : 0,
               isSeverityChanged ? JSON.stringify(currentSnapshot) : null,
+              JSON.stringify(history),
               activeDb.id
             );
             processedCount++;
@@ -347,14 +414,35 @@ export async function pollAndProcessEAWarnings(
           const diffSec = Math.floor((clearedMs - raisedMs) / 1000);
           const durationSec = Number.isFinite(diffSec) ? Math.max(0, diffSec) : null;
 
+          const history = parseNarrativeHistory(activeDb.narrative_history);
+          if (history.length === 0) {
+            history.push(buildHistorySnapshotEntry(
+              'raised',
+              activeDb.time_raised,
+              activeDb.severity_level,
+              activeDb.severity_label,
+              activeDb.narrative,
+              parseSnapshotJsonSafe(activeDb.trigger_snapshot_json)
+            ));
+          }
+          history.push(buildHistorySnapshotEntry(
+            'cleared',
+            timeCleared,
+            4,
+            'Warning Removed',
+            activeDb.narrative,
+            currentSnapshot
+          ));
+
           // CLOSE active warning: active severity_level is permanently preserved
           db.prepare(`
             UPDATE ea_warning_events
             SET status = 'CLOSED',
                 time_cleared = ?,
-                duration_seconds = ?
+                duration_seconds = ?,
+                narrative_history = ?
             WHERE id = ?
-          `).run(timeCleared, durationSec, activeDb.id);
+          `).run(timeCleared, durationSec, JSON.stringify(history), activeDb.id);
           clearedCount++;
         }
       }
@@ -494,6 +582,33 @@ export function getEAWarnings(db, options = {}) {
       if (r.associated_roads_json) associatedRoads = JSON.parse(r.associated_roads_json);
     } catch { /* ignore */ }
 
+    let narrativeHistory = parseNarrativeHistory(r.narrative_history);
+    if (narrativeHistory.length === 0 && r.time_raised) {
+      narrativeHistory = [
+        buildHistorySnapshotEntry(
+          'raised',
+          r.time_raised,
+          r.severity_level,
+          r.severity_label,
+          r.narrative,
+          triggerSnapshot
+        )
+      ];
+      if (r.status === 'CLOSED' && r.time_cleared) {
+        narrativeHistory.push(
+          buildHistorySnapshotEntry(
+            'cleared',
+            r.time_cleared,
+            4,
+            'Warning Removed',
+            r.narrative,
+            latestSnapshot || triggerSnapshot
+          )
+        );
+      }
+    }
+
+    const monitoringMeta = getEAFloodAreaMonitoringMeta(r.target_area_notation);
     const durationFormatted = (r.duration_seconds && r.duration_seconds > 0)
       ? formatTimeSpan(r.duration_seconds)
       : '—';
@@ -512,10 +627,67 @@ export function getEAWarnings(db, options = {}) {
       duration_seconds: r.duration_seconds,
       duration_formatted: durationFormatted,
       narrative: r.narrative,
+      narrative_history: narrativeHistory,
       trigger_snapshot: triggerSnapshot,
       latest_snapshot: latestSnapshot,
       associated_roads: associatedRoads,
+      is_monitored_catchment: monitoringMeta.is_monitored_catchment,
+      monitoring_status: monitoringMeta.monitoring_status,
+      monitoring_note: monitoringMeta.monitoring_note,
       status: r.status
     };
   });
+}
+
+/**
+ * Expands ea_warning_events and their narrative_history snapshots into chronological
+ * timeline entries (`raised`, `escalated`, `updated`, `cleared`) without touching
+ * the canonical telemetry_events ledger [RULE-ENT-01].
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {object} [options]
+ * @param {number} [options.limit=30]
+ * @returns {Array<object>}
+ */
+export function buildEAWarningsTimelineEntries(db, options = {}) {
+  if (!db) return [];
+  const limit = Math.min(100, Math.max(1, Number(options.limit) || 30));
+  const warnings = getEAWarnings(db, { status: 'ALL', limit });
+  const entries = [];
+
+  for (const w of warnings) {
+    const history = Array.isArray(w.narrative_history) && w.narrative_history.length > 0
+      ? w.narrative_history
+      : [buildHistorySnapshotEntry('raised', w.time_raised, w.severity_level, w.severity_label, w.narrative, w.trigger_snapshot)];
+
+    history.forEach((snap, idx) => {
+      const action = snap?.event_type || (idx === 0 ? 'raised' : 'updated');
+      const sevLevel = Number(snap?.severity_level ?? w.severity_level);
+      const sevLabel = snap?.severity_label || mapSeverityLevelToLabel(sevLevel);
+      entries.push({
+        id: `ea-${w.id}-${action}-${idx}`,
+        item_kind: 'ea_warning_lifecycle',
+        category: 'ea',
+        lifecycle_action: action,
+        warning_row_id: w.id,
+        warning_id: w.warning_id,
+        target_area_notation: w.target_area_notation,
+        area_name: w.area_name,
+        severity_level: sevLevel,
+        severity_label: sevLabel,
+        timestamp: snap?.timestamp || w.time_raised,
+        message: snap?.message ?? w.narrative ?? '',
+        station_snapshot: snap?.station_snapshot ?? null,
+        status: w.status,
+        duration_formatted: action === 'cleared' ? w.duration_formatted : null,
+        is_monitored_catchment: w.is_monitored_catchment,
+        monitoring_status: w.monitoring_status,
+        monitoring_note: w.monitoring_note,
+        history_count: history.length
+      });
+    });
+  }
+
+  entries.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+  return entries.slice(0, limit);
 }

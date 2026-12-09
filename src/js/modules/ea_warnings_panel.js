@@ -1,4 +1,4 @@
-import { EA_FLOOD_AREA_CATALOG } from '../hydro_engine.js';
+import { EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta } from '../hydro_engine.js';
 import { escapeHTML, escapeAttr } from './dom_utils.js';
 
 /**
@@ -129,7 +129,10 @@ export function buildCardEAWarningStripHtml(cardId, activeWarnings = []) {
   const lead = matched[0];
   const pres = getSeverityPresentation(lead.severity_level);
   const catalogEntry = EA_FLOOD_AREA_CATALOG[lead.target_area_notation];
+  const monitoringMeta = getEAFloodAreaMonitoringMeta(lead.target_area_notation);
+  const isUnmonitored = lead.is_monitored_catchment === false || !monitoringMeta.is_monitored_catchment;
   const areaLabel = lead.area_name || catalogEntry?.name || lead.target_area_notation;
+  const unmonitoredSuffix = isUnmonitored ? ' · Gauges Not Tracked Here' : '';
   const extraCount = matched.length > 1 ? ` (+${matched.length - 1} more)` : '';
   const btnTierClass = pres.tierClass === 'ea-tier-critical' ? 'ea-btn-critical' : 'ea-btn-alert';
 
@@ -142,7 +145,7 @@ export function buildCardEAWarningStripHtml(cardId, activeWarnings = []) {
             aria-controls="ea-warnings-dialog">
       <span class="card-ea-warning-main">
         <span aria-hidden="true">${pres.icon}</span>
-        <span><strong>EA ${escapeHTML(pres.label)}:</strong> ${escapeHTML(areaLabel)}${escapeHTML(extraCount)}</span>
+        <span><strong>EA ${escapeHTML(pres.label)}:</strong> ${escapeHTML(areaLabel)}${escapeHTML(unmonitoredSuffix)}${escapeHTML(extraCount)}</span>
       </span>
       <span class="card-ea-warning-cta">View Briefing ↗</span>
     </button>
@@ -232,8 +235,39 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
     const notation = w.target_area_notation || '';
     const isFocused = Boolean(filterArea && notation === filterArea);
     const areaTitle = w.description || w.area_name || notation || 'Somerset Target Area';
+    const monitoringMeta = getEAFloodAreaMonitoringMeta(notation);
+    const isUnmonitored = w.is_monitored_catchment === false || !monitoringMeta.is_monitored_catchment;
+    const unmonitoredNote = w.monitoring_note || monitoringMeta.monitoring_note || 'Local river gauges for this EA area are not yet tracked on this dashboard';
+    const unmonitoredCalloutHtml = isUnmonitored
+      ? `<div class="ea-unmonitored-callout" role="note"><span aria-hidden="true">ℹ️</span> <strong>Unmonitored Catchment on This Dashboard:</strong> ${escapeHTML(unmonitoredNote)}</div>`
+      : '';
     const cards = getDashboardCardsForTargetArea(notation);
     const roads = Array.isArray(w.correlated_roads) ? w.correlated_roads : [];
+    const history = Array.isArray(w.narrative_history) ? w.narrative_history : [];
+
+    const historyHtml = history.length > 0 ? `
+      <details class="ea-history-details"${history.length > 1 ? ' open' : ''}>
+        <summary class="ea-history-summary">EA Briefing Evolution (${history.length} snapshot${history.length === 1 ? '' : 's'})</summary>
+        <ol class="ea-history-list">
+          ${history.slice().reverse().map((snap) => {
+            const actionLabel = String(snap?.event_type || 'updated').toUpperCase();
+            const sevLabel = snap?.severity_label || getSeverityPresentation(snap?.severity_level).label;
+            const tsLabel = formatEAWarningTimestamp(snap?.timestamp);
+            const msg = snap?.message || '';
+            return `
+              <li class="ea-history-entry">
+                <div class="ea-history-entry-meta">
+                  <span class="ea-history-action-tag">${escapeHTML(actionLabel)}</span>
+                  <strong>${escapeHTML(sevLabel)}</strong>
+                  <span>${escapeHTML(tsLabel)}</span>
+                </div>
+                ${msg ? `<p class="ea-history-entry-msg">${escapeHTML(msg)}</p>` : ''}
+              </li>
+            `;
+          }).join('')}
+        </ol>
+      </details>
+    ` : '';
 
     const cardChipsHtml = cards.map(c => `
       <button type="button"
@@ -259,6 +293,7 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
           <code class="ea-area-code">${escapeHTML(notation)}</code>
         </div>
         <h4 class="ea-warning-area-title">${escapeHTML(areaTitle)}</h4>
+        ${unmonitoredCalloutHtml}
         <dl class="ea-warning-meta">
           <div>
             <dt>Raised</dt>
@@ -273,6 +308,7 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
           <span class="ea-verbatim-label">Verbatim EA Briefing Message</span>
           <p class="ea-warning-verbatim">${escapeHTML(w.narrative || w.message || 'No additional briefing text issued by the Environment Agency.')}</p>
         </div>
+        ${historyHtml}
         ${(cardChipsHtml || roadChipsHtml) ? `
           <div class="ea-warning-links-row" aria-label="Affected Catchment Cards and Road Corridors">
             ${cardChipsHtml}
@@ -409,7 +445,7 @@ export function initEAWarningsDialog(cardsContainer = null) {
   const targetContainer = cardsContainer || document.getElementById('cards-container');
   if (targetContainer) {
     targetContainer.addEventListener('click', (e) => {
-      const stripBtn = e.target.closest('.card-ea-warning-btn');
+      const stripBtn = e.target.closest('.card-ea-warning-btn, .ea-timeline-briefing-btn');
       if (!stripBtn) return;
       const area = stripBtn.getAttribute('data-ea-warning-area');
       openEAWarningsDialog({ filterArea: area, triggerEl: stripBtn });
