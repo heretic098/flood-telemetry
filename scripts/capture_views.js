@@ -74,6 +74,7 @@ async function run() {
   const args = process.argv.slice(2);
   const stationArg = args.find(a => a.startsWith('--station='))?.split('=')[1] || '52163';
   const outDirArg = args.find(a => a.startsWith('--out-dir='))?.split('=')[1] || '/tmp/flood-snapshots';
+  const forceEphemeral = args.includes('--ephemeral') || process.env.CAPTURE_EPHEMERAL === '1';
 
   fs.mkdirSync(outDirArg, { recursive: true });
   const chromeBin = findChromeBinary();
@@ -81,7 +82,7 @@ async function run() {
   let baseUrl = 'http://localhost:3000';
   let ephemeralServer = null;
 
-  const isRunning = await checkServerAlive(`${baseUrl}/api/health`);
+  const isRunning = forceEphemeral ? false : await checkServerAlive(`${baseUrl}/api/health`);
   if (!isRunning) {
     const { server } = await import('../server.js');
     await new Promise((resolve) => {
