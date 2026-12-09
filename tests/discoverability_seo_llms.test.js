@@ -87,6 +87,11 @@ test('Machine Discovery: /llms.txt serves standard Markdown with provenance and 
   assert.ok(res.body.includes('/api/events'), 'llms.txt must document /api/events');
   assert.ok(res.body.includes('/api/summary.md'), 'llms.txt must document /api/summary.md');
   assert.ok(res.body.includes('/llms-full.txt'), 'llms.txt must link to llms-full.txt');
+  assert.ok(res.body.includes('Last 10 days unchecked / subject to routine UKCEH weekly quality control checks'), 'llms.txt must preserve verbatim UKCEH caveat');
+  assert.ok(res.body.includes('UK Centre for Ecology and Hydrology'), 'llms.txt must include full UKCEH name');
+  assert.ok(res.body.includes('NERC NE/R016429/1 (UK-SCAPE)'), 'llms.txt must include NERC UK-SCAPE grant credit');
+  assert.ok(res.body.includes('API_30'), 'llms.txt must document API_30 Ground Wetness (#95)');
+  assert.ok(res.body.includes('linear rate estimate, not a flood forecast'), 'llms.txt must document #92 trajectory runway limits');
 
   // Strict check on forbidden volumetric speculation [RULE-CALC-01]
   const forbiddenRegex = /cumec|m3\/s|m³\/s|megalitre/i;
@@ -138,6 +143,10 @@ test('Machine Discovery: /llms-full.txt includes full station registry and road 
   assert.ok(res.body.includes('RULE-CALC-01'), 'Must document RULE-CALC-01');
   assert.ok(res.body.includes('RULE-ENT-01'), 'Must document RULE-ENT-01');
   assert.ok(res.body.includes('Hedley Byrne'), 'Must reference Hedley Byrne non-reliance doctrine');
+  assert.ok(res.body.includes('Last 10 days unchecked / subject to routine UKCEH weekly quality control checks'), 'llms-full.txt must preserve verbatim UKCEH caveat');
+  assert.ok(res.body.includes('NERC NE/R016429/1 (UK-SCAPE)'), 'llms-full.txt must include NERC UK-SCAPE grant credit');
+  assert.ok(res.body.includes('API_30') && res.body.includes('25–50') && res.body.includes('50–70') && res.body.includes('70+'), 'llms-full.txt must document 4-tier API_30 Ground Wetness (#95)');
+  assert.ok(res.body.includes('linear rate estimate, not a flood forecast') && res.body.includes('< 36h'), 'llms-full.txt must document #92 trajectory and <36h runway limits');
 
   // Strict check on forbidden volumetric speculation [RULE-CALC-01]
   const forbiddenRegex = /cumec|m3\/s|m³\/s|megalitre/i;
@@ -156,8 +165,14 @@ test('Live Briefing Endpoint: /api/summary.md and /status.txt return compliant m
     assert.ok(res.body.includes('# Somerset Levels & Moors Flood Telemetry — Live Situation Report'), `${endpoint} must have canonical title`);
     assert.ok(res.body.includes('Generated:'), `${endpoint} must contain generation timestamp`);
 
-    // Non-reliance disclaimer [RULE-HUM-01]
+    // Non-reliance disclaimer [RULE-HUM-01] & OGL v3.0 attribution
     assert.ok(res.body.includes('Non-Reliance & Epistemic Humility Notice'), `${endpoint} must contain humility disclaimer`);
+    assert.ok(res.body.includes('Hedley Byrne'), `${endpoint} must cite Hedley Byrne non-reliance`);
+    assert.ok(res.body.includes('Prior observed rainfall index only'), `${endpoint} must include API_30 non-reliance caveat`);
+    assert.ok(res.body.includes('Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0)'), `${endpoint} must include EA Crown copyright OGL v3.0 attribution`);
+    assert.ok(res.body.includes('Last 10 days unchecked / subject to routine UKCEH weekly quality control checks'), `${endpoint} must include verbatim UKCEH caveat`);
+    assert.ok(res.body.includes('UK Centre for Ecology and Hydrology'), `${endpoint} must include UKCEH name`);
+    assert.ok(res.body.includes('NERC NE/R016429/1 (UK-SCAPE)'), `${endpoint} must include NERC UK-SCAPE grant credit`);
     assert.ok(res.body.includes('Never drive through floodwater'), `${endpoint} must contain life safety warning`);
 
     // Road corridors

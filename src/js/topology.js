@@ -1778,7 +1778,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       <div class="trajectory-subtext">${escapeHTML(nodeTrajectory.detail)}</div>
       ${(!nodeTrajectory.suppressed && nodeTrajectory.runway) ? `
         <div class="trajectory-runway-box">
-          ${escapeHTML(nodeTrajectory.runway.label)} <span style="color:#94a3b8; font-weight:400;">(linear rate estimate, not a flood forecast)</span>
+          ${escapeHTML(nodeTrajectory.runway.label)} <span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span>
         </div>
       ` : ''}
       ${(!nodeTrajectory.suppressed && nodeTrajectory.observed_drawdown_band) ? `
@@ -1811,6 +1811,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         <div class="stat-card">
           <span class="stat-title">8.20m River Cut-off Margin &amp; Closing Rate</span>
           <strong class="stat-val" style="color: ${isCutoff ? '#ef4444' : '#38bdf8'}; font-size:0.82rem;">${escapeHTML(cutoffDisplay)}</strong>
+          ${(!huishCutoffMargin?.suppressed && typeof huishCutoffMargin?.runway_hours === 'number' && Number.isFinite(huishCutoffMargin.runway_hours)) ? '<span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span>' : ''}
         </div>
         <div class="stat-card">
           <span class="stat-title">8.48m Flood Alert Margin</span>
@@ -1819,7 +1820,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Longload Main Drain @ Huish PS (52152 • 6h Cycle-Matched)</span>
           <strong class="stat-val" style="font-size:0.8rem; color:#f8fafc;">${escapeHTML(traj52152?.label || '--')}</strong>
-          ${(!traj52152?.suppressed && traj52152?.runway) ? `<span class="trajectory-subtext" style="color:#fef3c7;">${escapeHTML(traj52152.runway.label)}</span>` : ''}
+          ${(!traj52152?.suppressed && traj52152?.runway) ? `<span class="trajectory-subtext" style="color:#fef3c7;">${escapeHTML(traj52152.runway.label)} <span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span></span>` : ''}
         </div>
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Huish Episcopi Pumping Station (8.20m River Cut-off Interlock)</span>

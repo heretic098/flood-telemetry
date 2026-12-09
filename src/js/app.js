@@ -14,7 +14,7 @@ export { escapeAttr, escapeHTML, formatSpanUnit, formatHeadDelta };
 import { renderCorridorRow } from './roads.js';
 import { renderMicroSparkline, renderSingleSparkline as renderSingleSparklineCore, renderDualSparkline as renderDualSparklineCore, bindSparklineEvents as bindSparklineEventsCore } from './sparkline.js';
 import { getStaffGaugeCameraForStation } from './staff_gauge_cameras.js';
-import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode } from './modules/staff_gauge_panel.js';
+import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode, createStaffGaugeSourceCaption } from './modules/staff_gauge_panel.js';
 import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog } from './modules/ea_warnings_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
 
@@ -2021,7 +2021,7 @@ export function buildOverviewTrajectoryPill(labelPrefix, traj) {
     };
   }
   const runwayHtml = traj.runway
-    ? ` <span class="trajectory-runway-inline">${escapeHTML(traj.runway.label)}</span>`
+    ? ` <span class="trajectory-runway-inline">${escapeHTML(traj.runway.label)} <span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span></span>`
     : '';
   const bandHtml = traj.observed_drawdown_band
     ? ` <span class="trajectory-band-inline">(Jan–Feb median ${traj.observed_drawdown_band.median_cm_per_hr.toFixed(2)} cm/h)</span>`
@@ -2043,10 +2043,15 @@ export function buildHuishCutoffPill(cutoffMargin) {
     : (cutoffMargin.is_cutoff || (typeof cutoffMargin.closing_rate_cm_per_hr === 'number' && cutoffMargin.closing_rate_cm_per_hr >= 1.0 && typeof cutoffMargin.headroom_m === 'number' && cutoffMargin.headroom_m <= 0.50)
       ? 'amber'
       : (typeof cutoffMargin.closing_rate_cm_per_hr === 'number' && cutoffMargin.closing_rate_cm_per_hr >= 1.0 ? 'amber_slate' : 'sky'));
+  const hasRunway = !cutoffMargin.suppressed && typeof cutoffMargin.runway_hours === 'number' && Number.isFinite(cutoffMargin.runway_hours);
+  const disclaimerHtml = hasRunway
+    ? ' <span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span>'
+    : '';
+  const tooltipRunwayNote = hasRunway ? ' (linear rate estimate, not a flood forecast).' : '.';
   return {
     className: `trajectory-pill trajectory-pill--${tone}`,
-    html: `<strong>8.20m Cut-Off Headroom (52120):</strong> ${escapeHTML(cutoffMargin.status_label)}`,
-    tooltip: `📍 ${cutoffMargin.provenance_note}. Rate & runway pause automatically if sensor is frozen or stale.`
+    html: `<strong>8.20m Cut-Off Headroom (52120):</strong> ${escapeHTML(cutoffMargin.status_label)}${disclaimerHtml}`,
+    tooltip: `📍 ${cutoffMargin.provenance_note}${tooltipRunwayNote} Rate & runway pause automatically if sensor is frozen or stale.`
   };
 }
 
@@ -2110,6 +2115,7 @@ function createDashboardStaffGaugePanel(entry, stationId) {
   const body = document.createElement('div');
   body.className = 'staff-gauge-body';
   panel.appendChild(body);
+  panel.appendChild(createStaffGaugeSourceCaption());
 
   return { panel, body };
 }

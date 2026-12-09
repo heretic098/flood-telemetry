@@ -969,7 +969,7 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
       mean_pe_7d_mm_day: meanPe7d,
       mean_vwc_latest_pct: meanVwcLatest,
       high_evap_drying_signal: typeof meanPe7d === 'number' && meanPe7d >= 1.5,
-      note: 'Observed UKCEH COSMOS-UK potential evaporation (PE, mm/day) and volumetric water content (%) for validating API_30 decay during warm/windy spells. Last 10 days unchecked.'
+      note: 'Observed UKCEH COSMOS-UK potential evaporation (PE, mm/day) and volumetric water content (%) for validating API_30 decay during warm/windy spells. Last 10 days unchecked / subject to routine UKCEH weekly quality control checks.'
     }
   };
 }

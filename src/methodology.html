@@ -652,9 +652,21 @@
         </p>
         <ul class="doc-list">
           <li><strong>UKCEH COSMOS-UK Soil Moisture &amp; Potential Evaporation (<code>NWYKE</code> &amp; <code>SYDLG</code>):</strong> Daily cosmic-ray neutron volumetric water content (<code>cosmos_vwc</code>, <code>%</code>), potential evaporation (<code>pe</code>, <code>mm/day</code>), and co-located precipitation (<code>precip</code>, <code>mm</code>) are ingested from <a href="https://cosmos.ceh.ac.uk/" target="_blank" rel="noopener noreferrer" class="table-link">UKCEH COSMOS-UK ↗</a> for <strong>North Wyke</strong> (<code>NWYKE</code>, Devon impermeable clay grassland proxy) and <strong>Sydling</strong> (<code>SYDLG</code>, Dorset headwater hills above the Parrett/Yeo). <strong>Tadham Moor (<code>TADHM</code>) is explicitly excluded</strong> because its feed is confirmed inactive/empty.</li>
-          <li><strong>Mandatory UKCEH Quality-Control Caveat:</strong> <em>Data is updated once per day (available up to 23:59 UTC yesterday). Last 10 days unchecked / subject to routine UKCEH weekly quality control checks.</em> COSMOS-UK data owned by UK Centre for Ecology and Hydrology, licensed under OGL v3.0 (supported by NERC award NE/R016429/1, UK-SCAPE programme).</li>
-          <li><strong>Live EA Dorset Chalk Boreholes (<code>44239</code>, <code>44240</code>, <code>44237</code>, <code>44236</code>):</strong> Live 15-minute groundwater elevation (<code>mAOD</code>) from Environment Agency chalk boreholes at Kingston Russell (<code>44239</code>), Delcombe Wood (<code>44240</code>), Dickley Down (<code>44237</code>), and Doles Ash (<code>44236</code>) provides regional chalk aquifer baseflow context (OGL v3.0; Somerset-proper archive-only boreholes are excluded).</li>
-          <li><strong>Ambient Context Only:</strong> Both networks are strictly ambient environmental context sensors &mdash; they are not civil hydraulic state-machine entities and never trigger automated flood alerts or runoff rate extrapolations.</li>
+          <li><strong>Mandatory UKCEH Quality-Control Caveat:</strong> <em>Data is updated once per day (available up to 23:59 UTC yesterday). Last 10 days unchecked / subject to routine UKCEH weekly quality control checks.</em> Contains UKCEH COSMOS-UK data &copy; UK Centre for Ecology and Hydrology, licensed under OGL v3.0 (supported by NERC NE/R016429/1, UK-SCAPE programme).</li>
+          <li><strong>Live EA Dorset Chalk Boreholes (<code>44239</code>, <code>44240</code>, <code>44237</code>, <code>44236</code>):</strong> Live 15-minute groundwater elevation (<code>mAOD</code>) from Environment Agency chalk boreholes at Kingston Russell (<code>44239</code>), Delcombe Wood (<code>44240</code>), Dickley Down (<code>44237</code>), and Doles Ash (<code>44236</code>) provides regional chalk aquifer baseflow context (Contains Environment Agency data &copy; Crown copyright and database right 2026, OGL v3.0; Somerset-proper archive-only boreholes are excluded).</li>
+          <li><strong>Ambient Context Only:</strong> Both networks are strictly ambient environmental context sensors &mdash; they are not civil hydraulic state-machine entities and never trigger automated flood alerts or runoff extrapolations.</li>
+        </ul>
+      </div>
+
+      <div class="equation-card" id="ground-wetness-api30">
+        <h4>🧽 G. 30-Day Antecedent Precipitation Index (<code>API_30</code> Ground Wetness, Issue #95)</h4>
+        <p>
+          To summarize how wet the catchment is before new rain arrives without inventing unmeasured soil-saturation or runoff models, the platform computes a 30-day exponentially decayed Antecedent Precipitation Index (<code>API_30</code>, decay factor <code>k = 0.90</code>, ~6.58-day half-life) across four equal-weighted Somerset rainfall zones (<code>Basin_4z</code>: Tone Upland, Parrett Upland, Isle Headwaters, Lowland Moors &amp; KSD) strictly from observed 24h UTC Environment Agency tipping-bucket raingauge days (<code>&ge; 48</code> of 96 15-minute slots per valid day).
+        </p>
+        <ul class="doc-list">
+          <li><strong>4-Tier Ground Wetness Classification:</strong> <strong>&lt;25 mm</strong> = <em>Dry</em> (ground absorbing rain); <strong>25&ndash;50 mm</strong> = <em>Wetting up</em> (ground primed, faster runoff); <strong>50&ndash;70 mm</strong> = <em>Saturated</em> (rapid river response); <strong>70+ mm</strong> = <em>Waterlogged</em> (immediate surface runoff).</li>
+          <li><strong>Cold-Start &amp; Partial-Window Guardrails:</strong> When fewer than 7 valid UTC days are cached (<code>&lt; 7d</code>), the regime label is suppressed (<em>Partial Window</em>) and paired directly with observed upland baseflow at Greenham (<code>52108</code>, baseline <code>76.14 mAOD</code>) and Chiselborough (<code>52116</code>, baseline <code>20.75 mAOD</code>). Between <code>7&ndash;20</code> valid days, <code>API_30</code> is weight-normalized and flagged as partial coverage; at <code>&ge; 21</code> valid days, raw <code>API_30</code> is reported directly.</li>
+          <li><strong>Non-Reliance Boundary:</strong> <code>API_30</code> Ground Wetness is a <strong>prior observed rainfall index only &mdash; not a flood forecast or warning</strong>, and does not compute volumetric catchment runoff.</li>
         </ul>
       </div>
     </section>
@@ -860,6 +872,19 @@
           <strong>Optical Verification via Live Community Webcams:</strong> To empower residents with independent ground truth, the dashboard provides direct links to live 3-minute cameras at the <strong>Athelney Spillway</strong> road crossing and <strong>Huish Episcopi</strong>. Drivers are encouraged to visually check the water line, road carriageway, and spillway crest overtopping before traveling.
         </p>
       </div>
+
+      <!-- Sub-section E: 6h Cycle-Matched Trajectory & Bounded Linear Runway Limits (Issue #92) -->
+      <div class="equation-card" id="trajectory-runway-methodology" style="margin-top: 1.5rem;">
+        <h4>E. 6h Cycle-Matched Trajectory, Sawtooth Guard &amp; Bounded Linear Runway Limits (Issue #92)</h4>
+        <p>
+          Pumped moorland basins and internal drains (Curry Moor <code>52127</code>, Northmoor <code>52159</code>, Longload Main Drain <code>52152</code>, and West Sedgemoor PS sump <code>52155</code>) cycle every 60&ndash;90 minutes as duty pumps switch on and off, creating sharp sawtooth swings that make naive 1-hour stage rates misleading.
+        </p>
+        <ul class="doc-list">
+          <li><strong>6h Cycle-Matched OLS Rate &amp; Sawtooth Guard:</strong> For those 4 pumped stations, trajectory evaluates a 6-hour ordinary least-squares (OLS) slope (requiring <code>&ge; 12</code> readings spanning <code>&ge; 4.5h</code>) and compares it against the prior 6 hours with 4-slot (1h) persistence. A 12-hour waveform guard (plus a routine-band check above fallback + 0.25m) classifies normal pump cycling as <em>Normal pump cycling</em> rather than false flood acceleration. Open fluvial gauges use <code>1h / 3h</code> windows (<code>&plusmn;1.0 cm/h</code> deadband).</li>
+          <li><strong>Bounded Linear Runway Limits (&lt;36h Cap):</strong> When rising above deadband, simple linear headroom time (<code>clearance / rise_rate</code>) to surveyed or EA Trigger-Plan thresholds (including River Yeo <code>52120</code> headroom to the <code>8.20 mAOD</code> Huish Episcopi pump cut-off) is displayed <strong>only when &lt;36 hours</strong> and hidden at <code>&ge; 36h</code>.</li>
+          <li><strong>Automatic Freeze / Stale Suppression &amp; Non-Forecast Notice:</strong> All rates, runways, and Monk's Leaze differential head shrinkage alerts (<code>52233&ndash;52234</code>) automatically pause whenever any contributing sensor is flatlined (<code>&ge; 12h</code>, e.g. downstream Sowy ponding at <code>52234</code>), stale, or offline. Every runway readout is visibly qualified inline as a <strong>(linear rate estimate, not a flood forecast)</strong> and carries no warranty under <em>Hedley Byrne</em>.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Section 7: Public Safety Disclaimers, Highways Notice & Open Source Licensing -->
@@ -916,7 +941,7 @@
             <span class="prov-confidence">OGL v3.0</span>
           </div>
           <p>
-            Contains Environment Agency data &copy; Crown copyright and database right 2026. Contains UKCEH COSMOS-UK data &copy; UK Centre for Ecology &amp; Hydrology (last 10 days unchecked). Licensed under the 
+            Contains Environment Agency data &copy; Crown copyright and database right 2026. Contains UKCEH COSMOS-UK data &copy; UK Centre for Ecology and Hydrology (supported by NERC NE/R016429/1, UK-SCAPE programme; Last 10 days unchecked / subject to routine UKCEH weekly quality control checks). Licensed under the 
             <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer" style="color: #38bdf8; text-decoration: underline;">Open Government Licence v3.0 ↗</a>.
           </p>
         </div>

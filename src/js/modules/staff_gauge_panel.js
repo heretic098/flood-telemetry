@@ -62,6 +62,21 @@ function el(tag, className, text) {
   return node;
 }
 
+/** Builds a static DOM attribution caption for buffered thecfh.org webcam frames. */
+export function createStaffGaugeSourceCaption() {
+  const p = el('p', 'staff-gauge-status staff-gauge-source');
+  p.appendChild(el('span', null, 'Source: '));
+  const link = document.createElement('a');
+  link.href = 'https://thecfh.org';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.className = 'disclaimer-link';
+  link.textContent = 'thecfh.org ↗';
+  p.appendChild(link);
+  p.appendChild(el('span', null, ' (host copyright applies)'));
+  return p;
+}
+
 /** Appends a cache-busting capture-time query to a frame URL (keeps any existing query). */
 function frameUrl(imageUrl, capturedAt) {
   const sep = String(imageUrl).includes('?') ? '&' : '?';
@@ -153,6 +168,7 @@ export function buildStaffGaugePanel(node, readings) {
 
   const body = el('div', 'staff-gauge-body');
   panel.appendChild(body);
+  panel.appendChild(createStaffGaugeSourceCaption());
 
   if (mode.autoLoad) {
     loadFrame(entry, body);

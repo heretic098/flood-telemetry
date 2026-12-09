@@ -7,6 +7,7 @@ import {
   UNMAPPED_STAFF_GAUGE_CAMERAS,
   getStaffGaugeCameraForStation
 } from '../src/js/staff_gauge_cameras.js';
+import { createStaffGaugeSourceCaption } from '../src/js/modules/staff_gauge_panel.js';
 
 const catalogIds = new Set(CAMERA_CATALOG.map(c => c.id));
 
@@ -53,4 +54,40 @@ test('station lookup', () => {
   assert.equal(getStaffGaugeCameraForStation('52120').camera_id, 'huish_episcopi_ps');
   assert.equal(getStaffGaugeCameraForStation('52155').camera_id, 'west_sedgemoor_ps');
   assert.equal(getStaffGaugeCameraForStation('99999'), null);
+});
+
+test('CFH staff gauge panel source caption credits thecfh.org with host copyright notice', () => {
+  const prevDoc = globalThis.document;
+  const makeNode = (tag) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      children: [],
+      _textContent: '',
+      get textContent() {
+        return this.children.length > 0 ? this.children.map(c => c.textContent).join('') : this._textContent;
+      },
+      set textContent(val) {
+        this.children = [];
+        this._textContent = String(val ?? '');
+      },
+      appendChild(child) {
+        this.children.push(child);
+        return child;
+      }
+    };
+    return node;
+  };
+  globalThis.document = { createElement: (tag) => makeNode(tag) };
+  try {
+    const p = createStaffGaugeSourceCaption();
+    assert.equal(p.className, 'staff-gauge-status staff-gauge-source');
+    assert.equal(p.textContent, 'Source: thecfh.org ↗ (host copyright applies)');
+    const link = p.children.find(c => typeof c === 'object' && c.tagName === 'A');
+    assert.ok(link);
+    assert.equal(link.href, 'https://thecfh.org');
+    assert.equal(link.rel, 'noopener noreferrer');
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });

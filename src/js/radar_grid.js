@@ -600,6 +600,7 @@ function buildGroundWetnessHeroHtml(saturation) {
           </div>
         </div>
         <p class="history-wetness-desc">API₃₀ requires 7+ valid days (${days}/30d available) • Paired with upland baseflow (${escapeHtml(tText)} • ${escapeHtml(pText)})</p>
+        <p class="history-wetness-caveat">Prior observed rainfall index only — not a flood forecast or warning.</p>
         ${meterSegmentsHtml}
       </div>
     `;
@@ -623,6 +624,7 @@ function buildGroundWetnessHeroHtml(saturation) {
         </div>
       </div>
       <p class="history-wetness-desc">${escapeHtml(regimeMeta.description)} • 30-day decayed EA rain gauge average (k = 0.90)</p>
+      <p class="history-wetness-caveat">Prior observed rainfall index only — not a flood forecast or warning.</p>
       ${meterSegmentsHtml}
     </div>
   `;
@@ -843,7 +845,7 @@ function buildGroundObservationsHtml(soilContext) {
         </div>
         <div class="ground-obs-list">${cosmosCardsHtml}</div>
         <p class="ground-obs-caveat">
-          Last 10 days unchecked / subject to routine UKCEH weekly quality control checks • UKCEH NERC NE/R016429/1 (OGL v3.0).
+          Last 10 days unchecked / subject to routine UKCEH weekly quality control checks • Contains UKCEH COSMOS-UK data &copy; UK Centre for Ecology and Hydrology, NERC NE/R016429/1 (UK-SCAPE, OGL v3.0).
         </p>
       </section>
       <section class="ground-obs-card ground-obs-boreholes" aria-label="EA Dorset Chalk Boreholes">
@@ -853,7 +855,7 @@ function buildGroundObservationsHtml(soilContext) {
         </div>
         <div class="ground-obs-borehole-grid">${boreholeCardsHtml}</div>
         <p class="ground-obs-caveat">
-          Ambient upper-catchment groundwater head (mAOD) vs EA typical range • Contains Environment Agency data (OGL v3.0).
+          Ambient upper-catchment groundwater head (mAOD) vs EA typical range • Contains Environment Agency data &copy; Crown copyright and database right 2026 (OGL v3.0).
         </p>
       </section>
     </div>

@@ -452,8 +452,10 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   assert.match(s3Html, /45\.3% VWC/);
   assert.match(s3Html, /41\.7% VWC/);
   assert.match(s3Html, /PE 0\.3 mm\/day/);
+  assert.match(s3Html, /Prior observed rainfall index only — not a flood forecast or warning/);
   assert.match(s3Html, /Last 10 days unchecked \/ subject to routine UKCEH weekly quality control checks/);
-  assert.match(s3Html, /UKCEH NERC NE\/R016429\/1 \(OGL v3\.0\)/);
+  assert.match(s3Html, /UK Centre for Ecology and Hydrology, NERC NE\/R016429\/1 \(UK-SCAPE, OGL v3\.0\)/);
+  assert.match(s3Html, /Contains Environment Agency data &copy; Crown copyright and database right 2026 \(OGL v3\.0\)/);
   assert.ok(!s3Html.includes('99.9% VWC'), 'Excluded TADHM readings must never render in UI');
 
   // Right: EA Dorset Chalk Boreholes
@@ -513,5 +515,6 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   renderSpatialRadarSections(coldPayload, 'all', null);
   assert.match(radarRoot.innerHTML, /Partial \(0\/30d\)/);
   assert.match(radarRoot.innerHTML, /Paired with upland baseflow \(52108 76\.19m \(base 76\.14m\) • 52116 20\.85m \(base 20\.75m\)\)/);
+  assert.match(radarRoot.innerHTML, /Prior observed rainfall index only — not a flood forecast or warning/);
   resetRadarGridStateForTests();
 });

@@ -267,6 +267,7 @@ test('Overview trajectory pill builders triple-encode active states and suppress
   assert.ok(accelPill.className.includes('trajectory-pill--amber'));
   assert.match(accelPill.html, /Climbing faster/);
   assert.match(accelPill.html, /at current rise rate/);
+  assert.match(accelPill.html, /linear rate estimate, not a flood forecast/);
   assert.match(accelPill.tooltip, /linear rate estimate, not a flood forecast/);
 
   const frozenVals = Array.from({ length: 60 }, () => 6.729);
@@ -296,4 +297,5 @@ test('Overview trajectory pill builders triple-encode active states and suppress
   assert.ok(cutoffPill.className.includes('trajectory-pill--amber'));
   assert.match(cutoffPill.html, /\+0\.22m headroom/);
   assert.match(cutoffPill.html, /Closing \+4\.0 cm\/h/);
+  assert.match(cutoffPill.html, /linear rate estimate, not a flood forecast/);
 });

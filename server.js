@@ -1052,7 +1052,7 @@ function renderSummaryMarkdown(stored = getStoredTelemetry(), dbInstance = db) {
 
 > [!IMPORTANT]
 > **Non-Reliance & Epistemic Humility Notice ([RULE-HUM-01]):**
-> Highway passability and infrastructure operational statuses are mathematically inferred from UK Environment Agency river and moor stage telemetry relative to surveyed road crowns and weir crests. These metrics DO NOT constitute visual on-the-ground confirmation. Local surface water ponding, road debris, police closures, or council gate actions may exist independently of sensor readings. Never drive through floodwater.
+> Highway passability, infrastructure operational statuses, 6h/1h linear rate trajectory runways (linear rate estimate, not a flood forecast), API_30 Catchment Sponge Ground Wetness (prior observed rainfall index only — not a flood forecast or warning), and Met Office 1 km rain radar context are mathematical inferences or past-observation indices from third-party telemetry (Environment Agency OGL v3.0, UKCEH COSMOS-UK OGL v3.0, Met Office CC BY-SA 4.0). These metrics DO NOT constitute flood forecasts, official flood warnings, or visual on-the-ground confirmation; under UK law (*Hedley Byrne*), no duty of care is assumed. Local surface water ponding, road debris, police closures, or council gate actions may exist independently of sensor readings. Never drive through floodwater.
 
 ## Catchment Overview
 - **Seasonal Penning Regime:** ${regime.label}
@@ -1087,8 +1087,9 @@ ${roadRows}
 - **Hydrostatic Differential Head:** ${(dunballInlandStage - seaStage).toFixed(2)}m (${isTideLocked ? 'Sea stage higher than drain; gravity flapper closed to prevent estuarine backflow' : 'Inland stage higher than sea; gravity discharge active'})
 
 ## Soil Moisture & Regional Chalk Borehole Context (OGL v3.0)
-- **Catchment Sponge (API_30, k=0.90, Basin_4z):** ${satSummaryText}
-- *UKCEH COSMOS-UK Caveat:* Last 10 days unchecked / subject to routine UKCEH QC (TADHM Tadham Moor excluded: inactive).
+- **Catchment Sponge (API_30, k=0.90, Basin_4z):** ${satSummaryText} *(Prior observed rainfall index only — not a flood forecast or warning)*
+- *UKCEH COSMOS-UK Attribution & Caveat:* Contains UKCEH COSMOS-UK data © UK Centre for Ecology and Hydrology (supported by NERC NE/R016429/1 (UK-SCAPE), OGL v3.0). Last 10 days unchecked / subject to routine UKCEH weekly quality control checks (TADHM Tadham Moor excluded: inactive).
+- *EA Boreholes & Telemetry Attribution:* Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0).
 ${cosmosSummaryLines}
 ${boreholeSummaryLines}
 
