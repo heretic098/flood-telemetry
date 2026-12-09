@@ -951,7 +951,7 @@ function buildRainfallHistoryHtml(payload, activeZone) {
         zoneWetnessHtml = `<span class="history-zone-wetness sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days)">Ground: Partial (${zDays}/30d)</span>`;
       } else {
         const zMeta = classifyApi30Regime(zSat.api_30_mm);
-        zoneWetnessHtml = `<span class="history-zone-wetness ${escapeHtml(zMeta.badge_class)}" title="${escapeHtml(zMeta.display_label)} (API₃₀ ${zSat.api_30_mm.toFixed(1)} mm)">Ground: ${escapeHtml(zMeta.label)} · ${Math.round(zSat.api_30_mm)} mm</span>`;
+        zoneWetnessHtml = `<span class="history-zone-wetness ${escapeHtml(zMeta.badge_class)}" title="${escapeHtml(zMeta.display_label)} (API₃₀ ${zSat.api_30_mm.toFixed(1)} mm)">Ground: ${escapeHtml(zMeta.label)} · ${zSat.api_30_mm.toFixed(1)} mm</span>`;
       }
     }
 

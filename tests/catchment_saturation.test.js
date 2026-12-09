@@ -439,7 +439,7 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   assert.match(s3Html, /50–70 Saturated/);
   assert.match(s3Html, /70\+ Waterlogged/);
   assert.match(s3Html, /wetness-meter-marker/);
-  assert.equal((s3Html.match(/Ground: Saturated · 62 mm/g) || []).length, 4, 'All 4 catchment rows in #history-soak-matrix must show wetness pill');
+  assert.equal((s3Html.match(/Ground: Saturated · 62\.2 mm/g) || []).length, 4, 'All 4 catchment rows in #history-soak-matrix must show wetness pill');
   assert.match(s3Html, /class="history-api30-svg"/);
   assert.match(s3Html, /stroke="#818cf8"/);
   assert.match(s3Html, /stroke="#c084fc"/);
