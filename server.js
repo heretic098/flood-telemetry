@@ -25,6 +25,7 @@ import {
   computeStageRates,
   computeBatchStageRates,
   computeAllStationTrajectories,
+  evaluateWaveLag,
   RAINGAUGE_PROVENANCE
 } from './src/js/hydro_engine.js';
 
@@ -469,6 +470,154 @@ export function getTidalIntelligenceMemoized({
   } catch (err) {
     console.error('[Tidal Intelligence Error] Failed to build tidal_intelligence:', err.message);
     tidalIntelligenceCache = { key, nowMs, expiresAtMs: nowMs + TIDAL_INTELLIGENCE_TTL_MS, block: null };
+    return null;
+  }
+}
+
+const WAVE_LAG_STATION_IDS = Object.freeze([
+  '52108', '52109', '52162', '52118', '52116', '52119', '52233', '52120', '52153'
+]);
+const WAVE_LAG_TTL_MS = 60_000;
+let waveLagCache = null;
+
+export function resetWaveLagCache() {
+  waveLagCache = null;
+}
+
+function getWaveLagMeasureIds() {
+  const ids = [];
+  const seen = new Set();
+  for (const stationId of WAVE_LAG_STATION_IDS) {
+    const reg = STATION_REGISTRY[stationId];
+    if (!reg) continue;
+    const candidates = [reg.measure_id, ...(Array.isArray(reg.alt_measure_ids) ? reg.alt_measure_ids : [])];
+    for (const mId of candidates) {
+      if (mId && !seen.has(mId)) {
+        seen.add(mId);
+        ids.push(mId);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * Builds and memoizes Issue #94 Observational Upstream Wave-Lag state across both
+ * /api/status and /api/topology for strict parity ([RULE-PAR-01]), merging trailing
+ * 76h historical_telemetry rows with live stored.measures for 72h Second-Wave lookback.
+ */
+export function getWaveLagMemoized({
+  nowMs = Date.now(),
+  stored = null,
+  dbInstance = db,
+  tidalIntelligence = null,
+  catchmentSaturation = null,
+  trajectories = null
+} = {}) {
+  const safeStored = stored && typeof stored === 'object' ? stored : getStoredTelemetry();
+  const storedMeasures = safeStored.measures || {};
+  const measureIds = getWaveLagMeasureIds();
+  const sinceIso = new Date(nowMs - 76 * 3600000).toISOString();
+
+  let rows = [];
+  if (measureIds.length > 0) {
+    const placeholders = measureIds.map(() => '?').join(', ');
+    try {
+      rows = dbInstance.prepare(`
+        SELECT measure_id, date_time, value
+        FROM historical_telemetry
+        WHERE measure_id IN (${placeholders})
+          AND date_time >= ?
+        ORDER BY date_time ASC
+      `).all(...measureIds, sinceIso);
+    } catch (err) {
+      console.warn('[Wave-Lag Warning] Could not query historical_telemetry:', err.message);
+      rows = [];
+    }
+  }
+
+  const byMeasure = new Map();
+  for (const mId of measureIds) {
+    byMeasure.set(mId, new Map());
+  }
+
+  for (const r of rows) {
+    const map = byMeasure.get(r.measure_id);
+    if (!map) continue;
+    const ms = Date.parse(r.date_time);
+    const val = typeof r.value === 'number' ? r.value : Number(r.value);
+    if (Number.isFinite(ms) && Number.isFinite(val)) {
+      map.set(ms, { dateTime: r.date_time, value: val });
+    }
+  }
+
+  for (const mId of measureIds) {
+    const map = byMeasure.get(mId);
+    const liveArr = storedMeasures[mId];
+    if (!Array.isArray(liveArr)) continue;
+    for (const item of liveArr) {
+      if (!item || typeof item !== 'object') continue;
+      const dt = item.dateTime || item.date_time || item.date;
+      const ms = dt ? Date.parse(dt) : NaN;
+      const val = typeof item.value === 'number' ? item.value : Number(item.value);
+      if (Number.isFinite(ms) && Number.isFinite(val)) {
+        map.set(ms, { dateTime: dt, value: val });
+      }
+    }
+  }
+
+  const api30Part = catchmentSaturation && Number.isFinite(Number(catchmentSaturation.api_30_mm))
+    ? Number(catchmentSaturation.api_30_mm).toFixed(2)
+    : 'null';
+  const tidalPart = tidalIntelligence?.generated_at || 'none';
+  const keyParts = [`api30:${api30Part}`, `tidal:${tidalPart}`];
+  const waveLagMeasures = {};
+  for (const mId of measureIds) {
+    const entries = [...byMeasure.get(mId).entries()].sort((a, b) => a[0] - b[0]);
+    const latestDt = entries.length > 0 ? entries[entries.length - 1][1].dateTime : 'none';
+    keyParts.push(`${mId}:${latestDt}:${entries.length}`);
+    waveLagMeasures[mId] = entries.map(([, pt]) => pt);
+  }
+
+  const key = keyParts.join('|');
+  if (
+    waveLagCache &&
+    waveLagCache.key === key &&
+    nowMs >= waveLagCache.nowMs &&
+    nowMs < waveLagCache.expiresAtMs
+  ) {
+    return waveLagCache.block;
+  }
+
+  const previousReliefState = waveLagCache
+    ? (waveLagCache.key === key ? waveLagCache.prevReliefUsed : waveLagCache.block?.relief_on_the_way || null)
+    : null;
+
+  try {
+    const block = evaluateWaveLag(waveLagMeasures, {
+      nowMs,
+      catchmentSaturation,
+      tidalIntelligence,
+      trajectories,
+      previousReliefState
+    });
+    waveLagCache = {
+      key,
+      nowMs,
+      expiresAtMs: nowMs + WAVE_LAG_TTL_MS,
+      prevReliefUsed: previousReliefState,
+      block
+    };
+    return block;
+  } catch (err) {
+    console.error('[Wave-Lag Error] Failed to evaluate wave_lag:', err.message);
+    waveLagCache = {
+      key,
+      nowMs,
+      expiresAtMs: nowMs + WAVE_LAG_TTL_MS,
+      prevReliefUsed: previousReliefState,
+      block: null
+    };
     return null;
   }
 }
@@ -1194,8 +1343,18 @@ const server = http.createServer(async (req, res) => {
     const stored = getStoredTelemetry();
     const nowMs = Date.now();
     const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, { nowMs });
-    topologyPayload.tidal_intelligence = getTidalIntelligenceMemoized({ nowMs, stored });
-    topologyPayload.catchment_saturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
+    const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
+    const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
+    const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs });
+    topologyPayload.tidal_intelligence = tidalIntelligence;
+    topologyPayload.catchment_saturation = catchmentSaturation;
+    topologyPayload.wave_lag = getWaveLagMemoized({
+      nowMs,
+      stored,
+      tidalIntelligence,
+      catchmentSaturation,
+      trajectories: trajectorySummary.stations
+    });
 
     const topologyValidation = validateApiTopologyPayload(topologyPayload);
     if (!topologyValidation.valid) {
@@ -1680,6 +1839,13 @@ const server = http.createServer(async (req, res) => {
       trajectories: trajectorySummary.stations,
       huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
       monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
+      wave_lag: getWaveLagMemoized({
+        nowMs,
+        stored,
+        tidalIntelligence,
+        catchmentSaturation: rainfallSnapshot.catchment_saturation,
+        trajectories: trajectorySummary.stations
+      }),
       roads: roadNetwork,
       road_corridors: roadNetwork.corridors_list,
       measures_summary: stored.measures_summary,

@@ -37,6 +37,10 @@ import {
   monksClyseHeadroomSchema,
   validateTrajectoryInvariants
 } from './api_trajectory_schema.js';
+import {
+  waveLagFieldSchema,
+  validateWaveLagPayload
+} from './api_wave_lag_schema.js';
 
 export const CANONICAL_STRUCTURAL_CLASSES = Object.freeze([
   'spillway',
@@ -103,7 +107,8 @@ export const apiTopologySchema = object({
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
-  monks_clyse_headroom: optional(monksClyseHeadroomSchema)
+  monks_clyse_headroom: optional(monksClyseHeadroomSchema),
+  wave_lag: waveLagFieldSchema
 });
 
 /**
@@ -183,6 +188,10 @@ export function validateApiTopologyPayload(payload) {
 
   if (payload.trajectories !== undefined && payload.trajectories !== null) {
     errors.push(...validateTrajectoryInvariants(payload.trajectories, 'api_topology.trajectories'));
+  }
+
+  if (payload.wave_lag !== undefined && payload.wave_lag !== null) {
+    errors.push(...validateWaveLagPayload(payload.wave_lag, 'api_topology.wave_lag').errors);
   }
 
   // Enforce [RULE-CALC-01]
