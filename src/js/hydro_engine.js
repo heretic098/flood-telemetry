@@ -138,26 +138,56 @@ export function evaluateGateState(h_up, h_down, Z_sill) {
   }
 }
 
-export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false) {
-  const severe = moorEvaluations.filter(m => m.severity <= 2);
-  const offline = moorEvaluations.filter(m => m.isOffline || m.status === 'OFFLINE');
-  const warnings = moorEvaluations.filter(m => !m.isOffline && m.status !== 'OFFLINE' && (m.severity === 3 || m.severity === 4));
-  const secure = moorEvaluations.filter(m => !m.isOffline && m.status !== 'OFFLINE' && m.severity === 5);
+export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false, eaWarningsSummary = null) {
+  const evals = Array.isArray(moorEvaluations) ? moorEvaluations : [];
+  const severe = evals.filter(m => m.severity <= 2);
+  const offline = evals.filter(m => m.isOffline || m.status === 'OFFLINE');
+  const warnings = evals.filter(m => !m.isOffline && m.status !== 'OFFLINE' && (m.severity === 3 || m.severity === 4));
+  const secure = evals.filter(m => !m.isOffline && m.status !== 'OFFLINE' && m.severity === 5);
 
   const totalWarnings = warnings.length + offline.length;
-  const counterPill = `[ 🔴 ${severe.length} Overtopping | 🟡 ${totalWarnings} Warning | 🟢 ${secure.length} Secure ]`;
+  const activeEACount = Math.max(0, Number(eaWarningsSummary?.active_count) || 0);
+  const hasSevereEA = Boolean(eaWarningsSummary?.has_severe_warning);
+  const hasFloodWarningEA = Boolean(eaWarningsSummary?.has_flood_warning);
+
+  let counterPill = `[ 🔴 ${severe.length} Overtopping | 🟡 ${totalWarnings} Warning | 🟢 ${secure.length} Secure ]`;
+  if (activeEACount > 0) {
+    const eaUnit = (hasSevereEA || hasFloodWarningEA)
+      ? (activeEACount === 1 ? 'EA Warning' : 'EA Warnings')
+      : (activeEACount === 1 ? 'EA Alert' : 'EA Alerts');
+    counterPill = `[ 🔴 ${severe.length} Overtopping | 🟡 ${totalWarnings} Warning | 🟢 ${secure.length} Secure | 🏛️ ${activeEACount} ${eaUnit} ]`;
+  }
+
+  let eaPhrase = '';
+  if (activeEACount > 0) {
+    if (hasSevereEA) {
+      eaPhrase = `${activeEACount} EA SEVERE FLOOD WARNING${activeEACount === 1 ? '' : 'S'} ACTIVE`;
+    } else if (hasFloodWarningEA) {
+      eaPhrase = `${activeEACount} EA FLOOD WARNING${activeEACount === 1 ? '' : 'S'} ACTIVE`;
+    } else {
+      eaPhrase = `${activeEACount} EA FLOOD ALERT${activeEACount === 1 ? '' : 'S'} ACTIVE (CATCHMENT WATCH)`;
+    }
+  }
 
   let bannerText = "";
   if (severe.length >= 2) {
     const names = severe.map(m => m.name.split(' ')[0]).join(' & ');
     bannerText = `CRITICAL: ${names.toUpperCase()} BOTH OVERTOPPING`;
+    if (eaPhrase) bannerText += ` · ${eaPhrase}`;
   } else if (severe.length === 1) {
     bannerText = `ACTION REQUIRED: ${severe[0].name.toUpperCase()} OVERTOPPING`;
+    if (eaPhrase) bannerText += ` · ${eaPhrase}`;
   } else if (offline.length > 0) {
     const names = offline.map(m => m.name || 'STATION').join(' & ');
     bannerText = `⚠️ DATA DEGRADED: TELEMETRY OFFLINE FOR ${names.toUpperCase()} — STATUS UNCONFIRMED`;
+    if (eaPhrase) bannerText += ` · ${eaPhrase}`;
   } else if (warnings.length > 0) {
     bannerText = `WARNING: HIGH WATER IN ${warnings[0].name.toUpperCase()}`;
+    if (eaPhrase) bannerText += ` · ${eaPhrase}`;
+  } else if (activeEACount > 0) {
+    bannerText = (hasSevereEA || hasFloodWarningEA)
+      ? `ACTION REQUIRED: MOORS NORMAL · ${eaPhrase}`
+      : `MOORS NORMAL · ${eaPhrase}`;
   } else {
     bannerText = `SYSTEM SECURE — ALL MOORS NORMAL`;
   }
@@ -168,10 +198,17 @@ export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false) {
     bannerText += " | GRAVITY DISCHARGE ACTIVE";
   }
 
+  const physicalTopSeverity = severe.length > 0
+    ? (severe.length > 1 ? 1 : 2)
+    : (offline.length > 0 || warnings.length > 0 ? 4 : 5);
+  const eaTopSeverity = activeEACount > 0
+    ? (hasSevereEA ? 1 : (hasFloodWarningEA ? 2 : 3))
+    : 5;
+
   return {
     counterPill,
     bannerText,
-    topSeverity: severe.length > 0 ? (severe.length > 1 ? 1 : 2) : (offline.length > 0 || warnings.length > 0 ? 4 : 5)
+    topSeverity: Math.min(physicalTopSeverity, eaTopSeverity)
   };
 }
 
@@ -3409,6 +3446,9 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     name: 'East Somerset Rivers (River Brue & River Sheppey)',
     description: 'River Brue, River Sheppey, North Drain, and South Drain (Glastonbury, Meare, Westhay, Bruton) adjacent to the East Levels.',
     catchment: 'brue_sheppey',
+    is_monitored_catchment: false,
+    monitoring_status: 'UNMONITORED_CATCHMENT',
+    monitoring_note: 'River Brue & Sheppey gauges not yet tracked on this dashboard',
     primary_gauges: Object.freeze([]),
     associated_roads: Object.freeze([])
   }),
@@ -8400,6 +8440,290 @@ export function computeCatchmentSaturation(stationDailyInput = [], options = {})
     },
     provenance: API30_CONFIG.provenance
   };
+}
+
+/**
+ * Resolves monitoring coverage metadata for an EA Flood Area notation [RULE-HUM-01].
+ * Clearly identifies areas like 112WAFTESR (East Somerset Rivers) whose local gauges
+ * are not tracked by this Parrett & Tone dashboard.
+ *
+ * @param {string} notation
+ * @returns {{ is_monitored_catchment: boolean, monitoring_status: string, monitoring_note: string|null }}
+ */
+export function getEAFloodAreaMonitoringMeta(notation) {
+  const entry = notation ? EA_FLOOD_AREA_CATALOG[notation] : null;
+  if (!entry) {
+    return {
+      is_monitored_catchment: true,
+      monitoring_status: 'MONITORED',
+      monitoring_note: null
+    };
+  }
+  const hasNoPrimaryGauges = Array.isArray(entry.primary_gauges) && entry.primary_gauges.length === 0;
+  if (entry.is_monitored_catchment === false || hasNoPrimaryGauges) {
+    return {
+      is_monitored_catchment: false,
+      monitoring_status: entry.monitoring_status || 'UNMONITORED_CATCHMENT',
+      monitoring_note: entry.monitoring_note || 'Local river gauges for this EA target area are not yet tracked on this dashboard'
+    };
+  }
+  return {
+    is_monitored_catchment: true,
+    monitoring_status: 'MONITORED',
+    monitoring_note: null
+  };
+}
+
+/**
+ * Calibrated empirical thresholds for Observable Raw Hydrograph Precursors [RULE-HUM-01].
+ * UI / Timeline leading indicator only — zero cumecs [RULE-CALC-01], never a flood forecast.
+ */
+export const HYDROGRAPH_PRECURSOR_THRESHOLDS = Object.freeze({
+  MAX_STEP_DELTA_15M_M: 0.75,
+  SUB_INVERT_SUPPRESS_HOURS: 12,
+  MIN_CONSECUTIVE_RISING_STEPS: 4,
+  MIN_RATE_3H_MH: 0.05,
+  MIN_RATE_1H_MH: 0.0,
+  MIN_RISE_6H_M: 0.25,
+  STATION_MIN_RISE_6H_M: Object.freeze({
+    '52108': 0.15
+  }),
+  RAPID_SURGE_MIN_MARGIN_FRAC: 0.35,
+  HIGH_MARGIN_FRAC: 0.75,
+  MAX_PRECURSOR_AGE_HOURS: 6
+});
+
+export const HYDROGRAPH_PRECURSOR_EXCLUDED_STATIONS = Object.freeze([
+  '52163', // Dunball Tidal Outfall (tidal)
+  '52124', // West Quay Bridgwater (tidal)
+  '52127', // Curry Moor Polder Basin (pumped storage)
+  '52159', // Northmoor Basin (pumped storage)
+  '52152', // Huish Episcopi PS Longload Main Drain (pumped drain)
+  '52155', // West Sedgemoor PS Drain Sump (pumped sump)
+  '52234'  // Monk's Leaze Clyse Downstream Sowy (stagnant/ponded channel)
+]);
+
+const HYDROGRAPH_PRECURSOR_EXCLUDED_SET = new Set(HYDROGRAPH_PRECURSOR_EXCLUDED_STATIONS);
+
+/**
+ * Filters raw station readings for anti-glitch continuity (|Δ15m| <= 0.75m) and
+ * detects sub-invert dropout intervals requiring 12h post-dropout suppression.
+ *
+ * @param {Array} rawReadings
+ * @param {object} stationReg
+ * @returns {{ cleanSeries: Array<{ ms: number, iso: string, stage: number }>, suppressedBySubInvert: boolean, rejectedGlitchCount: number }}
+ */
+export function cleanHydrographPrecursorSeries(rawReadings, stationReg) {
+  if (!Array.isArray(rawReadings) || rawReadings.length === 0 || !stationReg) {
+    return { cleanSeries: [], suppressedBySubInvert: false, rejectedGlitchCount: 0 };
+  }
+
+  const offset = typeof stationReg.datum_offset_mAOD === 'number' ? stationReg.datum_offset_mAOD : 0;
+  const parsed = [];
+  for (const item of rawReadings) {
+    const rawVal = (typeof item === 'object' && item !== null) ? item.value : item;
+    const dt = (typeof item === 'object' && item !== null) ? (item.dateTime || item.date) : null;
+    if (!dt) continue;
+    const ms = new Date(dt).getTime();
+    if (!Number.isFinite(ms)) continue;
+    const sanitized = sanitizeStageValue(rawVal);
+    if (sanitized === null) continue;
+    parsed.push({
+      ms,
+      iso: new Date(ms).toISOString(),
+      stage: Number((sanitized + offset).toFixed(3))
+    });
+  }
+
+  if (parsed.length === 0) {
+    return { cleanSeries: [], suppressedBySubInvert: false, rejectedGlitchCount: 0 };
+  }
+
+  parsed.sort((a, b) => a.ms - b.ms);
+
+  const fallback = (typeof stationReg.fallback_stage_mAOD === 'number' && Number.isFinite(stationReg.fallback_stage_mAOD))
+    ? stationReg.fallback_stage_mAOD
+    : null;
+  const invertFloor = fallback !== null
+    ? Number((fallback - 0.50).toFixed(3))
+    : ((typeof stationReg.typical_low_mAOD === 'number' && Number.isFinite(stationReg.typical_low_mAOD))
+      ? Number((stationReg.typical_low_mAOD - 0.50).toFixed(3))
+      : ((typeof stationReg.baseline_invert_mAOD === 'number' && Number.isFinite(stationReg.baseline_invert_mAOD))
+        ? stationReg.baseline_invert_mAOD
+        : null));
+
+  const cleanSeries = [];
+  let lastSubInvertMs = null;
+  let rejectedGlitchCount = 0;
+
+  for (const pt of parsed) {
+    if (invertFloor !== null && pt.stage < invertFloor) {
+      lastSubInvertMs = pt.ms;
+      rejectedGlitchCount++;
+      continue;
+    }
+
+    if (cleanSeries.length > 0) {
+      const prev = cleanSeries[cleanSeries.length - 1];
+      const dtMin = (pt.ms - prev.ms) / 60000;
+      if (dtMin <= 30 && Math.abs(pt.stage - prev.stage) > HYDROGRAPH_PRECURSOR_THRESHOLDS.MAX_STEP_DELTA_15M_M) {
+        rejectedGlitchCount++;
+        continue;
+      }
+    }
+
+    cleanSeries.push(pt);
+  }
+
+  const latestMs = parsed[parsed.length - 1].ms;
+  const suppressWindowMs = HYDROGRAPH_PRECURSOR_THRESHOLDS.SUB_INVERT_SUPPRESS_HOURS * 3600 * 1000;
+  const suppressedBySubInvert = lastSubInvertMs !== null && (latestMs - lastSubInvertMs) <= suppressWindowMs;
+
+  return { cleanSeries, suppressedBySubInvert, rejectedGlitchCount };
+}
+
+/**
+ * Evaluates Observable Raw Hydrograph Precursors across monitored non-tidal stations.
+ * Detects:
+ *  - Rapid pre-alert surge: consec >= 4, rate_3h >= 0.05 m/h, rate_1h > 0, rise_6h >= 0.25m (0.15m for 52108), margin_frac >= 0.35, stage < alert
+ *  - High pre-alert margin: margin_frac >= 0.75, stage < alert
+ * Suppresses 15m step glitches (> 0.75m) and 12h windows following sub-invert dropouts.
+ *
+ * @param {object} measures - Raw measures dictionary keyed by EA measure_id or station_id
+ * @param {object} [options]
+ * @param {number} [options.nowMs]
+ * @param {boolean} [options.ignoreStale=false]
+ * @returns {Array<object>}
+ */
+export function evaluateHydrographPrecursors(measures, options = {}) {
+  if (!measures || typeof measures !== 'object') return [];
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const ignoreStale = Boolean(options.ignoreStale);
+  const precursors = [];
+
+  for (const reg of Object.values(STATION_REGISTRY)) {
+    if (!reg || reg.node_type === 'tidal_outfall' || reg.node_type === 'polder_basin') continue;
+    if (HYDROGRAPH_PRECURSOR_EXCLUDED_SET.has(reg.id)) continue;
+    if (typeof reg.measure_id === 'string' && reg.measure_id.includes('-tidal_level-')) continue;
+    if (reg.is_relative_datum === true || reg.datum_offset_mAOD === null) continue;
+    if (typeof reg.alert_level_mAOD !== 'number' || !Number.isFinite(reg.alert_level_mAOD)) continue;
+
+    const rawReadings = getStationReadingsFromMeasures(measures, reg.id);
+    if (!Array.isArray(rawReadings) || rawReadings.length === 0) continue;
+
+    const { cleanSeries, suppressedBySubInvert } = cleanHydrographPrecursorSeries(rawReadings, reg);
+    if (suppressedBySubInvert || cleanSeries.length === 0) continue;
+
+    const latest = cleanSeries[cleanSeries.length - 1];
+    const ageHours = (nowMs - latest.ms) / 3600000;
+    if (!ignoreStale && ageHours > HYDROGRAPH_PRECURSOR_THRESHOLDS.MAX_PRECURSOR_AGE_HOURS) continue;
+
+    const alert = reg.alert_level_mAOD;
+    if (latest.stage >= alert) continue;
+
+    const base = (typeof reg.fallback_stage_mAOD === 'number' && Number.isFinite(reg.fallback_stage_mAOD))
+      ? reg.fallback_stage_mAOD
+      : ((typeof reg.typical_low_mAOD === 'number' && Number.isFinite(reg.typical_low_mAOD))
+        ? reg.typical_low_mAOD
+        : reg.baseline_invert_mAOD);
+    if (typeof base !== 'number' || !Number.isFinite(base)) continue;
+
+    const span = alert - base;
+    if (span <= 0.10) continue;
+
+    const marginFrac = (latest.stage - base) / span;
+    if (!Number.isFinite(marginFrac) || marginFrac < HYDROGRAPH_PRECURSOR_THRESHOLDS.RAPID_SURGE_MIN_MARGIN_FRAC) {
+      continue;
+    }
+
+    // Count consecutive rising steps ending at latest
+    let consec = 0;
+    for (let i = cleanSeries.length - 1; i >= 1; i--) {
+      const curr = cleanSeries[i];
+      const prev = cleanSeries[i - 1];
+      const dtMin = (curr.ms - prev.ms) / 60000;
+      if (dtMin > 0 && dtMin <= 45 && curr.stage > prev.stage) {
+        consec++;
+      } else {
+        break;
+      }
+    }
+
+    const findAnchor = (targetAgoMs, minAgoMs, maxAgoMs) => {
+      const targetMs = latest.ms - targetAgoMs;
+      let best = null;
+      let bestDist = Infinity;
+      for (let i = cleanSeries.length - 2; i >= 0; i--) {
+        const agoMs = latest.ms - cleanSeries[i].ms;
+        if (agoMs < minAgoMs || agoMs > maxAgoMs) continue;
+        const dist = Math.abs(cleanSeries[i].ms - targetMs);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = cleanSeries[i];
+        }
+      }
+      return best;
+    };
+
+    const p1h = findAnchor(3600000, 30 * 60000, 90 * 60000);
+    const p3h = findAnchor(3 * 3600000, 2 * 3600000, 4 * 3600000);
+    const p6h = findAnchor(6 * 3600000, 4.5 * 3600000, 7.5 * 3600000);
+
+    const rate1h = p1h ? (latest.stage - p1h.stage) / ((latest.ms - p1h.ms) / 3600000) : null;
+    const rate3h = p3h ? (latest.stage - p3h.stage) / ((latest.ms - p3h.ms) / 3600000) : null;
+    const rise6h = p6h ? (latest.stage - p6h.stage) : null;
+
+    const minRise6h = HYDROGRAPH_PRECURSOR_THRESHOLDS.STATION_MIN_RISE_6H_M[reg.id]
+      ?? HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_RISE_6H_M;
+
+    const isRapidSurge = (
+      consec >= HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_CONSECUTIVE_RISING_STEPS
+      && rate3h !== null && rate3h >= HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_RATE_3H_MH
+      && rate1h !== null && rate1h > HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_RATE_1H_MH
+      && rise6h !== null && rise6h >= minRise6h
+      && marginFrac >= HYDROGRAPH_PRECURSOR_THRESHOLDS.RAPID_SURGE_MIN_MARGIN_FRAC
+    );
+    const isHighMargin = marginFrac >= HYDROGRAPH_PRECURSOR_THRESHOLDS.HIGH_MARGIN_FRAC;
+
+    if (!isRapidSurge && !isHighMargin) continue;
+
+    const headroomM = Number((alert - latest.stage).toFixed(2));
+    const triggerMode = isRapidSurge && isHighMargin
+      ? 'RAPID_SURGE_AND_HIGH_MARGIN'
+      : (isRapidSurge ? 'RAPID_PRE_ALERT_SURGE' : 'HIGH_PRE_ALERT_MARGIN');
+
+    const rateDesc = rate3h !== null ? `+${(rate3h * 100).toFixed(1)} cm/h over 3h` : 'elevated pre-alert stage';
+    const riseDesc = rise6h !== null ? `+${rise6h.toFixed(2)}m in 6h` : '';
+    const detailParts = [
+      `Observed stage ${latest.stage.toFixed(2)}m AOD (${headroomM.toFixed(2)}m below ${alert.toFixed(2)}m alert threshold)`,
+      isRapidSurge ? `${rateDesc}${riseDesc ? ` / ${riseDesc}` : ''}` : `${Math.round(marginFrac * 100)}% of baseline-to-alert range`
+    ];
+
+    precursors.push({
+      id: `precursor-${reg.id}-${latest.iso}`,
+      item_kind: 'hydrograph_precursor',
+      category: 'precursor',
+      indicator_label: 'OBSERVED STAGE RATE',
+      trigger_mode: triggerMode,
+      station_id: reg.id,
+      station_name: reg.name,
+      river: reg.river,
+      catchment: reg.catchment,
+      timestamp: latest.iso,
+      stage_mAOD: Number(latest.stage.toFixed(2)),
+      alert_level_mAOD: alert,
+      headroom_to_alert_m: headroomM,
+      margin_fraction: Number(marginFrac.toFixed(3)),
+      consecutive_rising_steps: consec,
+      rate_1h_mh: rate1h !== null ? Number(rate1h.toFixed(3)) : null,
+      rate_3h_mh: rate3h !== null ? Number(rate3h.toFixed(3)) : null,
+      rise_6h_m: rise6h !== null ? Number(rise6h.toFixed(2)) : null,
+      narrative: `OBSERVED STAGE RATE (not a flood forecast): ${detailParts.join('; ')}.`
+    });
+  }
+
+  precursors.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  return precursors;
 }
 
 

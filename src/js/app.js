@@ -1,4 +1,4 @@
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime } from './hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { createRefreshController } from './modules/refresh_controller.js';
@@ -358,19 +358,24 @@ async function fetchAllTelemetryFromDB(range = currentActiveRange) {
   return null;
 }
 
-export async function fetchRecentEventsFromDB(limit = 15) {
+export async function fetchUnifiedTimelineFromDB(limit = 25) {
   try {
     const res = await fetch(`/api/events?limit=${limit}`);
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data.events)) {
-        return data.events;
-      }
+      const events = Array.isArray(data.events) ? data.events : [];
+      const timeline = Array.isArray(data.timeline) ? data.timeline : events;
+      return { events, timeline };
     }
   } catch (err) {
-    console.warn('Failed to fetch recent events from /api/events:', err);
+    console.warn('Failed to fetch unified timeline from /api/events:', err);
   }
-  return [];
+  return { events: [], timeline: [] };
+}
+
+export async function fetchRecentEventsFromDB(limit = 15) {
+  const { events } = await fetchUnifiedTimelineFromDB(limit);
+  return events;
 }
 
 const EVENT_ASSET_DISPLAY_NAMES = Object.freeze({
@@ -458,8 +463,223 @@ export function resolveEventAssetMeta(ev) {
   return { name, stationId, alertLevelMaod, stageUnit, isRelativeDatum, topologyHref };
 }
 
+let activeTimelineFilter = 'all';
+
+function getTimelineItemCategory(item) {
+  if (!item || typeof item !== 'object') return 'physical';
+  if (item.item_kind === 'ea_warning_lifecycle' || item.category === 'ea') return 'ea';
+  return 'physical';
+}
+
+function buildTimelineRowHtml(ev) {
+  if (ev.item_kind === 'ea_warning_lifecycle') {
+    const action = String(ev.lifecycle_action || 'updated').toLowerCase();
+    const actionLabel = action.toUpperCase();
+    const sevLevel = Number(ev.severity_level) || 3;
+    const isCleared = action === 'cleared' || sevLevel === 4;
+    const rowAccentClass = isCleared
+      ? 'event-row-ea-cleared'
+      : (sevLevel <= 2 ? 'event-row-ea-critical' : 'event-row-ea-alert');
+    const sevIcon = isCleared ? '✓' : (sevLevel <= 2 ? '🚨' : '⚠️');
+    const sevLabel = ev.severity_label || (isCleared ? 'Warning Removed' : (sevLevel <= 2 ? 'Flood Warning' : 'Flood Alert'));
+    const notation = ev.target_area_notation || '';
+    const areaName = ev.area_name || EA_FLOOD_AREA_CATALOG[notation]?.name || notation || 'Environment Agency Flood Area';
+    const tsStr = formatEventUtcTimestamp(ev.timestamp) || 'N/A';
+    const monitoringMeta = getEAFloodAreaMonitoringMeta(notation);
+    const isUnmonitored = ev.is_monitored_catchment === false || !monitoringMeta.is_monitored_catchment;
+    const unmonitoredNote = ev.monitoring_note || monitoringMeta.monitoring_note || 'River gauges not yet tracked on this dashboard';
+    const unmonitoredPill = isUnmonitored
+      ? `<span class="unmonitored-area-pill" title="${escapeAttr(unmonitoredNote)}">ℹ️ ${escapeHTML(unmonitoredNote)}</span>`
+      : '';
+    const msgText = String(ev.message || '').trim();
+    const msgExcerpt = msgText.length > 220 ? `${msgText.slice(0, 217)}...` : msgText;
+    const historyBadge = Number(ev.history_count) > 1
+      ? `<span class="event-meta-item"><strong>Updates:</strong> ${escapeHTML(String(ev.history_count))} snapshots</span>`
+      : '';
+    const durBadge = ev.duration_formatted && ev.duration_formatted !== '—'
+      ? `<span class="event-meta-item"><strong>Duration:</strong> ${escapeHTML(ev.duration_formatted)}</span>`
+      : '';
+
+    return `
+      <div class="event-timeline-row ${rowAccentClass}" role="listitem" data-timeline-category="ea" data-event-id="${escapeAttr(String(ev.id || ''))}" data-ea-area="${escapeAttr(notation)}">
+        <div class="event-row-main">
+          <div class="event-tripartite-group">
+            <span class="event-asset-type-pill event-pill-ea">EA ${escapeHTML(actionLabel)}</span>
+            <strong class="event-asset-title">${escapeHTML(areaName)}</strong>
+            <span class="event-transition-pill">
+              <span aria-hidden="true">${sevIcon}</span> <strong>${escapeHTML(sevLabel)}</strong>
+              ${notation ? `<code>${escapeHTML(notation)}</code>` : ''}
+            </span>
+            ${isCleared ? '<span class="event-resolved-tag">✓ CLEARED</span>' : '<span class="event-live-tag">● ACTIVE</span>'}
+            ${unmonitoredPill}
+          </div>
+          ${msgExcerpt ? `<div class="event-narrative-excerpt">${escapeHTML(msgExcerpt)}</div>` : ''}
+          <div class="event-meta-strip">
+            <span class="event-meta-item"><strong>Logged:</strong> ${escapeHTML(tsStr)}</span>
+            ${durBadge}
+            ${historyBadge}
+          </div>
+        </div>
+        <div class="event-row-actions">
+          <button type="button"
+                  class="visual-evidence-btn ea-timeline-briefing-btn"
+                  data-ea-warning-area="${escapeAttr(notation)}"
+                  aria-haspopup="dialog"
+                  aria-controls="ea-warnings-dialog">
+            <span aria-hidden="true">🏛️</span> EA Briefing ↗
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (ev.item_kind === 'hydrograph_precursor') {
+    const stationId = ev.station_id || '';
+    const stationName = ev.station_name || STATION_REGISTRY[stationId]?.name || stationId || 'River Gauge';
+    const tsStr = formatEventUtcTimestamp(ev.timestamp) || 'N/A';
+    const stageStr = Number.isFinite(ev.stage_mAOD) ? `${ev.stage_mAOD.toFixed(2)}m AOD` : 'N/A';
+    const alertStr = Number.isFinite(ev.alert_level_mAOD) ? `${ev.alert_level_mAOD.toFixed(2)}m AOD` : 'N/A';
+    const headroomStr = Number.isFinite(ev.headroom_to_alert_m) ? `${ev.headroom_to_alert_m.toFixed(2)}m below alert` : '';
+    const rate3hHtml = Number.isFinite(ev.rate_3h_mh)
+      ? `<span class="event-meta-item"><strong>3h Stage Rate:</strong> <code>+${(ev.rate_3h_mh * 100).toFixed(1)} cm/h</code></span>`
+      : '';
+    const rise6hHtml = Number.isFinite(ev.rise_6h_m)
+      ? `<span class="event-meta-item"><strong>6h Rise:</strong> +${ev.rise_6h_m.toFixed(2)}m</span>`
+      : '';
+    const consecHtml = Number.isFinite(ev.consecutive_rising_steps) && ev.consecutive_rising_steps > 0
+      ? `<span class="event-meta-item"><strong>Rising Steps:</strong> ${ev.consecutive_rising_steps} × 15m</span>`
+      : '';
+
+    return `
+      <div class="event-timeline-row event-row-precursor" role="listitem" data-timeline-category="physical" data-event-id="${escapeAttr(String(ev.id || ''))}" data-station-id="${escapeAttr(stationId)}">
+        <div class="event-row-main">
+          <div class="event-tripartite-group">
+            <span class="event-asset-type-pill event-pill-precursor">${escapeHTML(ev.indicator_label || 'OBSERVED STAGE RATE')}</span>
+            <strong class="event-asset-title">${escapeHTML(stationName)} (${escapeHTML(stationId)})</strong>
+            <span class="event-transition-pill">📈 Pre-Alert Hydrograph Trend <span class="event-nonforecast-note">(not a flood forecast)</span></span>
+          </div>
+          <div class="event-meta-strip">
+            <span class="event-meta-item"><strong>Observed:</strong> ${escapeHTML(tsStr)}</span>
+            <span class="event-meta-item"><strong>Stage:</strong> <code>${escapeHTML(stageStr)}</code>${headroomStr ? ` (${escapeHTML(headroomStr)})` : ''}</span>
+            <span class="event-meta-item"><strong>Alert:</strong> ${escapeHTML(alertStr)}</span>
+            ${rate3hHtml}
+            ${rise6hHtml}
+            ${consecHtml}
+          </div>
+        </div>
+        <div class="event-row-actions">
+          <a href="/topology.html?station=${escapeAttr(encodeURIComponent(stationId))}"
+             class="visual-evidence-btn event-telemetry-link"
+             title="Inspect live observed stage hydrograph (not a flood forecast)">
+            <span aria-hidden="true">📈</span> Stage Chart ↗
+          </a>
+        </div>
+      </div>
+    `;
+  }
+
+  const assetTypeUpper = String(ev.asset_type || 'asset').toUpperCase().replace(/_/g, ' ');
+  const assetMeta = resolveEventAssetMeta(ev);
+  const assetName = assetMeta.name;
+  const fromState = ev.from_state || 'NORMAL';
+  const toState = ev.to_state || 'ALERT';
+  const fromSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, fromState) ? EVENT_STATE_SYMBOLS[fromState] : '⚪');
+  const toSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, toState) ? EVENT_STATE_SYMBOLS[toState] : '🔴');
+  const statusStr = ev.status ? String(ev.status).toUpperCase() : '';
+  const isActive = statusStr === 'ACTIVE' || (!statusStr && !ev.end_time);
+
+  const rawPeakStage = assetMeta.isRelativeDatum
+    ? (ev.peak_stage_local_m ?? null)
+    : ev.peak_stage_mAOD;
+  const hasPeakStage = Number.isFinite(rawPeakStage);
+  const stageUnitSuffix = assetMeta.stageUnit || 'm AOD';
+  const peakStageStr = hasPeakStage ? `${rawPeakStage.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD') : 'Verified';
+  let exceedanceNoteHtml = '';
+  let alertLevelItemHtml = '';
+  if (ev.asset_type === 'gauge' && hasPeakStage && Number.isFinite(assetMeta.alertLevelMaod)) {
+    const roundedDelta = Math.round((rawPeakStage - assetMeta.alertLevelMaod) * 100) / 100;
+    const safeDelta = Object.is(roundedDelta, -0) ? 0 : roundedDelta;
+    const isOver = safeDelta >= 0;
+    const deltaClass = isOver ? 'event-threshold-over' : 'event-threshold-below';
+    const deltaLabel = isOver
+      ? `(+${safeDelta.toFixed(2)}m above alert)`
+      : `(${safeDelta.toFixed(2)}m below alert)`;
+    exceedanceNoteHtml = ` <span class="${deltaClass}">${escapeHTML(deltaLabel)}</span>`;
+    const alertStr = `${assetMeta.alertLevelMaod.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD');
+    alertLevelItemHtml = `<span class="event-meta-item"><strong>Alert Level:</strong> <span class="event-meta-neutral">${escapeHTML(alertStr)}</span></span>`;
+  }
+  const startStr = formatEventUtcTimestamp(ev.start_time) || 'N/A';
+  const endStr = !isActive ? formatEventUtcTimestamp(ev.end_time) : null;
+  const durStr = ev.duration_formatted || '0h 0m';
+
+  const ce = ev.camera_evidence || null;
+  const seqCount = Array.isArray(ce?.sequence_frames) ? ce.sequence_frames.length : 0;
+  const isNightOnly = Boolean(ce && ce.fallback_mode === 'NIGHT_TELEMETRY' && seqCount === 0);
+  const hasOpticalFrames = Boolean(ce && !isNightOnly && (ce.image_url || seqCount > 0));
+
+  let actionBtnHtml = assetMeta.topologyHref
+    ? `
+      <a href="${escapeAttr(assetMeta.topologyHref)}"
+         class="visual-evidence-btn event-telemetry-link"
+         title="No optical camera at this gauge — open live stage chart &amp; thresholds on Topology Map"
+         aria-label="No optical camera for ${escapeAttr(assetName)}: inspect stage chart on Topology Map">
+        <span aria-hidden="true">📈</span> Stage Chart (No Cam) <span aria-hidden="true">↗</span>
+      </a>
+    `
+    : `<span class="event-sensor-only-tag" title="No optical camera correlated to this transition">📡 Sensor-Only Record</span>`;
+  if (hasOpticalFrames) {
+    const countBadge = seqCount > 1 ? ` (${seqCount} frames)` : '';
+    actionBtnHtml = `
+      <button type="button"
+              class="visual-evidence-btn visual-evidence-trigger"
+              data-visual-evidence-event-id="${escapeAttr(String(ev.id))}"
+              data-visual-evidence-asset="${escapeAttr(ev.asset_id)}"
+              aria-label="Inspect optical visual evidence for ${escapeAttr(assetName)} (${escapeAttr(fromState)} to ${escapeAttr(toState)})">
+        <span aria-hidden="true">📷</span> Visual Evidence${escapeHTML(countBadge)}
+      </button>
+    `;
+  } else if (isNightOnly) {
+    actionBtnHtml = `
+      <button type="button"
+              class="visual-evidence-btn visual-evidence-btn-night visual-evidence-trigger"
+              data-visual-evidence-event-id="${escapeAttr(String(ev.id))}"
+              data-visual-evidence-asset="${escapeAttr(ev.asset_id)}"
+              aria-label="Inspect night telemetry verification for ${escapeAttr(assetName)} (${escapeAttr(fromState)} to ${escapeAttr(toState)})">
+        <span aria-hidden="true">🌙</span> Night Telemetry
+      </button>
+    `;
+  }
+
+  return `
+    <div class="event-timeline-row ${isActive ? 'event-row-active' : 'event-row-resolved'}" role="listitem" data-timeline-category="physical" data-event-id="${escapeAttr(String(ev.id))}" data-asset-id="${escapeAttr(ev.asset_id)}">
+      <div class="event-row-main">
+        <div class="event-tripartite-group">
+          <span class="event-asset-type-pill">${escapeHTML(assetTypeUpper)}</span>
+          <strong class="event-asset-title">${escapeHTML(assetName)}</strong>
+          <span class="event-transition-pill">
+            <span aria-hidden="true">${fromSym}</span> ${escapeHTML(fromState)}
+            <span aria-hidden="true">➔</span>
+            <span aria-hidden="true">${toSym}</span> <strong>${escapeHTML(toState)}</strong>
+          </span>
+          ${isActive ? '<span class="event-live-tag">● ACTIVE</span>' : '<span class="event-resolved-tag">✓ ARCHIVED</span>'}
+        </div>
+        <div class="event-meta-strip">
+          <span class="event-meta-item"><strong>Started:</strong> ${escapeHTML(startStr)}</span>
+          ${endStr ? `<span class="event-meta-item"><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
+          <span class="event-meta-item"><strong>Duration:</strong> ${escapeHTML(durStr)}</span>
+          <span class="event-meta-item"><strong>Max Stage:</strong> <code>${escapeHTML(peakStageStr)}</code>${exceedanceNoteHtml}</span>
+          ${alertLevelItemHtml}
+        </div>
+      </div>
+      <div class="event-row-actions">
+        ${actionBtnHtml}
+      </div>
+    </div>
+  `;
+}
+
 /**
- * Renders the Recent Telemetry State Transitions & Visual Evidence Ledger [Issue #24 / RULE-ENT-01]
+ * Renders the Unified Chronological Timeline & Visual Evidence Ledger [Issue #24 / Issue #91]
  * @param {Array<object>} events
  * @returns {HTMLElement}
  */
@@ -467,130 +687,67 @@ export function renderEventsTimeline(events = []) {
   const section = document.createElement('section');
   section.className = 'moor-card events-timeline-section';
   section.id = 'events-timeline-section';
-  section.setAttribute('aria-label', 'Recent Telemetry State Transitions & Visual Evidence Ledger');
+  section.setAttribute('aria-label', 'Chronological Flood Alerts, Telemetry State Transitions & Visual Evidence Ledger');
 
   const validEvents = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
 
-  const rowsHtml = validEvents.length === 0 ? `
-    <div class="events-timeline-empty">
-      <span>📡 No active or recent state transition events recorded in the local ledger.</span>
-    </div>
-  ` : validEvents.slice(0, 12).map(ev => {
-    const assetTypeUpper = String(ev.asset_type || 'asset').toUpperCase().replace(/_/g, ' ');
-    const assetMeta = resolveEventAssetMeta(ev);
-    const assetName = assetMeta.name;
-    const fromState = ev.from_state || 'NORMAL';
-    const toState = ev.to_state || 'ALERT';
-    const fromSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, fromState) ? EVENT_STATE_SYMBOLS[fromState] : '⚪');
-    const toSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, toState) ? EVENT_STATE_SYMBOLS[toState] : '🔴');
-    const statusStr = ev.status ? String(ev.status).toUpperCase() : '';
-    const isActive = statusStr === 'ACTIVE' || (!statusStr && !ev.end_time);
-
-    const rawPeakStage = assetMeta.isRelativeDatum
-      ? (ev.peak_stage_local_m ?? null)
-      : ev.peak_stage_mAOD;
-    const hasPeakStage = Number.isFinite(rawPeakStage);
-    const stageUnitSuffix = assetMeta.stageUnit || 'm AOD';
-    const peakStageStr = hasPeakStage ? `${rawPeakStage.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD') : 'Verified';
-    let exceedanceNoteHtml = '';
-    let alertLevelItemHtml = '';
-    if (ev.asset_type === 'gauge' && hasPeakStage && Number.isFinite(assetMeta.alertLevelMaod)) {
-      const roundedDelta = Math.round((rawPeakStage - assetMeta.alertLevelMaod) * 100) / 100;
-      const safeDelta = Object.is(roundedDelta, -0) ? 0 : roundedDelta;
-      const isOver = safeDelta >= 0;
-      const deltaClass = isOver ? 'event-threshold-over' : 'event-threshold-below';
-      const deltaLabel = isOver
-        ? `(+${safeDelta.toFixed(2)}m above alert)`
-        : `(${safeDelta.toFixed(2)}m below alert)`;
-      exceedanceNoteHtml = ` <span class="${deltaClass}">${escapeHTML(deltaLabel)}</span>`;
-      const alertStr = `${assetMeta.alertLevelMaod.toFixed(2)} ${stageUnitSuffix}`.replace(' m AOD', 'm AOD');
-      alertLevelItemHtml = `<span class="event-meta-item"><strong>Alert Level:</strong> <span class="event-meta-neutral">${escapeHTML(alertStr)}</span></span>`;
-    }
-    const startStr = formatEventUtcTimestamp(ev.start_time) || 'N/A';
-    const endStr = !isActive ? formatEventUtcTimestamp(ev.end_time) : null;
-    const durStr = ev.duration_formatted || '0h 0m';
-
-    const ce = ev.camera_evidence || null;
-    const seqCount = Array.isArray(ce?.sequence_frames) ? ce.sequence_frames.length : 0;
-    const isNightOnly = Boolean(ce && ce.fallback_mode === 'NIGHT_TELEMETRY' && seqCount === 0);
-    const hasOpticalFrames = Boolean(ce && !isNightOnly && (ce.image_url || seqCount > 0));
-
-    let actionBtnHtml = assetMeta.topologyHref
-      ? `
-        <a href="${escapeAttr(assetMeta.topologyHref)}"
-           class="visual-evidence-btn event-telemetry-link"
-           title="No optical camera at this gauge — open live stage chart &amp; thresholds on Topology Map"
-           aria-label="No optical camera for ${escapeAttr(assetName)}: inspect stage chart on Topology Map">
-          <span aria-hidden="true">📈</span> Stage Chart (No Cam) <span aria-hidden="true">↗</span>
-        </a>
-      `
-      : `<span class="event-sensor-only-tag" title="No optical camera correlated to this transition">📡 Sensor-Only Record</span>`;
-    if (hasOpticalFrames) {
-      const countBadge = seqCount > 1 ? ` (${seqCount} frames)` : '';
-      actionBtnHtml = `
-        <button type="button"
-                class="visual-evidence-btn visual-evidence-trigger"
-                data-visual-evidence-event-id="${escapeAttr(String(ev.id))}"
-                data-visual-evidence-asset="${escapeAttr(ev.asset_id)}"
-                aria-label="Inspect optical visual evidence for ${escapeAttr(assetName)} (${escapeAttr(fromState)} to ${escapeAttr(toState)})">
-          <span aria-hidden="true">📷</span> Visual Evidence${escapeHTML(countBadge)}
-        </button>
-      `;
-    } else if (isNightOnly) {
-      actionBtnHtml = `
-        <button type="button"
-                class="visual-evidence-btn visual-evidence-btn-night visual-evidence-trigger"
-                data-visual-evidence-event-id="${escapeAttr(String(ev.id))}"
-                data-visual-evidence-asset="${escapeAttr(ev.asset_id)}"
-                aria-label="Inspect night telemetry verification for ${escapeAttr(assetName)} (${escapeAttr(fromState)} to ${escapeAttr(toState)})">
-          <span aria-hidden="true">🌙</span> Night Telemetry
-        </button>
-      `;
-    }
-
-    return `
-      <div class="event-timeline-row ${isActive ? 'event-row-active' : 'event-row-resolved'}" role="listitem" data-event-id="${escapeAttr(String(ev.id))}" data-asset-id="${escapeAttr(ev.asset_id)}">
-        <div class="event-row-main">
-          <div class="event-tripartite-group">
-            <span class="event-asset-type-pill">${escapeHTML(assetTypeUpper)}</span>
-            <strong class="event-asset-title">${escapeHTML(assetName)}</strong>
-            <span class="event-transition-pill">
-              <span aria-hidden="true">${fromSym}</span> ${escapeHTML(fromState)}
-              <span aria-hidden="true">➔</span>
-              <span aria-hidden="true">${toSym}</span> <strong>${escapeHTML(toState)}</strong>
-            </span>
-            ${isActive ? '<span class="event-live-tag">● ACTIVE</span>' : '<span class="event-resolved-tag">✓ ARCHIVED</span>'}
-          </div>
-          <div class="event-meta-strip">
-            <span class="event-meta-item"><strong>Started:</strong> ${escapeHTML(startStr)}</span>
-            ${endStr ? `<span class="event-meta-item"><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
-            <span class="event-meta-item"><strong>Duration:</strong> ${escapeHTML(durStr)}</span>
-            <span class="event-meta-item"><strong>Max Stage:</strong> <code>${escapeHTML(peakStageStr)}</code>${exceedanceNoteHtml}</span>
-            ${alertLevelItemHtml}
-          </div>
-        </div>
-        <div class="event-row-actions">
-          ${actionBtnHtml}
-        </div>
+  const renderFilteredRows = (filterKey) => {
+    const filtered = validEvents.filter((item) => {
+      if (filterKey === 'all') return true;
+      return getTimelineItemCategory(item) === filterKey;
+    });
+    const listHtml = filtered.length === 0 ? `
+      <div class="events-timeline-empty">
+        <span>📡 No ${filterKey === 'ea' ? 'official EA alert/warning lifecycle updates' : (filterKey === 'physical' ? 'physical asset transitions or observed hydrograph precursors' : 'active or recent events')} recorded in the current timeline window.</span>
       </div>
-    `;
-  }).join('');
+    ` : filtered.slice(0, 16).map(buildTimelineRowHtml).join('');
+    return { filtered, listHtml };
+  };
+
+  const { filtered: initialFiltered, listHtml: initialListHtml } = renderFilteredRows(activeTimelineFilter);
 
   section.innerHTML = `
     <div class="card-header events-timeline-header">
       <div>
-        <h2 class="card-title">📸 Telemetry State Transitions &amp; Visual Evidence Ledger</h2>
-        <div class="river-tag">Correlated Environment Agency Stage Transitions &amp; Archived ±60m Optical Camera Sequences</div>
+        <h2 class="card-title">📸 Chronological Activity, EA Alerts &amp; Visual Evidence Ledger</h2>
+        <div class="river-tag">Environment Agency Warnings, Telemetry State Transitions, Observed Stage Rates &amp; ±60m Optical Camera Sequences</div>
       </div>
-      <div class="status-badge badge-secure">
+      <div class="status-badge badge-secure" id="timeline-count-badge">
         <span aria-hidden="true">🗂️</span>
-        <span>${validEvents.length} EVENT${validEvents.length === 1 ? '' : 'S'}</span>
+        <span>${initialFiltered.length} EVENT${initialFiltered.length === 1 ? '' : 'S'}</span>
       </div>
+    </div>
+    <div class="timeline-filter-bar" role="toolbar" aria-label="Filter chronological activity timeline">
+      <button type="button" class="timeline-filter-btn${activeTimelineFilter === 'all' ? ' active' : ''}" data-timeline-filter="all" aria-pressed="${activeTimelineFilter === 'all' ? 'true' : 'false'}">All Activity</button>
+      <button type="button" class="timeline-filter-btn${activeTimelineFilter === 'ea' ? ' active' : ''}" data-timeline-filter="ea" aria-pressed="${activeTimelineFilter === 'ea' ? 'true' : 'false'}">EA Alerts &amp; Warnings</button>
+      <button type="button" class="timeline-filter-btn${activeTimelineFilter === 'physical' ? ' active' : ''}" data-timeline-filter="physical" aria-pressed="${activeTimelineFilter === 'physical' ? 'true' : 'false'}">Physical Assets</button>
     </div>
     <div class="events-timeline-list" role="list">
-      ${rowsHtml}
+      ${initialListHtml}
     </div>
   `;
+
+  if (typeof section.addEventListener === 'function') {
+    section.addEventListener('click', (e) => {
+      const filterBtn = e.target?.closest?.('[data-timeline-filter]');
+      if (!filterBtn) return;
+      const nextFilter = filterBtn.getAttribute('data-timeline-filter') || 'all';
+      if (!['all', 'ea', 'physical'].includes(nextFilter)) return;
+      activeTimelineFilter = nextFilter;
+
+      section.querySelectorAll?.('[data-timeline-filter]')?.forEach((btn) => {
+        const isSelected = btn.getAttribute('data-timeline-filter') === activeTimelineFilter;
+        btn.classList?.toggle('active', isSelected);
+        btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      });
+
+      const { filtered, listHtml } = renderFilteredRows(activeTimelineFilter);
+      const listEl = section.querySelector?.('.events-timeline-list');
+      if (listEl) listEl.innerHTML = listHtml;
+      const badgeEl = section.querySelector?.('#timeline-count-badge span:last-child');
+      if (badgeEl) badgeEl.textContent = `${filtered.length} EVENT${filtered.length === 1 ? '' : 'S'}`;
+    });
+  }
 
   return section;
 }
@@ -914,7 +1071,7 @@ export async function refreshLiveDashboard() {
   let isTideLocked = dunballSea >= dunballInland;
 
   // Progressive Disclosure: Sourced active event sessions [RULE-ENT-01] & Visual Evidence Catalog [Issue #24]
-  const recentEvents = await fetchRecentEventsFromDB(20);
+  const { events: recentEvents, timeline: serverTimeline } = await fetchUnifiedTimelineFromDB(25);
   const activeEventsMap = new Map();
   const evidenceByAsset = new Map();
 
@@ -941,6 +1098,22 @@ export async function refreshLiveDashboard() {
     }
   }
   setCameraEventsCatalog(allCatalogEvents);
+
+  const unifiedTimelineItems = Array.isArray(serverTimeline) && serverTimeline.length > 0
+    ? [...serverTimeline]
+    : [...allCatalogEvents];
+  if (Array.isArray(dbData?.active_events)) {
+    for (const activeEv of dbData.active_events) {
+      if (activeEv && !unifiedTimelineItems.some(e => e && e.id === activeEv.id)) {
+        unifiedTimelineItems.unshift({
+          ...activeEv,
+          item_kind: 'telemetry_event',
+          category: 'physical',
+          timestamp: activeEv.start_time
+        });
+      }
+    }
+  }
 
   // Dedicated Community Roads & Access Summary Bridge Banner [Issue #12 / Roads Carve-Out]
   const roadData = dbData?.roads || evaluateRoadNetwork(dbMeasures || {}, activeEventsMap);
@@ -1884,9 +2057,9 @@ export async function refreshLiveDashboard() {
     }));
   }
 
-  // Render Telemetry State Transitions & Visual Evidence Ledger [Issue #24]
-  if (allCatalogEvents.length > 0) {
-    nextCards.appendChild(renderEventsTimeline(allCatalogEvents));
+  // Render Chronological Activity, EA Alerts & Visual Evidence Ledger [Issue #24 / Issue #91]
+  if (unifiedTimelineItems.length > 0) {
+    nextCards.appendChild(renderEventsTimeline(unifiedTimelineItems));
   }
 
   // Atomically swap rendered cards after all async fetches complete so #cards-container never collapses to 0px mid-scroll
@@ -1904,8 +2077,16 @@ export async function refreshLiveDashboard() {
     if (drawer) drawer.classList.add('open');
   });
 
-  // Global Status Banner Render
-  const globalStat = aggregateGlobalStatus(evals, isTideLocked);
+  // Global Status Banner Render [RULE-PAR-01]
+  const eaSummaryForGlobal = dbData?.ea_warnings || (Array.isArray(latestActiveEAWarnings) && latestActiveEAWarnings.length > 0
+    ? {
+        active_count: latestActiveEAWarnings.length,
+        has_severe_warning: latestActiveEAWarnings.some(w => Number(w?.severity_level) === 1),
+        has_flood_warning: latestActiveEAWarnings.some(w => Number(w?.severity_level) === 2),
+        has_flood_alert: latestActiveEAWarnings.some(w => Number(w?.severity_level) === 3)
+      }
+    : null);
+  const globalStat = aggregateGlobalStatus(evals, isTideLocked, eaSummaryForGlobal);
   const counterPillElem = document.getElementById('counter-pill');
   if (counterPillElem) counterPillElem.innerText = globalStat.counterPill;
 
