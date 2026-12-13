@@ -41,18 +41,18 @@ export const JARGON_DEFINITIONS = {
   },
   'Antecedent Rainfall': {
     term: 'Antecedent Rainfall',
-    title: 'Antecedent Rainfall (Prior Ground Wetness)',
-    definition: 'Rain that fell across the catchment over the preceding 24 to 48 hours before a new downpour. When lowland soils and moors are already waterlogged, fresh rainfall reaches ditches and rivers much faster.'
+    title: 'Antecedent Rainfall (Recent Weighted Rain)',
+    definition: 'Rain that fell across the catchment in the days leading up to a new downpour. This index weights recent Environment Agency rain-gauge totals with a 10% daily decay, so it reflects rainfall timing rather than directly measuring soil moisture or winter evaporation.'
   },
   'Catchment Sponge': {
-    term: 'Catchment Sponge',
-    title: 'Ground Wetness (30-Day API₃₀ Index)',
-    definition: 'A 30-day rolling rainfall memory index (API₃₀, k = 0.90) built purely from observed Environment Agency tipping-bucket raingauges (OGL v3.0). Below 25 mm is Dry (ground absorbing rain); 25 to 50 mm is Wetting up (primed); 50 to 70 mm is Saturated (rapid river response); 70 mm or more is Waterlogged (immediate runoff). Measures prior rainfall only — never river discharge.'
+    term: '30-Day Weighted Rainfall',
+    title: '30-Day Weighted Rainfall (API₃₀ Index)',
+    definition: 'An age-weighted 30-day rainfall accumulation index (API₃₀, 10%/day decay, k = 0.90) built purely from observed Environment Agency tipping-bucket raingauges (OGL v3.0): <25 mm Light, 25–50 mm Moderate, 50–70 mm Heavy, 70+ mm Sustained wet. Summarizes prior rainfall timing only — it does not measure soil moisture or evaporation directly (see COSMOS-UK below for soil VWC).'
   },
   'Catchment Lag': {
     term: 'Catchment Lag',
     title: 'Catchment Lag (Upland-to-Levels Delay)',
-    definition: 'The time delay between rain falling on the Brendon, Blackdown, and Dorset hills and the resulting river rise arriving on the Somerset Levels downstream. How quickly rivers respond varies with storm intensity and prior ground saturation.'
+    definition: 'The time delay between rain falling on the Brendon, Blackdown, and Dorset hills and the resulting river rise arriving on the Somerset Levels downstream. How quickly rivers respond varies with storm intensity, recent rainfall, and existing river baseflow.'
   },
   'Spring & Neap Tides': {
     term: 'Spring & Neap Tides',

@@ -161,10 +161,10 @@ test('Bathpool bore-filter gate suppresses 52118 < 6.10m ripples unless 52162 ro
   assert.equal(suppressedEval.spines['52162->52118'].in_transit, false);
   assert.equal(suppressedEval.spines['52162->52118'].bore_gate_suppressed, true);
 
-  // Now 52162 rises 0.75m (>= 0.20m) to 8.35 mAOD, turns around 3h ago -> passes bore gate & discloses Curry Moor 7.15-7.45m
+  // Now 52162 rises 0.75m (>= 0.20m) from 7.80 (>= P65 7.69m) -> passes bore gate & selects high-baseflow window
   const surge52162 = [
-    ...Array(16).fill(7.60),
-    ...makeRamp(7.60, 8.35, 12),
+    ...Array(16).fill(7.80),
+    ...makeRamp(7.80, 8.35, 12),
     8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15, 8.13, 8.11
   ];
   const passEval = evaluateWaveLag({
@@ -173,13 +173,14 @@ test('Bathpool bore-filter gate suppresses 52118 < 6.10m ripples unless 52162 ro
   }, {
     nowMs,
     readingsAreMAOD: true,
-    catchmentSaturation: { is_cold_start: false, api_30_mm: 32.0, regime: 'SATURATED' }
+    catchmentSaturation: { is_cold_start: false, api_30_mm: 18.0, regime: 'DRY' }
   });
   const sp = passEval.spines['52162->52118'];
   assert.equal(sp.bore_gate_suppressed, false);
   assert.equal(sp.in_transit, true);
   assert.equal(sp.regime_mode, 'WET');
-  assert.equal(sp.ground_label, 'Ground: Saturated');
+  assert.equal(sp.regime_basis, 'P65_BASEFLOW');
+  assert.equal(sp.ground_label, 'Baseflow: High (≥ P65)');
   assert.equal(sp.lag_window.p25_h, 8.38);
   assert.equal(sp.lag_window.p75_h, 18.38);
   assert.match(sp.lag_window.storage_widening_note, /7\.15–7\.45m/);
@@ -194,22 +195,75 @@ test('Bathpool bore-filter gate suppresses 52118 < 6.10m ripples unless 52162 ro
   assert.equal(extremeBand.primary_denominator, 16);
 });
 
-test('Wet/Dry regime selector uses API_30 >= 25mm and P65 cold-start fallback', () => {
-  const wetApi = selectWaveLagRegime({ is_cold_start: false, api_30_mm: 25.0, regime: 'MOIST' }, 7.0, '52162');
-  assert.equal(wetApi.mode, 'WET');
-  assert.equal(wetApi.basis, 'API_30');
-  assert.equal(wetApi.ground_label, 'Ground: Wetting up');
+test('Wet/Dry regime selector uses upstream P65 baseflow directly (ignoring API_30)', () => {
+  // Even when API_30 is elevated (25.0mm), upstream below P65 (7.69m) stays DRY (low baseflow)
+  const lowStageHighApi = selectWaveLagRegime({ is_cold_start: false, api_30_mm: 25.0, regime: 'MOIST' }, 7.0, '52162');
+  assert.equal(lowStageHighApi.mode, 'DRY');
+  assert.equal(lowStageHighApi.basis, 'P65_BASEFLOW');
+  assert.equal(lowStageHighApi.ground_label, 'Baseflow: Low (< P65)');
 
-  const dryApi = selectWaveLagRegime({ is_cold_start: false, api_30_mm: 24.9, regime: 'DRY' }, 8.5, '52162');
-  assert.equal(dryApi.mode, 'DRY');
-  assert.equal(dryApi.ground_label, 'Ground: Dry');
+  // Even when API_30 is low (15.0mm), upstream at/above P65 selects WET (high baseflow)
+  const highStageLowApi = selectWaveLagRegime({ is_cold_start: false, api_30_mm: 15.0, regime: 'DRY' }, 7.69, '52162');
+  assert.equal(highStageLowApi.mode, 'WET');
+  assert.equal(highStageLowApi.basis, 'P65_BASEFLOW');
+  assert.equal(highStageLowApi.ground_label, 'Baseflow: High (≥ P65)');
 
+  // Cold-start API_30 still resolves directly via P65
   const coldDry = selectWaveLagRegime({ is_cold_start: true, api_30_mm: null }, 7.68, '52162');
   assert.equal(coldDry.mode, 'DRY');
-  assert.equal(coldDry.basis, 'P65_COLD_START_FALLBACK');
+  assert.equal(coldDry.basis, 'P65_BASEFLOW');
 
-  const coldWet = selectWaveLagRegime({ is_cold_start: true, api_30_mm: null }, 7.69, '52162');
-  assert.equal(coldWet.mode, 'WET');
+  // Missing upstream stage returns P65_UNAVAILABLE_DEFAULT
+  const missingStage = selectWaveLagRegime({ is_cold_start: true, api_30_mm: null }, null, '52162');
+  assert.equal(missingStage.mode, 'DRY');
+  assert.equal(missingStage.basis, 'P65_UNAVAILABLE_DEFAULT');
+  assert.equal(missingStage.ground_label, 'Baseflow: Unknown');
+});
+
+test('Low-baseflow small dry sample (n <= 4) falls back to combined archive window rather than narrow n=4 dry subset', () => {
+  const nowMs = Date.parse('2026-11-19T18:00:00.000Z');
+  const low52118 = Array(40).fill(6.25);
+  // 52162 starts at 7.50 (< P65 7.69) and surges +0.85m to 8.35 -> passes bore gate under DRY (< P65) baseflow
+  const lowBase52162 = [
+    ...Array(16).fill(7.50),
+    ...makeRamp(7.50, 8.35, 12),
+    8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15, 8.13, 8.11
+  ];
+  const lowEval = evaluateWaveLag({
+    [STATION_REGISTRY['52162'].measure_id]: makeSeries(nowMs, lowBase52162),
+    [STATION_REGISTRY['52118'].measure_id]: makeSeries(nowMs, low52118)
+  }, { nowMs, readingsAreMAOD: true });
+  const sp = lowEval.spines['52162->52118'];
+  assert.equal(sp.regime_mode, 'DRY');
+  assert.equal(sp.regime_basis, 'P65_BASEFLOW');
+  assert.equal(sp.lag_window.dry_fallback_used, true);
+  assert.equal(sp.lag_window.n, 19);
+  assert.equal(sp.lag_window.p25_h, 7.38);
+  assert.equal(sp.lag_window.p75_h, 18.38);
+});
+
+test('Per-spine UI pills render the card/node own P65 baseflow label rather than global 52119 regime', () => {
+  const nowMs = Date.parse('2026-11-19T18:00:00.000Z');
+  const surge52162 = [
+    ...Array(16).fill(7.80),
+    ...makeRamp(7.80, 8.35, 12),
+    8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15, 8.13, 8.11
+  ];
+  const waveLag = evaluateWaveLag({
+    [STATION_REGISTRY['52162'].measure_id]: makeSeries(nowMs, surge52162),
+    [STATION_REGISTRY['52118'].measure_id]: makeSeries(nowMs, Array(40).fill(6.25)),
+    [STATION_REGISTRY['52119'].measure_id]: makeSeries(nowMs, Array(40).fill(9.80)) // Parrett < P65 (10.52) -> LOW
+  }, { nowMs, readingsAreMAOD: true });
+
+  assert.equal(waveLag.regime_selector.ground_label, 'Baseflow: Low (< P65)');
+  assert.equal(waveLag.spines['52162->52118'].ground_label, 'Baseflow: High (≥ P65)');
+
+  const hookbridgeHtml = renderWaveTransitCardHtml(waveLag, 'card-52118');
+  assert.match(hookbridgeHtml, /Baseflow: High \(≥ P65\)/);
+  assert.doesNotMatch(hookbridgeHtml, /Baseflow: Low \(/);
+
+  const hookbridgeInspector = renderInspectorWaveTransitCard('52118', waveLag);
+  assert.match(hookbridgeInspector, /Baseflow: High \(≥ P65\)/);
 });
 
 test('Langport Multi-Arm Convergence distinguishes 2-ARM vs 3-ARM and blocks glitched 52153', () => {
@@ -401,7 +455,7 @@ test('Dashboard and Inspector UI renderers obey Ground copy, no Sponge, no mini-
   for (const cid of ['card-52118', 'card-52158', 'card-52233', 'card-52163', 'card-52120']) {
     const html = renderWaveTransitCardHtml(waveLag, cid);
     assert.match(html, /class="wave-transit-strip/);
-    assert.match(html, /Ground:/);
+    assert.match(html, /Baseflow:/);
     assert.doesNotMatch(html, /sponge/i);
     assert.doesNotMatch(html, /TOPOLOGY INSPECTOR|375PX MOBILE|Excludes:/);
     assert.doesNotMatch(html, /cumec|m³\/s/i);

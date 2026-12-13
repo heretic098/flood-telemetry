@@ -302,8 +302,8 @@ test('Live SQLite + /api/rainfall, /api/status, /api/topology [RULE-PAR-01] pari
   assert.deepEqual(statusJson.catchment_saturation, rainJson.catchment_saturation);
   assert.deepEqual(topJson.catchment_saturation, rainJson.catchment_saturation);
 
-  // Summary markdown mentions Catchment Sponge
-  assert.match(summaryRes.body, /Catchment Sponge \(API_30, k=0\.90, Basin_4z\):.*SATURATED/);
+  // Summary markdown mentions 30-Day Weighted Rainfall
+  assert.match(summaryRes.body, /30-Day Weighted Rainfall \(API_30, k=0\.90, Basin_4z\):.*SATURATED/);
 });
 
 test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unified Section 3 (4-tier meter, curve, COSMOS-UK & Dorset boreholes)', () => {
@@ -378,29 +378,29 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   updateBasinRainHeaderBadge(payload);
   updateRainfallSummaryBanner(payload);
 
-  assert.match(rainPill.title, /Ground Wetness \(API₃₀\): Saturated \/ Rapid runoff/);
+  assert.match(rainPill.title, /30-Day Weighted Rainfall \(API₃₀\): Heavy Recent Rain/);
   assert.match(summaryText.innerHTML, /href="\/rainfall\.html#rainfall-history-section"/);
   assert.match(summaryText.innerHTML, /class="sponge-inline-pill sponge-saturated"/);
-  assert.match(summaryText.innerHTML, /Ground: Saturated \(rapid runoff\)/);
-  assert.ok(!/Sponge|API₃₀/.test(summaryText.innerHTML.replace(/title="[^"]*"/g, '')), 'Visible Overview banner pill must not contain Sponge or API₃₀ jargon');
+  assert.match(summaryText.innerHTML, /Recent rain: Heavy/);
+  assert.ok(!/Sponge|API₃₀|Ground:/.test(summaryText.innerHTML.replace(/title="[^"]*"/g, '')), 'Visible Overview banner pill must not contain Sponge, API₃₀, or Ground jargon');
   assert.ok(summaryBanner.className.includes('precip-moderate'));
 
   // Check DRY, MOIST, and WATERLOGGED plain-English banner pills too
   updateRainfallSummaryBanner({ ...payload, catchment_saturation: { ...saturated, api_30_mm: 12.0, regime: 'DRY' } });
-  assert.match(summaryText.innerHTML, /Ground: Dry/);
+  assert.match(summaryText.innerHTML, /Recent rain: Light/);
 
   updateRainfallSummaryBanner({ ...payload, catchment_saturation: { ...saturated, api_30_mm: 35.0, regime: 'MOIST' } });
-  assert.match(summaryText.innerHTML, /Ground: Wetting up/);
+  assert.match(summaryText.innerHTML, /Recent rain: Moderate/);
 
   updateRainfallSummaryBanner({ ...payload, catchment_saturation: { ...saturated, api_30_mm: 78.4, regime: 'WATERLOGGED' } });
   assert.match(summaryText.innerHTML, /class="sponge-inline-pill sponge-waterlogged"/);
-  assert.match(summaryText.innerHTML, /Ground: Waterlogged/);
+  assert.match(summaryText.innerHTML, /Recent rain: Sustained wet/);
 
   // De-scattered #card-rainfall assertions
   const cardHtml = renderCatchmentRainfallOverview(payload);
   assert.ok(!cardHtml.includes('id="rainfall-kpi-sponge"'), '#card-rainfall must remove #rainfall-kpi-sponge');
   assert.ok(!cardHtml.includes('id="rainfall-cosmos-strip"'), '#card-rainfall must remove #rainfall-cosmos-strip');
-  assert.ok(!/Ground: (Dry|Wetting up|Saturated|Waterlogged|Partial)/.test(cardHtml), '#card-rainfall zone rows must remove duplicate Ground: badges');
+  assert.ok(!/(Ground:|30d Rain:) (Dry|Wetting up|Saturated|Waterlogged|Light|Moderate|Heavy|Sustained Wet|Partial)/.test(cardHtml), '#card-rainfall zone rows must remove duplicate load badges');
   assert.match(cardHtml, /href="#rainfall-history-section"/, '.rainfall-lag-callout must link up to #rainfall-history-section');
   assert.match(cardHtml, /<span class="rz-key">24h<\/span>\s*<strong>22\.0 mm<\/strong>/);
 
@@ -430,16 +430,16 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   renderSpatialRadarSections(payload, 'all', null);
   const s3Html = radarRoot.innerHTML;
 
-  assert.match(s3Html, /30-Day Rainfall History &amp; Ground Wetness/);
+  assert.match(s3Html, /30-Day Rainfall History &amp; Weighted Load/);
   assert.match(s3Html, /id="history-ground-wetness-hero"/);
   assert.match(s3Html, /API₃₀ 62\.2 mm/);
   assert.match(s3Html, /30\/30d observed/);
-  assert.match(s3Html, /0–25 Dry/);
-  assert.match(s3Html, /25–50 Wetting up/);
-  assert.match(s3Html, /50–70 Saturated/);
-  assert.match(s3Html, /70\+ Waterlogged/);
+  assert.match(s3Html, /0–25 Light/);
+  assert.match(s3Html, /25–50 Moderate/);
+  assert.match(s3Html, /50–70 Heavy/);
+  assert.match(s3Html, /70\+ Sustained wet/);
   assert.match(s3Html, /wetness-meter-marker/);
-  assert.equal((s3Html.match(/Ground: Saturated · 62\.2 mm/g) || []).length, 4, 'All 4 catchment rows in #history-soak-matrix must show wetness pill');
+  assert.equal((s3Html.match(/30d Rain: Heavy · 62\.2 mm/g) || []).length, 4, 'All 4 catchment rows in #history-soak-matrix must show weighted rain pill');
   assert.match(s3Html, /class="history-api30-svg"/);
   assert.match(s3Html, /stroke="#818cf8"/);
   assert.match(s3Html, /stroke="#c084fc"/);
@@ -452,7 +452,7 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   assert.match(s3Html, /45\.3% VWC/);
   assert.match(s3Html, /41\.7% VWC/);
   assert.match(s3Html, /PE 0\.3 mm\/day/);
-  assert.match(s3Html, /Prior observed rainfall index only — not a flood forecast or warning/);
+  assert.match(s3Html, /Prior observed rainfall index only \(does not measure soil moisture or evaporation\) — not a flood forecast or warning/);
   assert.match(s3Html, /Last 10 days unchecked \/ subject to routine UKCEH weekly quality control checks/);
   assert.match(s3Html, /UK Centre for Ecology and Hydrology, NERC NE\/R016429\/1 \(UK-SCAPE, OGL v3\.0\)/);
   assert.match(s3Html, /Contains Environment Agency data &copy; Crown copyright and database right 2026 \(OGL v3\.0\)/);
@@ -483,7 +483,7 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
     addEventListener: (ev, fn) => { tileListeners[ev] = fn; }
   };
   const colDay15 = {
-    dataset: { dayIdx: '15', date: '21 Nov', rain: '6.5 mm', api30: 'Saturated (62.2 mm)' },
+    dataset: { dayIdx: '15', date: '21 Nov', rain: '6.5 mm', api30: 'Heavy (62.2 mm)' },
     classList: makeClassList(),
     addEventListener: (ev, fn) => { colListeners[ev] = fn; }
   };
@@ -495,7 +495,7 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   tileListeners.mouseenter();
   assert.equal(tileDay15.classList.contains('is-day-active'), true);
   assert.equal(colDay15.classList.contains('is-day-active'), true);
-  assert.match(readoutBar.textContent, /21 Nov.*EA Gauges: 6\.5 mm.*Ground Wetness: Saturated \(62\.2 mm\)/);
+  assert.match(readoutBar.textContent, /21 Nov.*EA Gauges: 6\.5 mm.*Weighted Rain: Heavy \(62\.2 mm\)/);
 
   // Cold-start UI suppression check (<7d)
   const coldPayload = {
@@ -509,12 +509,12 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
     })
   };
   updateRainfallSummaryBanner(coldPayload);
-  assert.match(summaryText.innerHTML, /Ground: Partial \(0\/30d\)/);
+  assert.match(summaryText.innerHTML, /Recent rain: Partial \(0\/30d\)/);
   tiles.length = 0;
   curveCols.length = 0;
   renderSpatialRadarSections(coldPayload, 'all', null);
   assert.match(radarRoot.innerHTML, /Partial \(0\/30d\)/);
   assert.match(radarRoot.innerHTML, /Paired with upland baseflow \(52108 76\.19m \(base 76\.14m\) • 52116 20\.85m \(base 20\.75m\)\)/);
-  assert.match(radarRoot.innerHTML, /Prior observed rainfall index only — not a flood forecast or warning/);
+  assert.match(radarRoot.innerHTML, /Prior observed rainfall index only \(does not measure soil moisture or evaporation\) — not a flood forecast or warning/);
   resetRadarGridStateForTests();
 });

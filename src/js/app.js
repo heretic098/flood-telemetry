@@ -2344,12 +2344,12 @@ function renderWaveTransitDetails(spine) {
 /**
  * Renders the Issue #94 Observational Upstream Wave-Lag strip between `.narrative-text`
  * and `.infra-footer` (above #92 trajectory pills). Zero predicted mAOD peaks, zero cumecs,
- * and always renders "Ground: ..." (never "Sponge").
+ * and displays the P65 river baseflow regime label (never "Sponge").
  */
 export function renderWaveTransitCardHtml(waveLag, cardId) {
   if (!waveLag || typeof waveLag !== 'object') return '';
 
-  const groundLabel = waveLag.regime_selector?.ground_label || 'Ground: Unknown';
+  let groundLabel = waveLag.regime_selector?.ground_label || 'Baseflow: Unknown';
   const spines = waveLag.spines || {};
   const convergence = waveLag.langport_convergence || null;
   const secondWave = waveLag.second_wave || null;
@@ -2381,6 +2381,9 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     }
 
     const activeTone = sBishops?.in_transit ? sBishops : (sHalse?.in_transit ? sHalse : null);
+    if ((activeTone || sBishops || sHalse)?.ground_label) {
+      groundLabel = (activeTone || sBishops || sHalse).ground_label;
+    }
     if (activeTone) {
       titleText = `🌊 Upstream Crest in Transit (${activeTone.pair_id})`;
       if (variant === 'muted') variant = 'sky';
@@ -2405,6 +2408,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     const parrettReload = secondWave?.by_spine?.parrett;
 
     linkStationId = '52116';
+    if (sChisel?.ground_label) groundLabel = sChisel.ground_label;
     if (parrettRelief?.active) {
       badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
       variant = 'emerald';
@@ -2428,6 +2432,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     const parrettReload = secondWave?.by_spine?.parrett;
 
     linkStationId = '52119';
+    if (sGawbridge?.ground_label) groundLabel = sGawbridge.ground_label;
     if (convergence?.active) {
       badgeChips.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
       variant = convergence.arm_count >= 3 ? 'amber' : 'sky';
@@ -2479,6 +2484,9 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     }
 
     const activeSpine = sGawHuish?.in_transit ? sGawHuish : (sChisel?.in_transit ? sChisel : (sGawHuish?.crest_detected ? sGawHuish : null));
+    if ((activeSpine || sGawHuish || sChisel)?.ground_label) {
+      groundLabel = (activeSpine || sGawHuish || sChisel).ground_label;
+    }
     if (convergence?.active) {
       const armDetailsList = Array.isArray(convergence.arm_details)
         ? convergence.arm_details
@@ -2506,6 +2514,8 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     }
   } else if (cardId === 'card-52163') {
     linkStationId = '52233';
+    const tideTransitKey = tideCollision?.collisions?.[0]?.pair_id || tideCollision?.open_ebb_transits?.[0]?.pair_id || '52119->52233';
+    if (spines[tideTransitKey]?.ground_label) groundLabel = spines[tideTransitKey].ground_label;
     if (tideCollision?.status === 'COLLISION') {
       variant = 'tide';
       titleText = '🕒 Surge × Tide-Lock Collision';
@@ -3603,19 +3613,19 @@ function formatOverviewSpongeMeta(saturation) {
   if (!saturation || typeof saturation !== 'object') return null;
   const days = Number(saturation.window_days_available) || 0;
   if (saturation.is_cold_start || typeof saturation.api_30_mm !== 'number' || !Number.isFinite(saturation.api_30_mm)) {
-    const tooltip = `Ground Wetness (API₃₀): ${days}/30 days observed (partial archive; paired with upland baseflow)`;
+    const tooltip = `30-Day Weighted Rainfall (API₃₀): ${days}/30 days observed (partial archive; paired with upland baseflow)`;
     return {
-      pillHtml: `<a href="/rainfall.html#rainfall-history-section" class="sponge-inline-pill sponge-partial" title="${escapeAttr(tooltip)}">🕒 Ground: Partial (${days}/30d)</a>`,
+      pillHtml: `<a href="/rainfall.html#rainfall-history-section" class="sponge-inline-pill sponge-partial" title="${escapeAttr(tooltip)}">🕒 Recent rain: Partial (${days}/30d)</a>`,
       tooltip
     };
   }
   const regimeMeta = classifyApi30Regime(saturation.api_30_mm);
   const plainBannerLabel = regimeMeta.code === 'WATERLOGGED'
-    ? 'Ground: Waterlogged (rapid runoff)'
+    ? 'Recent rain: Sustained wet'
     : (regimeMeta.code === 'SATURATED'
-      ? 'Ground: Saturated (rapid runoff)'
-      : (regimeMeta.code === 'MOIST' ? 'Ground: Wetting up' : 'Ground: Dry'));
-  const tooltip = `Ground Wetness (API₃₀): ${regimeMeta.display_label} (${saturation.api_30_mm.toFixed(1)} mm, ${days}/30d) — ${regimeMeta.description}`;
+      ? 'Recent rain: Heavy'
+      : (regimeMeta.code === 'MOIST' ? 'Recent rain: Moderate' : 'Recent rain: Light'));
+  const tooltip = `30-Day Weighted Rainfall (API₃₀): ${regimeMeta.display_label} (${saturation.api_30_mm.toFixed(1)} mm, ${days}/30d) — ${regimeMeta.description}`;
   return {
     pillHtml: `<a href="/rainfall.html#rainfall-history-section" class="sponge-inline-pill ${escapeAttr(regimeMeta.badge_class)}" title="${escapeAttr(tooltip)}">${escapeHTML(regimeMeta.icon)} ${escapeHTML(plainBannerLabel)}</a>`,
     tooltip

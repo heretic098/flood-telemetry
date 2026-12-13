@@ -63,7 +63,7 @@ export const archiveContextSchema = object({
 
 export const waveLagWindowSchema = object({
   p25_h: number({ min: 0, max: 48 }),
-  median_h: number({ min: 0, max: 48 }),
+  median_h: nullable(number({ min: 0, max: 48 })),
   p75_h: number({ min: 0, max: 48 }),
   n: number({ min: 1, integer: true }),
   small_sample: boolean(),
@@ -82,7 +82,7 @@ export const waveLagSpineSchema = object({
   catchment: string({ minLength: 1 }),
   label: string({ minLength: 1 }),
   regime_mode: enumValues(['WET', 'DRY']),
-  regime_basis: enumValues(['API_30', 'P65_COLD_START_FALLBACK']),
+  regime_basis: enumValues(['P65_BASEFLOW', 'P65_UNAVAILABLE_DEFAULT']),
   ground_label: string({ minLength: 1 }),
   lag_window: nullable(waveLagWindowSchema),
   upstream_stage_mAOD: nullable(number()),
@@ -111,7 +111,7 @@ export const waveLagSchema = object({
   generated_at: isoDate({ allowSqlite: true }),
   regime_selector: object({
     mode: enumValues(['WET', 'DRY']),
-    basis: enumValues(['API_30', 'P65_COLD_START_FALLBACK']),
+    basis: enumValues(['P65_BASEFLOW', 'P65_UNAVAILABLE_DEFAULT']),
     api_30_mm: nullable(number({ min: 0 })),
     api_30_regime: nullable(enumValues(['DRY', 'MOIST', 'SATURATED', 'WATERLOGGED'])),
     ground_label: string({ minLength: 1 }),

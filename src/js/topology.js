@@ -3227,7 +3227,7 @@ function formatWaveClockUK(startIso, endIso) {
 export function renderInspectorWaveTransitCard(nodeId, waveLag) {
   if (!waveLag || typeof waveLag !== 'object') return '';
 
-  const groundLabel = waveLag.regime_selector?.ground_label || 'Ground: Unknown';
+  let groundLabel = waveLag.regime_selector?.ground_label || 'Baseflow: Unknown';
   const spines = waveLag.spines || {};
   const convergence = waveLag.langport_convergence || null;
   const secondWave = waveLag.second_wave || null;
@@ -3265,6 +3265,8 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
     jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
   } else if (nodeId === '52163') {
     titleText = '🌊 Tidal Outfall Transit Collision (#25)';
+    const tideTransitKey = tideCollision?.collisions?.[0]?.pair_id || tideCollision?.open_ebb_transits?.[0]?.pair_id || '52119->52233';
+    if (spines[tideTransitKey]?.ground_label) groundLabel = spines[tideTransitKey].ground_label;
     if (tideCollision?.status === 'COLLISION') {
       variant = 'tide';
       badges.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
@@ -3294,6 +3296,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
   } else if (incomingMap[nodeId]) {
     const pairKey = incomingMap[nodeId];
     const spine = spines[pairKey];
+    if (spine?.ground_label) groundLabel = spine.ground_label;
     const isTone = spine?.spine_group === 'tone';
     const spineRelief = isTone ? relief?.by_spine?.tone : relief?.by_spine?.parrett;
     const spineReload = isTone ? secondWave?.by_spine?.tone : secondWave?.by_spine?.parrett;
@@ -3351,6 +3354,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
   } else if (outgoingMap[nodeId]) {
     const pairKey = outgoingMap[nodeId];
     const spine = spines[pairKey];
+    if (spine?.ground_label) groundLabel = spine.ground_label;
     const gaugeReload = secondWave?.by_gauge?.[nodeId];
     if (gaugeReload?.reloading) {
       variant = 'amber';
@@ -3383,6 +3387,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
     jumpTargetId = '52233';
     jumpLabel = "Inspect Downstream Monk's Leaze (52233) →";
   } else if (nodeId === '52158') {
+    if (spines['52119->52233']?.ground_label) groundLabel = spines['52119->52233'].ground_label;
     const parrettRelief = relief?.by_spine?.parrett;
     const parrettReload = secondWave?.by_spine?.parrett;
     if (parrettRelief?.active) {

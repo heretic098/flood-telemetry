@@ -558,7 +558,7 @@ function buildGroundWetnessHeroHtml(saturation) {
   const isColdStart = !sat || sat.is_cold_start || typeof sat.api_30_mm !== 'number' || !Number.isFinite(sat.api_30_mm);
 
   const meterSegmentsHtml = `
-    <div class="wetness-meter-wrap" aria-label="Ground Wetness 4-tier scale">
+    <div class="wetness-meter-wrap" aria-label="30-day weighted rainfall 4-tier scale">
       <div class="wetness-meter-bar">
         <span class="wetness-seg wetness-seg-dry" style="width:25%"></span>
         <span class="wetness-seg wetness-seg-moist" style="width:25%"></span>
@@ -567,10 +567,10 @@ function buildGroundWetnessHeroHtml(saturation) {
         ${!isColdStart ? `<span class="wetness-meter-marker" style="left:${Math.max(1.5, Math.min(98.5, (sat.api_30_mm / 100) * 100)).toFixed(1)}%;" title="API₃₀ ${sat.api_30_mm.toFixed(1)} mm"></span>` : ''}
       </div>
       <div class="wetness-meter-labels">
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#64748b;"></i>0–25 Dry</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#818cf8;"></i>25–50 Wetting up</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#c084fc;"></i>50–70 Saturated</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#f0abfc;"></i>70+ Waterlogged</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#64748b;"></i>0–25 Light</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#818cf8;"></i>25–50 Moderate</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#c084fc;"></i>50–70 Heavy</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#f0abfc;"></i>70+ Sustained wet</span>
       </div>
     </div>
   `;
@@ -591,7 +591,7 @@ function buildGroundWetnessHeroHtml(saturation) {
       <div class="history-wetness-hero sponge-partial" id="history-ground-wetness-hero">
         <div class="history-wetness-top">
           <div class="history-wetness-heading">
-            <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', 'Ground Wetness (30-Day Index)')}</span>
+            <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', '30-Day Weighted Rainfall')}</span>
             <span class="sponge-regime-pill sponge-partial">🕒 Partial (${days}/30d)</span>
           </div>
           <div class="history-wetness-readout">
@@ -600,7 +600,7 @@ function buildGroundWetnessHeroHtml(saturation) {
           </div>
         </div>
         <p class="history-wetness-desc">API₃₀ requires 7+ valid days (${days}/30d available) • Paired with upland baseflow (${escapeHtml(tText)} • ${escapeHtml(pText)})</p>
-        <p class="history-wetness-caveat">Prior observed rainfall index only — not a flood forecast or warning.</p>
+        <p class="history-wetness-caveat">Prior observed rainfall index only (does not measure soil moisture or evaporation) — not a flood forecast or warning.</p>
         ${meterSegmentsHtml}
       </div>
     `;
@@ -615,7 +615,7 @@ function buildGroundWetnessHeroHtml(saturation) {
     <div class="history-wetness-hero ${escapeHtml(regimeMeta.badge_class)}" id="history-ground-wetness-hero">
       <div class="history-wetness-top">
         <div class="history-wetness-heading">
-          <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', 'Ground Wetness (30-Day Index)')}</span>
+          <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', '30-Day Weighted Rainfall')}</span>
           <span class="sponge-regime-pill ${escapeHtml(regimeMeta.badge_class)}">${escapeHtml(regimeMeta.icon)} ${escapeHtml(regimeMeta.label)}</span>
         </div>
         <div class="history-wetness-readout">
@@ -623,8 +623,8 @@ function buildGroundWetnessHeroHtml(saturation) {
           <span>${escapeHtml(covText)}</span>
         </div>
       </div>
-      <p class="history-wetness-desc">${escapeHtml(regimeMeta.description)} • 30-day decayed EA rain gauge average (k = 0.90)</p>
-      <p class="history-wetness-caveat">Prior observed rainfall index only — not a flood forecast or warning.</p>
+      <p class="history-wetness-desc">${escapeHtml(regimeMeta.description)} • Age-weighted EA rain gauge average (10%/day decay)</p>
+      <p class="history-wetness-caveat">Prior observed rainfall index only (does not measure soil moisture or evaporation) — not a flood forecast or warning.</p>
       ${meterSegmentsHtml}
     </div>
   `;
@@ -706,13 +706,13 @@ function buildApi30CurveRowHtml(saturation, gaugeHist) {
     const dotHtml = dotTopPct !== null
       ? `<span class="history-api30-dot" style="top:${dotTopPct}%;background:${ptMeta.color_hex};"></span>`
       : '';
-    return `<button type="button" class="history-api30-col" data-day-idx="${i}" data-date="${escapeHtml(dateLabel)}" data-rain="${escapeHtml(rainVal)}" data-api30="${escapeHtml(apiText)}" aria-label="${escapeHtml(`${dateLabel || `Day ${i + 1}`}: EA Gauges ${rainVal}, Ground Wetness ${apiText}`)}">${dotHtml}</button>`;
+    return `<button type="button" class="history-api30-col" data-day-idx="${i}" data-date="${escapeHtml(dateLabel)}" data-rain="${escapeHtml(rainVal)}" data-api30="${escapeHtml(apiText)}" aria-label="${escapeHtml(`${dateLabel || `Day ${i + 1}`}: EA Gauges ${rainVal}, Weighted Rain API₃₀ ${apiText}`)}">${dotHtml}</button>`;
   }).join('');
 
   return `
     <div class="history-catchment-row history-api30-curve-row">
       <div class="history-row-label">
-        <strong>Ground Wetness</strong>
+        <strong>Recent Rain Load</strong>
         <small>Daily API₃₀ (0–${yMax} mm)</small>
       </div>
       <div class="history-tracks-stack">
@@ -725,7 +725,7 @@ function buildApi30CurveRowHtml(saturation, gaugeHist) {
               ${linePath ? `<path d="${linePath.trim()}" fill="none" stroke="#e0e7ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />` : ''}
             </svg>
             ${guideLabelsHtml}
-            <div class="history-api30-cols" role="group" aria-label="Daily 30-day ground wetness curve">${colsHtml}</div>
+            <div class="history-api30-cols" role="group" aria-label="Daily 30-day weighted rainfall curve">${colsHtml}</div>
           </div>
         </div>
       </div>
@@ -950,10 +950,10 @@ function buildRainfallHistoryHtml(payload, activeZone) {
     if (zSat && typeof zSat === 'object') {
       const zDays = Number(zSat.observed_days) || 0;
       if (zSat.is_cold_start || typeof zSat.api_30_mm !== 'number' || !Number.isFinite(zSat.api_30_mm)) {
-        zoneWetnessHtml = `<span class="history-zone-wetness sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days)">Ground: Partial (${zDays}/30d)</span>`;
+        zoneWetnessHtml = `<span class="history-zone-wetness sponge-partial" title="Partial 30-day rainfall archive (${zDays}/30 valid days)">30d Rain: Partial (${zDays}/30d)</span>`;
       } else {
         const zMeta = classifyApi30Regime(zSat.api_30_mm);
-        zoneWetnessHtml = `<span class="history-zone-wetness ${escapeHtml(zMeta.badge_class)}" title="${escapeHtml(zMeta.display_label)} (API₃₀ ${zSat.api_30_mm.toFixed(1)} mm)">Ground: ${escapeHtml(zMeta.label)} · ${zSat.api_30_mm.toFixed(1)} mm</span>`;
+        zoneWetnessHtml = `<span class="history-zone-wetness ${escapeHtml(zMeta.badge_class)}" title="${escapeHtml(zMeta.display_label)} (API₃₀ ${zSat.api_30_mm.toFixed(1)} mm)">30d Rain: ${escapeHtml(zMeta.label)} · ${zSat.api_30_mm.toFixed(1)} mm</span>`;
       }
     }
 
@@ -982,13 +982,13 @@ function buildRainfallHistoryHtml(payload, activeZone) {
 
   const archiveNote = radar?.earliest_observed_at
     ? `Radar archive available from ${formatShortDate(radar.earliest_observed_at)}.`
-    : 'Radar archive builds automatically as 15-minute frames are ingested; EA gauge archive and ground wetness shown below.';
+    : 'Radar archive builds automatically as 15-minute frames are ingested; EA gauge archive and 30-day weighted rainfall shown below.';
 
   return `
-    <section class="radar-panel-card rainfall-history-section" id="rainfall-history-section" aria-label="30-Day Rainfall History and Ground Wetness">
+    <section class="radar-panel-card rainfall-history-section" id="rainfall-history-section" aria-label="30-Day Rainfall History and Weighted Load">
       <div class="radar-section-head">
         <div>
-          <h2 class="radar-section-title">${is90d ? '90-Day Rainfall History &amp; Ground Wetness' : '30-Day Rainfall History &amp; Ground Wetness'}</h2>
+          <h2 class="radar-section-title">${is90d ? '90-Day Rainfall History &amp; Weighted Load' : '30-Day Rainfall History &amp; Weighted Load'}</h2>
           <p class="radar-section-subtitle">${escapeHtml(archiveNote)}</p>
         </div>
         <div class="history-mode-toggle" role="group" aria-label="Select history span">
@@ -1019,7 +1019,7 @@ function buildRainfallHistoryHtml(payload, activeZone) {
       <div class="radar-readout-bar" id="history-readout-bar" role="status" aria-live="polite">
         ${is90d
           ? 'Hover or tap any week tile to compare radar-estimated rainfall against Environment Agency rain gauges.'
-          : 'Hover or tap any day tile or the Ground Wetness curve above to inspect daily rainfall and API₃₀ saturation.'}
+          : 'Hover or tap any day tile or the Recent Rain Load curve above to inspect daily rainfall and the API₃₀ index.'}
       </div>
 
       ${buildGroundObservationsHtml(payload.soil_groundwater_context || null)}
@@ -1208,7 +1208,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
         const zLabel = RAINFALL_CATCHMENT_ZONES[tile.dataset.zone]?.pill_label || tile.dataset.zone;
         const curveCol = state.historyMode === '30d' ? curveByIdx.get(tile.dataset.dayIdx) : null;
         const apiSuffix = curveCol
-          ? ` | Ground Wetness: ${curveCol.dataset.api30}`
+          ? ` | Weighted Rain: ${curveCol.dataset.api30}`
           : '';
         const text = `${tile.dataset.date} • ${zLabel} (${tile.dataset.track}: ${tile.dataset.val})${apiSuffix}`;
         highlightDay(tile.dataset.dayIdx, text);
@@ -1219,7 +1219,7 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
 
     allCurveCols.forEach((col, idx) => {
       const onInspectCol = () => {
-        const text = `${col.dataset.date} • EA Gauges: ${col.dataset.rain} | Ground Wetness: ${col.dataset.api30}`;
+        const text = `${col.dataset.date} • EA Gauges: ${col.dataset.rain} | Weighted Rain: ${col.dataset.api30}`;
         highlightDay(col.dataset.dayIdx, text);
       };
       col.addEventListener('mouseenter', onInspectCol);

@@ -518,7 +518,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
           <div class="rainfall-pillar-header">
             <div>
               <h3 class="rainfall-pillar-title">🌾 Lowland Moors &amp; Somerset Levels</h3>
-              <p class="rainfall-pillar-subtitle">Curry Moor, Northmoor &amp; KSD — Focus: <strong>48h</strong> ${renderJargonTerm('Antecedent Rainfall', 'antecedent saturation')} &amp; <strong>1h</strong> intensity</p>
+              <p class="rainfall-pillar-subtitle">Curry Moor, Northmoor &amp; KSD — Focus: <strong>48h</strong> ${renderJargonTerm('Antecedent Rainfall', 'antecedent rainfall')} &amp; <strong>1h</strong> intensity</p>
             </div>
           </div>
           <div class="rainfall-zones-list">
@@ -536,13 +536,13 @@ export function renderCatchmentRainfallOverview(rainfallData) {
           <div class="rainfall-lag-callout">
             <p>
               <strong>ℹ️ Understanding ${renderJargonTerm('Catchment Lag')}:</strong>
-              Rain falling over the Brendon, Blackdown, Quantock, and Dorset hills takes time to travel downstream onto the Levels. How quickly river stages respond depends on storm intensity and ${renderJargonTerm('Antecedent Rainfall', 'antecedent ground wetness')}.
+              Rain falling over the Brendon, Blackdown, Quantock, and Dorset hills takes time to travel downstream onto the Levels. How quickly river stages respond depends on storm intensity and ${renderJargonTerm('Antecedent Rainfall', 'antecedent rainfall')}.
             </p>
             <p class="rainfall-epistemic-note">
               Raingauges report raw liquid rainfall depth (mm) at 0.20 mm/tip only — they do not measure river flow rates or sluice gate positions.
             </p>
             <p class="rainfall-history-jump-note">
-              <a href="#rainfall-history-section" class="rainfall-history-jump-link">See 30-Day Rainfall History &amp; Ground Wetness above for soil saturation, COSMOS-UK moisture, and chalk boreholes ↑</a>
+              <a href="#rainfall-history-section" class="rainfall-history-jump-link">See 30-Day Rainfall History &amp; Weighted Load above for API₃₀ rainfall, COSMOS-UK soil moisture, and chalk boreholes ↑</a>
             </p>
           </div>
         </section>

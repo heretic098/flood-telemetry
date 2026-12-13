@@ -8017,25 +8017,26 @@ export const API30_CONFIG = Object.freeze({
 });
 
 /**
- * Orthogonal precipitation-palette regime metadata for Catchment Sponge (API_30).
+ * Orthogonal precipitation-palette regime metadata for 30-Day Weighted Rainfall (API_30).
  * Keeps zero semantic collision with Zone 1/2/3 river safety colours ([UI-COL-01]).
+ * Purely an age-weighted EA raingauge summary (not soil moisture or evaporation).
  */
 export const API30_REGIMES = Object.freeze({
   DRY: Object.freeze({
     code: 'DRY',
-    label: 'Dry',
-    display_label: 'Dry / Absorbing',
-    description: 'Ground absorbing rain',
-    icon: '🧽',
+    label: 'Light',
+    display_label: 'Light Recent Rain (<25 mm)',
+    description: 'Low 30-day weighted rainfall',
+    icon: '🌦️',
     color_hex: PRECIPITATION_PALETTE.DRY.hex,
     color_token: PRECIPITATION_PALETTE.DRY.token,
     badge_class: 'sponge-dry'
   }),
   MOIST: Object.freeze({
     code: 'MOIST',
-    label: 'Wetting up',
-    display_label: 'Wetting up / Primed',
-    description: 'Ground wetting up • faster runoff',
+    label: 'Moderate',
+    display_label: 'Moderate Recent Rain (25–50 mm)',
+    description: 'Elevated 30-day weighted rainfall',
     icon: '💧',
     color_hex: PRECIPITATION_PALETTE.LIGHT.hex,
     color_token: PRECIPITATION_PALETTE.LIGHT.token,
@@ -8043,9 +8044,9 @@ export const API30_REGIMES = Object.freeze({
   }),
   SATURATED: Object.freeze({
     code: 'SATURATED',
-    label: 'Saturated',
-    display_label: 'Saturated / Rapid runoff',
-    description: 'Ground saturated • rapid river response',
+    label: 'Heavy',
+    display_label: 'Heavy Recent Rain (50–70 mm)',
+    description: 'High 30-day weighted rainfall',
     icon: '🌧️',
     color_hex: PRECIPITATION_PALETTE.HEAVY.hex,
     color_token: PRECIPITATION_PALETTE.HEAVY.token,
@@ -8053,9 +8054,9 @@ export const API30_REGIMES = Object.freeze({
   }),
   WATERLOGGED: Object.freeze({
     code: 'WATERLOGGED',
-    label: 'Waterlogged',
-    display_label: 'Waterlogged / Hair-Trigger',
-    description: 'Ground waterlogged • immediate runoff',
+    label: 'Sustained Wet',
+    display_label: 'Sustained Heavy Rain (70+ mm)',
+    description: 'Persistently heavy 30-day weighted rainfall',
     icon: '🌊',
     color_hex: PRECIPITATION_PALETTE.TORRENTIAL.hex,
     color_token: PRECIPITATION_PALETTE.TORRENTIAL.token,
@@ -9485,44 +9486,40 @@ export function detectCausalTurnaround(cleanAsc, stationId, options = {}) {
 }
 
 /**
- * Selects WET vs DRY travel-time regime using #95 API_30 (>= 25.0mm) when available,
- * or local P65 stage fallback during API_30 cold start.
+ * Selects WET (high channel baseflow) vs DRY (low channel baseflow) travel-time regime
+ * directly from observed upstream river stage/pre-rise trough vs each station's 384-day P65
+ * threshold — matching the empirical stratification in docs/empirical_wave_lag_spike.md
+ * rather than relying on rainfall-only API_30 decay.
  */
 export function selectWaveLagRegime(catchmentSaturation, upstreamStageOrTrough, upstreamId) {
   const p65 = WAVE_LAG_P65_BASELINES[upstreamId] ?? null;
-  if (
+  const hasApi30 = Boolean(
     catchmentSaturation &&
     catchmentSaturation.is_cold_start === false &&
     typeof catchmentSaturation.api_30_mm === 'number' &&
     Number.isFinite(catchmentSaturation.api_30_mm)
-  ) {
-    const mode = catchmentSaturation.api_30_mm >= WAVE_LAG_CONSTANTS.API30_WET_THRESHOLD_MM ? 'WET' : 'DRY';
-    const regimeCode = catchmentSaturation.regime || (mode === 'WET' ? 'MOIST' : 'DRY');
-    const groundMap = {
-      DRY: 'Ground: Dry',
-      MOIST: 'Ground: Wetting up',
-      SATURATED: 'Ground: Saturated',
-      WATERLOGGED: 'Ground: Waterlogged'
-    };
+  );
+  const api30Mm = hasApi30 ? catchmentSaturation.api_30_mm : null;
+  const api30Regime = hasApi30 ? (catchmentSaturation.regime || null) : null;
+
+  if (typeof upstreamStageOrTrough === 'number' && Number.isFinite(upstreamStageOrTrough) && p65 !== null) {
+    const isAboveP65 = upstreamStageOrTrough >= p65;
     return {
-      mode,
-      basis: 'API_30',
-      api_30_mm: catchmentSaturation.api_30_mm,
-      api_30_regime: regimeCode,
-      ground_label: groundMap[regimeCode] || (mode === 'WET' ? 'Ground: Wetting up' : 'Ground: Dry'),
+      mode: isAboveP65 ? 'WET' : 'DRY',
+      basis: 'P65_BASEFLOW',
+      api_30_mm: api30Mm,
+      api_30_regime: api30Regime,
+      ground_label: isAboveP65 ? 'Baseflow: High (≥ P65)' : 'Baseflow: Low (< P65)',
       is_cold_start: false
     };
   }
 
-  const isAboveP65 = (typeof upstreamStageOrTrough === 'number' && Number.isFinite(upstreamStageOrTrough) && p65 !== null)
-    ? upstreamStageOrTrough >= p65
-    : false;
   return {
-    mode: isAboveP65 ? 'WET' : 'DRY',
-    basis: 'P65_COLD_START_FALLBACK',
-    api_30_mm: null,
-    api_30_regime: null,
-    ground_label: isAboveP65 ? 'Ground: Partial (Wet fallback)' : 'Ground: Partial (Dry fallback)',
+    mode: 'DRY',
+    basis: 'P65_UNAVAILABLE_DEFAULT',
+    api_30_mm: api30Mm,
+    api_30_regime: api30Regime,
+    ground_label: 'Baseflow: Unknown',
     is_cold_start: true
   };
 }
@@ -10195,9 +10192,15 @@ export function evaluateWaveLag(measures = {}, options = {}) {
     });
   }
 
-  // Primary regime selector for summary display (uses 52162 or 52119 for cold-start fallback if needed)
-  const sampleUp52119 = getLatestCleanStageAndRise24h(sanitizedByStation['52119'].cleanAsc, nowMs).latestStage;
-  const sampleUp52162 = getLatestCleanStageAndRise24h(sanitizedByStation['52162'].cleanAsc, nowMs).latestStage;
+  // Primary regime selector for summary display (uses fresh <=6h 52119 or 52162 stage)
+  const freshStageOf = (id) => {
+    const st = getLatestCleanStageAndRise24h(sanitizedByStation[id].cleanAsc, nowMs);
+    return (st.latestStage !== null && st.latestMs !== null && (nowMs - st.latestMs) <= 6 * 3600000)
+      ? st.latestStage
+      : null;
+  };
+  const sampleUp52119 = freshStageOf('52119');
+  const sampleUp52162 = freshStageOf('52162');
   const globalRegime = selectWaveLagRegime(
     catchmentSaturation,
     sampleUp52119 ?? sampleUp52162,
@@ -10226,7 +10229,17 @@ export function evaluateWaveLag(measures = {}, options = {}) {
     const lagEntry = LAG_TABLE[pairId];
     let selectedLag = regimeSel.mode === 'WET' ? lagEntry.wet : lagEntry.dry;
     let dryFallbackUsed = false;
-    if (!selectedLag) {
+    if (regimeSel.mode === 'DRY' && (!selectedLag || selectedLag.n <= 4)) {
+      const origDryN = selectedLag ? selectedLag.n : 0;
+      selectedLag = lagEntry.combined
+        ? {
+          ...lagEntry.combined,
+          small_sample: true,
+          sample_note: `low-baseflow n=${origDryN} small sample; using combined archive n=${lagEntry.combined.n}`
+        }
+        : lagEntry.wet;
+      dryFallbackUsed = true;
+    } else if (!selectedLag) {
       selectedLag = lagEntry.wet || lagEntry.combined;
       dryFallbackUsed = true;
     }
@@ -10279,9 +10292,12 @@ export function evaluateWaveLag(measures = {}, options = {}) {
     const lagRangeStr = selectedLag
       ? `${selectedLag.p25_h.toFixed(1)}–${selectedLag.p75_h.toFixed(1)}h`
       : '--';
+    const medianPart = typeof selectedLag?.median_h === 'number'
+      ? `median ${selectedLag.median_h.toFixed(1)}h, `
+      : '';
     const smallSampleTag = selectedLag?.small_sample
-      ? ` (median ${selectedLag.median_h.toFixed(1)}h, ${selectedLag.sample_note})`
-      : (dryFallbackUsed ? ' (n_dry=0; showing wet n=5 sample)' : '');
+      ? ` (${medianPart}${selectedLag.sample_note})`
+      : (dryFallbackUsed ? ` (${selectedLag?.sample_note || 'combined archive window'})` : '');
     const storageNote = lagEntry.storage_widening_note || null;
 
     let summaryText = null;
@@ -10291,7 +10307,8 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       const ratePart = fallingCmHr !== null && fallingCmHr < 0
         ? ` and is falling (${fallingCmHr.toFixed(1)} cm/h)`
         : (fallingCmHr !== null && fallingCmHr <= 0 ? ' and holding near crest' : '');
-      summaryText = `${upShortName} (${upId}) peaked ${turnaround.peak_age_hours.toFixed(1)}h ago at ${turnaround.peak_mAOD.toFixed(2)} mAOD${ratePart}. Typical travel time to ${downShortName} (${regimeSel.mode.toLowerCase()}): ${lagRangeStr}${smallSampleTag}.`;
+      const regimeDesc = regimeSel.mode === 'WET' ? 'high baseflow' : 'low baseflow';
+      summaryText = `${upShortName} (${upId}) peaked ${turnaround.peak_age_hours.toFixed(1)}h ago at ${turnaround.peak_mAOD.toFixed(2)} mAOD${ratePart}. Typical travel time to ${downShortName} (${regimeDesc}): ${lagRangeStr}${smallSampleTag}.`;
     }
 
     const spineResult = {
@@ -10308,7 +10325,7 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       ground_label: regimeSel.ground_label,
       lag_window: selectedLag ? {
         p25_h: selectedLag.p25_h,
-        median_h: selectedLag.median_h,
+        median_h: selectedLag.median_h ?? null,
         p75_h: selectedLag.p75_h,
         n: selectedLag.n,
         small_sample: Boolean(selectedLag.small_sample),
