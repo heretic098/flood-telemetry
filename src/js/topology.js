@@ -3320,21 +3320,27 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
       if (spine.summary_text) paragraphs.push(spine.summary_text);
       const clock = formatWaveClockUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
       if (typeof spine.eta_hours_low === 'number' && typeof spine.eta_hours_high === 'number') {
-        paragraphs.push(`Expected travel window: ETA ~${spine.eta_hours_low.toFixed(1)}–${spine.eta_hours_high.toFixed(1)}h${clock ? ` (${clock} UK)` : ''}.`);
+        paragraphs.push(`Historical P25–P75 travel window (not a flood forecast): ~${spine.eta_hours_low.toFixed(1)}–${spine.eta_hours_high.toFixed(1)}h${clock ? ` (${clock} UK)` : ''}.`);
       }
       if (spine.archive_context?.summary_text) {
-        paragraphs.push(spine.archive_context.summary_text);
+        paragraphs.push(`${spine.archive_context.summary_text} (historical base-rate, not a flood forecast)`);
       }
       if (spine.lag_window?.storage_widening_note) {
         paragraphs.push(spine.lag_window.storage_widening_note);
       }
+    } else if (spine?.upstream_stale) {
+      paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
     } else if (spine?.bore_gate_suppressed) {
       paragraphs.push('Shallow Hookbridge ripples (< 6.10 mAOD) are filtered unless Bathpool (52162) rises by >= 0.20m.');
     } else if (spineRelief?.active) {
       paragraphs.push(spineRelief.reason || 'All active upstream feeders are cleanly receding while the trunk remains elevated.');
     } else {
       const upShort = (spine?.upstream_name || spine?.upstream_id || 'Upstream').split('(')[0].trim();
-      paragraphs.push(`${upShort} (${spine?.upstream_id || '--'}) is steady — no flood crest currently in transit on ${pairKey}.`);
+      const downShort = (spine?.downstream_name || spine?.downstream_id || 'Downstream').split('(')[0].trim();
+      const reachName = (spine?.upstream_id && spine?.downstream_id)
+        ? `${upShort} (${spine.upstream_id}) → ${downShort} (${spine.downstream_id})`
+        : (spine?.label || pairKey);
+      paragraphs.push(`${upShort} (${spine?.upstream_id || '--'}) is steady — no flood crest currently in transit along ${reachName}.`);
     }
 
     if (spine?.upstream_id) {
@@ -3354,8 +3360,11 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
       if (variant === 'muted') variant = 'sky';
       if (spine.summary_text) paragraphs.push(spine.summary_text);
       if (spine.archive_context?.summary_text) paragraphs.push(spine.archive_context.summary_text);
+    } else if (spine?.upstream_stale) {
+      paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
     } else {
-      paragraphs.push(`Monitoring upper feeder crest turnarounds toward ${spine?.downstream_name || spine?.downstream_id} (${pairKey}).`);
+      const downShort = (spine?.downstream_name || spine?.downstream_id || 'downstream').split('(')[0].trim();
+      paragraphs.push(`Monitoring upper feeder crest turnarounds toward ${downShort} (${spine?.downstream_id || pairKey}).`);
     }
     if (spine?.downstream_id) {
       const downShort = (spine.downstream_name || spine.downstream_id).split('(')[0].trim();

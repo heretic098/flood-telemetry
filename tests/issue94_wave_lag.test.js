@@ -406,17 +406,69 @@ test('Dashboard and Inspector UI renderers obey Ground copy, no Sponge, no mini-
     assert.doesNotMatch(html, /TOPOLOGY INSPECTOR|375PX MOBILE|Excludes:/);
     assert.doesNotMatch(html, /cumec|m³\/s/i);
   }
+  assert.match(renderWaveTransitCardHtml(waveLag, 'card-52118'), /not a flood forecast/);
   assert.match(renderWaveTransitCardHtml(waveLag, 'card-52120'), /3-ARM CONVERGENCE/);
 
   const card52118Insp = renderInspectorWaveTransitCard('52118', waveLag);
   assert.match(card52118Insp, /id="node-wave-transit-card"/);
   assert.match(card52118Insp, /class="wave-transit-jump-btn"/);
+  assert.match(card52118Insp, /not a flood forecast/);
   assert.doesNotMatch(card52118Insp, /<svg|<canvas/i, 'Inspector wave card must NOT contain mini-charts/sparklines');
   assert.doesNotMatch(card52118Insp, /sponge/i);
+
+  const card52233Steady = renderInspectorWaveTransitCard('52233', waveLag);
+  assert.doesNotMatch(card52233Steady, /52119->52233|52119-&gt;52233/);
 
   const card52125Insp = renderInspectorWaveTransitCard('52125', waveLag);
   assert.match(card52125Insp, /UNSURVEYED_LAG/);
   assert.match(card52125Insp, /n=0/);
+});
+
+test('Stale upstream (>6h) pauses live transit countdown and Parrett relief falls back to 52120 when 52233 is offline', () => {
+  const nowMs = Date.parse('2026-11-19T18:00:00.000Z');
+  const staleRefMs = nowMs - 8 * 3600000;
+  const surge52162 = [
+    ...Array(16).fill(7.60),
+    ...makeRamp(7.60, 8.35, 12),
+    8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15
+  ];
+  const staleSeries = makeSeries(staleRefMs, surge52162);
+  const sStale = sanitizeWaveLagSeries(staleSeries, '52162', { nowMs, readingsAreMAOD: true });
+  const tStale = detectCausalTurnaround(sStale.cleanAsc, '52162', { nowMs });
+  assert.ok(tStale);
+  assert.equal(tStale.stale, true);
+  assert.ok(tStale.peak_age_hours >= 10.0, 'peak_age_hours should reflect nowMs when stale instead of freezing');
+
+  const staleEval = evaluateWaveLag({
+    [STATION_REGISTRY['52162'].measure_id]: staleSeries,
+    [STATION_REGISTRY['52118'].measure_id]: makeSeries(nowMs, Array(28).fill(6.90))
+  }, { nowMs, readingsAreMAOD: true });
+  const spStale = staleEval.spines['52162->52118'];
+  assert.equal(spStale.upstream_stale, true);
+  assert.equal(spStale.in_transit, false);
+  assert.equal(spStale.crest_detected, false);
+  assert.match(spStale.summary_text, /stale/i);
+
+  // Parrett relief with 52233 offline/stale, 52116 + 52119 cleanly receding, and 52120 elevated (>= 7.60m) & non-rising
+  const fallingParrett = (base, peak) => [
+    ...Array(8).fill(base),
+    ...makeRamp(base, peak, 10),
+    ...makeRamp(peak - 0.03, peak - 0.35, 10)
+  ];
+  const s52116 = sanitizeWaveLagSeries(makeSeries(nowMs, fallingParrett(20.80, 22.30)), '52116', { nowMs, readingsAreMAOD: true });
+  const s52119 = sanitizeWaveLagSeries(makeSeries(nowMs, fallingParrett(10.50, 12.10)), '52119', { nowMs, readingsAreMAOD: true });
+  const s52120 = sanitizeWaveLagSeries(makeSeries(nowMs, [...Array(12).fill(7.72), ...makeRamp(7.72, 7.62, 25)]), '52120', { nowMs, readingsAreMAOD: true });
+  const s52233Stale = sanitizeWaveLagSeries(makeSeries(nowMs - 10 * 3600000, Array(16).fill(7.35)), '52233', { nowMs, readingsAreMAOD: true });
+
+  const reliefFallback = evaluateReliefOnTheWay({
+    '52116': s52116,
+    '52119': s52119,
+    '52120': s52120,
+    '52233': s52233Stale
+  }, { nowMs });
+  assert.equal(reliefFallback.active, true);
+  assert.equal(reliefFallback.scope, 'PARRETT_ONLY');
+  assert.equal(reliefFallback.by_spine.parrett.active, true);
 });
 
 test('Hermetic /api/status & /api/topology parity for wave_lag ([RULE-PAR-01])', async () => {

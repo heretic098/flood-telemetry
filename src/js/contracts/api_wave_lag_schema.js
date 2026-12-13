@@ -89,6 +89,7 @@ export const waveLagSpineSchema = object({
   downstream_stage_mAOD: nullable(number()),
   upstream_rise_24h_m: nullable(number()),
   falling_rate_cm_per_hr: nullable(number()),
+  upstream_stale: optional(boolean()),
   bore_gate_suppressed: boolean(),
   bore_gate_reason: nullable(string({ minLength: 1 })),
   crest_detected: boolean(),

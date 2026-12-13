@@ -9132,7 +9132,12 @@ export function detectCausalTurnaround(cleanAsc, stationId, options = {}) {
 
   if (!latestConfirmed) return null;
 
-  const refMs = Math.max(latestConfirmed.confirmed_ms, Math.min(nowMs, cleanAsc[cleanAsc.length - 1].ms));
+  const latestMs = cleanAsc[cleanAsc.length - 1].ms;
+  const staleThresholdMs = (options.staleHours ?? 6.0) * 3600000;
+  const isStale = (nowMs - latestMs) > staleThresholdMs;
+  const refMs = isStale
+    ? nowMs
+    : Math.max(latestConfirmed.confirmed_ms, Math.min(nowMs, latestMs));
   const peakAgeHours = Math.max(
     WAVE_LAG_CONSTANTS.TURNAROUND_MIN_AGE_HOURS,
     Number(((refMs - latestConfirmed.peak_ms) / 3600000).toFixed(1))
@@ -9147,6 +9152,7 @@ export function detectCausalTurnaround(cleanAsc, stationId, options = {}) {
     confirmed_at: latestConfirmed.confirmed_at,
     confirmation_lag_hours: latestConfirmed.confirmation_lag_hours,
     peak_age_hours: peakAgeHours,
+    stale: isStale,
     rise_24h_m: latestConfirmed.rise_24h_m,
     drop_m: latestConfirmed.drop_m,
     consec_slots: latestConfirmed.consec_slots,
@@ -9563,7 +9569,7 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
       open_ebb_transits: openEbbTransits,
       storm_tail_widened: stormTailWidened,
       storm_tail_extra_h: stormTailExtraH,
-      detail: `Expected crest window (${primary.pair_id}) overlaps Dunball Tide Lock${stormNote}. Outflow pauses against high tide during peak arrival.`
+      detail: `Observed crest window (${primary.pair_id}) overlaps Dunball Tide Lock${stormNote} (historical P25–P75 range, not a flood forecast). Outflow pauses against high tide during peak window.`
     };
   }
 
@@ -9575,8 +9581,8 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
     storm_tail_widened: stormTailWidened,
     storm_tail_extra_h: stormTailExtraH,
     detail: stormTailWidened
-      ? `Expected crest arrival falls on open ebb window (note: +${stormTailExtraH.toFixed(1)}h storm-tail surge uncertainty active).`
-      : 'Expected crest arrival falls between Dunball high-tide locks (open gravity ebb).'
+      ? `Observed crest window falls on open ebb (historical P25–P75 range, not a flood forecast; +${stormTailExtraH.toFixed(1)}h storm-tail surge uncertainty active).`
+      : 'Observed crest window falls between Dunball high-tide locks (historical P25–P75 range, not a flood forecast).'
   };
 }
 
@@ -9691,10 +9697,13 @@ function evaluateSpineRelief(spineName, feederIds, checkTrunkFn, localCleanAsc, 
 
   const evalAt = (tMs, isLatestStep) => {
     const trunkInfo = checkTrunkFn(stageAt, tMs);
-    const trajRate = isLatestStep && trajectories?.[localTrunkId] && !trajectories[localTrunkId].suppressed
-      ? trajectories[localTrunkId].rate_cm_per_hr
+    const hasFreshPrimary = localCleanAsc.some(p => p.ms <= tMs && p.ms >= tMs - 6 * 3600000);
+    const effectiveLocalAsc = hasFreshPrimary ? localCleanAsc : (options.fallbackLocalCleanAsc || localCleanAsc);
+    const effectiveTrunkId = hasFreshPrimary ? localTrunkId : (options.fallbackLocalTrunkId || localTrunkId);
+    const trajRate = isLatestStep && trajectories?.[effectiveTrunkId] && !trajectories[effectiveTrunkId].suppressed
+      ? trajectories[effectiveTrunkId].rate_cm_per_hr
       : null;
-    const computed6h = getLocal6hRateCmHrAtTime(localCleanAsc, tMs);
+    const computed6h = getLocal6hRateCmHrAtTime(effectiveLocalAsc, tMs);
     const localRate6h = computed6h !== null ? computed6h : trajRate;
 
     const feeders = {};
@@ -9779,20 +9788,30 @@ export function evaluateReliefOnTheWay(sanitizedByStation, options = {}) {
     { ...options, nowMs, previousActive: Boolean(prevState?.by_spine?.tone?.active) }
   );
 
+  const clean33 = sanitizedByStation?.['52233']?.cleanAsc || [];
+  const clean20 = sanitizedByStation?.['52120']?.cleanAsc || [];
   const parrettEval = evaluateSpineRelief(
     'parrett',
     cfg.parrett_feeders,
     (stageAt, tMs) => {
-      const h20 = stageAt('52120', tMs)?.pt?.value ?? null;
-      const h33 = stageAt('52233', tMs)?.pt?.value ?? null;
+      const hit20 = stageAt('52120', tMs);
+      const hit33 = stageAt('52233', tMs);
+      const h20 = (hit20 && (tMs - hit20.pt.ms) <= 6 * 3600000) ? hit20.pt.value : null;
+      const h33 = (hit33 && (tMs - hit33.pt.ms) <= 6 * 3600000) ? hit33.pt.value : null;
       const elev20 = h20 !== null && h20 >= cfg.trunk_thresholds_mAOD['52120'];
       const elev33 = h33 !== null && h33 >= cfg.trunk_thresholds_mAOD['52233'];
       const stageVal = h33 !== null ? h33 : h20;
       return { elevated: elev20 || elev33, stage: stageVal !== null ? Number(stageVal.toFixed(2)) : null };
     },
-    sanitizedByStation?.['52233']?.cleanAsc || [],
+    clean33,
     sanitizedByStation,
-    { ...options, nowMs, previousActive: Boolean(prevState?.by_spine?.parrett?.active) }
+    {
+      ...options,
+      nowMs,
+      previousActive: Boolean(prevState?.by_spine?.parrett?.active),
+      fallbackLocalCleanAsc: clean20,
+      fallbackLocalTrunkId: '52120'
+    }
   );
 
   const active = toneEval.active || parrettEval.active;
@@ -9905,6 +9924,10 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       ? Number((upRates.rate_1h_m_per_hr * 100).toFixed(1))
       : null;
 
+    const upstreamStale = upStats.latestMs === null ||
+      (nowMs - upStats.latestMs) > 6 * 3600000 ||
+      Boolean(turnaround?.stale);
+
     let arrivalStartAt = null;
     let arrivalEndAt = null;
     let etaHoursLow = null;
@@ -9912,7 +9935,7 @@ export function evaluateWaveLag(measures = {}, options = {}) {
     let inTransit = false;
     let archiveContext = null;
 
-    if (turnaround && !boreGateSuppressed && selectedLag) {
+    if (turnaround && !boreGateSuppressed && !upstreamStale && selectedLag) {
       const arrStartMs = turnaround.peak_ms + selectedLag.p25_h * 3600000;
       const arrEndMs = turnaround.peak_ms + selectedLag.p75_h * 3600000;
       arrivalStartAt = new Date(arrStartMs).toISOString();
@@ -9938,7 +9961,9 @@ export function evaluateWaveLag(measures = {}, options = {}) {
     const storageNote = lagEntry.storage_widening_note || null;
 
     let summaryText = null;
-    if (turnaround && !boreGateSuppressed) {
+    if (turnaround && upstreamStale) {
+      summaryText = `${upShortName} (${upId}) upstream gauge is stale (>6h since last reading; crest timing paused).`;
+    } else if (turnaround && !boreGateSuppressed) {
       const ratePart = fallingCmHr !== null && fallingCmHr < 0
         ? ` and is falling (${fallingCmHr.toFixed(1)} cm/h)`
         : (fallingCmHr !== null && fallingCmHr <= 0 ? ' and holding near crest' : '');
@@ -9971,14 +9996,15 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       downstream_stage_mAOD: downStats.latestStage,
       upstream_rise_24h_m: upStats.rise24h,
       falling_rate_cm_per_hr: fallingCmHr,
+      upstream_stale: upstreamStale,
       bore_gate_suppressed: boreGateSuppressed,
       bore_gate_reason: boreGateReason,
-      crest_detected: Boolean(turnaround && !boreGateSuppressed),
+      crest_detected: Boolean(turnaround && !boreGateSuppressed && !upstreamStale),
       in_transit: inTransit,
-      peak_mAOD: (turnaround && !boreGateSuppressed) ? turnaround.peak_mAOD : null,
-      peak_at: (turnaround && !boreGateSuppressed) ? turnaround.peak_at : null,
-      peak_age_hours: (turnaround && !boreGateSuppressed) ? turnaround.peak_age_hours : null,
-      confirmation_lag_hours: (turnaround && !boreGateSuppressed) ? turnaround.confirmation_lag_hours : null,
+      peak_mAOD: (turnaround && !boreGateSuppressed && !upstreamStale) ? turnaround.peak_mAOD : null,
+      peak_at: (turnaround && !boreGateSuppressed && !upstreamStale) ? turnaround.peak_at : null,
+      peak_age_hours: (turnaround && !boreGateSuppressed && !upstreamStale) ? turnaround.peak_age_hours : null,
+      confirmation_lag_hours: (turnaround && !boreGateSuppressed && !upstreamStale) ? turnaround.confirmation_lag_hours : null,
       arrival_window_start_at: arrivalStartAt,
       arrival_window_end_at: arrivalEndAt,
       eta_hours_low: etaHoursLow,

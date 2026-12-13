@@ -2147,15 +2147,15 @@ function renderWaveTransitDetails(spine) {
   const etaLow = typeof spine.eta_hours_low === 'number' ? spine.eta_hours_low : null;
   const etaHigh = typeof spine.eta_hours_high === 'number' ? spine.eta_hours_high : null;
   const etaPart = (etaLow !== null && etaHigh !== null)
-    ? `ETA ~${etaLow.toFixed(1)}–${etaHigh.toFixed(1)}h${windowClock ? ` (${windowClock} UK)` : ''}`
-    : (windowClock ? `Window ${windowClock} UK` : null);
+    ? `Historical P25–P75 travel window (not a flood forecast): ~${etaLow.toFixed(1)}–${etaHigh.toFixed(1)}h${windowClock ? ` (${windowClock} UK)` : ''}`
+    : (windowClock ? `Historical P25–P75 window (not a flood forecast): ${windowClock} UK` : null);
   const archiveText = spine.archive_context?.summary_text || null;
   const wideningNote = spine.lag_window?.storage_widening_note || null;
 
   return `
     <p class="wave-transit-summary">${escapeHTML(spine.summary_text)}</p>
     ${etaPart ? `<div class="wave-transit-eta">${escapeHTML(etaPart)}</div>` : ''}
-    ${archiveText ? `<div class="wave-transit-archive">📊 ${escapeHTML(archiveText)}</div>` : ''}
+    ${archiveText ? `<div class="wave-transit-archive">📊 ${escapeHTML(archiveText)} (historical base-rate, not a flood forecast)</div>` : ''}
     ${wideningNote ? `<div class="wave-transit-note">ℹ️ ${escapeHTML(wideningNote)}</div>` : ''}
   `;
 }
@@ -2209,6 +2209,8 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       titleText = `🌊 Recent Tone Crest (${sBishops.pair_id})`;
       if (variant === 'muted') variant = 'sky';
       bodyHtml = renderWaveTransitDetails(sBishops);
+    } else if (sBishops?.upstream_stale) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sBishops.summary_text || 'Bathpool (52162) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
     } else if (sBishops?.bore_gate_suppressed) {
       bodyHtml = `<p class="wave-transit-summary">Shallow Hookbridge ripples (&lt; 6.10 mAOD) filtered while Bathpool (52162) rise is under 0.20m.</p>`;
     } else if (toneRelief?.active) {
@@ -2268,6 +2270,8 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     } else if (convergence?.active) {
       const armNames = (convergence.qualifying_arms || []).map(id => `${id}`).join(' + ');
       bodyHtml = `<p class="wave-transit-summary">Simultaneous rise across ${escapeHTML(String(convergence.arm_count))} catchment arms (${escapeHTML(armNames)}) approaching Langport &amp; Monk's Leaze.</p>`;
+    } else if (sGawbridge?.upstream_stale) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sGawbridge.summary_text || 'Gaw Bridge (52119) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
     } else if (parrettRelief?.active) {
       bodyHtml = `<p class="wave-transit-summary">${escapeHTML(parrettRelief.reason || 'Upper Parrett feeders receding while Monk\'s Leaze stays elevated.')}</p>`;
     } else {
@@ -2312,6 +2316,8 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       if (variant === 'muted') variant = 'sky';
       linkStationId = activeSpine.upstream_id;
       bodyHtml = renderWaveTransitDetails(activeSpine);
+    } else if (sGawHuish?.upstream_stale) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sGawHuish.summary_text || 'Gaw Bridge (52119) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
     } else if (parrettRelief?.active) {
       bodyHtml = `<p class="wave-transit-summary">${escapeHTML(parrettRelief.reason || 'Upper Parrett feeders receding.')}</p>`;
     } else {
