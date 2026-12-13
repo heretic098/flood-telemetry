@@ -669,6 +669,28 @@
           <li><strong>Non-Reliance Boundary:</strong> <code>API_30</code> Ground Wetness is a <strong>prior observed rainfall index only &mdash; not a flood forecast or warning</strong>, and does not compute volumetric catchment runoff.</li>
         </ul>
       </div>
+
+      <div class="equation-card" id="ea-alerts-precursors">
+        <h4>🏛️ H. EA Flood Alerts Timeline &amp; Observable Stage Precursors</h4>
+        <p>
+          To prevent local physical status cards from contradicting catchment-wide statutory notices, <code>aggregateGlobalStatus()</code> escalates the global status banner whenever Environment Agency Flood Alerts or Warnings are active while leaving physical moor/spillway counts intact. Chronological UI timelines interleave statutory EA lifecycle milestones (<code>raised</code>, <code>updated</code>, <code>escalated</code>, <code>cleared</code>, preserving verbatim <code>narrative_history</code> snapshots under OGL v3.0) with canonical physical asset state transitions (strictly isolated in <code>telemetry_events</code>).
+        </p>
+        <ul class="doc-list">
+          <li><strong>Unmonitored Catchment Humility (<code>112WAFTESR</code>):</strong> Active alerts for East Somerset Rivers (River Brue &amp; River Sheppey, <code>112WAFTESR</code>) are explicitly tagged <em>&ldquo;River Brue &amp; Sheppey gauges not yet tracked on this dashboard&rdquo;</em> so calm Tone and Parrett readings are never misread against Brue alerts.</li>
+          <li><strong>Observable Stage Rate Precursors (<code>OBSERVED STAGE RATE</code>):</strong> UI leading indicators surface rapid pre-alert rises (<code>rate_3h &ge; +0.05 m/h</code>, <code>rate_1h &gt; 0</code>, <code>rise_6h &ge; 0.25 m</code> or <code>0.15 m</code> at Greenham <code>52108</code>, baseline-to-alert margin <code>&ge; 35%</code>) and high pre-alert margin (<code>&ge; 75%</code> below alert). Excludes tidal, polder, pumped-drain, and frozen gauges (<code>52163</code>, <code>52124</code>, <code>52127</code>, <code>52159</code>, <code>52152</code>, <code>52155</code>, <code>52234</code>), drops <code>|&Delta;15m| &gt; 0.75 m</code> step glitches, suppresses readings for <code>12 h</code> after sub-invert dropouts (<code>&lt; fallback - 0.50 m</code>), and always states inline: <strong>(not a flood forecast)</strong>.</li>
+        </ul>
+      </div>
+
+      <div class="equation-card" id="observational-wave-lag">
+        <h4>🌊 I. Observational Upstream Wave-Lag, Convergence &amp; Tide-Collision</h4>
+        <p>
+          On four validated open-channel spines (<code>52108&rarr;52109</code>, Bathpool-gated <code>52162&rarr;52118</code>, <code>52116&rarr;52119</code>, and <code>52119&rarr;52233/52120</code>), the dashboard surfaces purely observational upstream crest ages (<code>&ge; 1.0 h</code> causal turnaround confirmation lag, pausing if stale <code>&gt; 6 h</code>), 384-day empirical <code>P25&ndash;P75</code> travel-time windows selected by <code>API_30</code> Ground Wetness (<code>&ge; 25 mm</code> wet vs. dry, or local <code>P65</code> cold-start fallback), and historical <code>N/M</code> archive base-rates. Short urban Tone hops (<code>52109&rarr;52111&rarr;52162</code>), standalone River Isle lags (<code>52153&rarr;52233</code>), tidal/landside stations (<code>52124</code>, <code>52158</code>), and frozen <code>52234</code> are excluded, while West Sedgemoor PS river-side (<code>52125</code>) is marked <code>UNSURVEYED_LAG</code> (<code>n=0</code> archive events).
+        </p>
+        <ul class="doc-list">
+          <li><strong>Bore-Filter Gate, Multi-Arm Convergence &amp; Tide Overlap:</strong> Suppresses shallow Hookbridge ripples (<code>&lt; 6.10 mAOD</code>) unless Bathpool (<code>52162</code>) rose <code>&ge; 0.20 m</code>, discloses Curry Moor <code>7.15&ndash;7.45 m</code> weir-crest widening and <code>52119&rarr;52233</code> small sample size (<code>n=5</code>), flags <code>2-ARM</code> / <code>3-ARM</code> rising convergence into Langport (<code>52119</code>, <code>52120</code>, <code>52153</code>), checks historical <code>P25&ndash;P75</code> arrival windows against Dunball Tide Lock intervals (including storm-surge tail widening), and applies multi-feeder hysteresis for <em>Relief on the Way</em> (falling back to Huish <code>52120</code> if <code>52233</code> is offline).</li>
+          <li><strong>Zero Downstream Peak Predictions:</strong> Never predicts downstream peak water levels (<code>mAOD</code>) or river flow rates; every active transit and archive note carries an inline <strong>(not a flood forecast)</strong> disclosure.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Section 5: Dynamic Spillway Crest Tracking & Future Innovations -->
