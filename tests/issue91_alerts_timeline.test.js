@@ -260,9 +260,9 @@ test('evaluateHydrographPrecursors: triggers OBSERVED STAGE RATE surges & high m
     hookbridgeStages.push(5.40 + (i * 0.40) / 24);
   }
 
-  // 1b. High pre-alert margin on 52120 (Huish Episcopi: invert 5.80, alert 8.48 -> 75% margin = 7.81m, flat at 7.95m < 8.48m)
+  // 1b. High pre-alert margin on 52120 (Huish Episcopi: fallback 6.68, alert 8.48 -> 75% margin = 8.03m, flat at 8.05m < 8.48m)
   const huishOffset = STATION_REGISTRY['52120'].datum_offset_mAOD;
-  const huishHighMarginStages = Array.from({ length: 12 }, () => 7.95);
+  const huishHighMarginStages = Array.from({ length: 12 }, () => 8.05);
 
   // 2. Upper Tone 52108 station-specific 0.15m 6h rise override (typical/baseline 75.72, alert 76.99)
   const greenhamStages = [];
@@ -324,6 +324,30 @@ test('evaluateHydrographPrecursors: triggers OBSERVED STAGE RATE surges & high m
     '52153-level-stage-i-15_min-mASD': subInvertSeries
   }, { nowMs });
   assert.equal(subSuppressed.length, 0, '52153 precursor must be suppressed for 12h after sub-invert dropout');
+
+  // 6. Verify 5.51-6.12m dropout (below fallback - 0.50 = 6.13m) is caught on 52153
+  const midelneyMidDropout = makeReadingsSeries({
+    stationId: '52153',
+    baseOffset: midelneyOffset,
+    stagesMaod: [6.60, 5.90, 6.70, 6.85, 7.05, 7.25, 7.45, 7.65, 7.85],
+    endIso: nowIso
+  });
+  assert.equal(cleanHydrographPrecursorSeries(midelneyMidDropout, STATION_REGISTRY['52153']).suppressedBySubInvert, true);
+  assert.equal(evaluateHydrographPrecursors({ '52153-level-stage-i-15_min-mASD': midelneyMidDropout }, { nowMs }).length, 0);
+
+  // 7. Verify calm 52153 (6.63m), summer penning 52120 (7.14m), and excluded tidal/polder/drain stations (52124, 52127, 52159, 52152, 52155, 52234) produce 0 false precursors
+  const risingHigh = Array.from({ length: 25 }, (_, i) => i);
+  const falsePositiveCheck = evaluateHydrographPrecursors({
+    '52153-level-stage-i-15_min-mASD': makeReadingsSeries({ stationId: '52153', baseOffset: midelneyOffset, stagesMaod: Array.from({ length: 25 }, () => 6.63), endIso: nowIso }),
+    '52120-level-stage-i-15_min-mASD': makeReadingsSeries({ stationId: '52120', baseOffset: huishOffset, stagesMaod: Array.from({ length: 25 }, () => 7.14), endIso: nowIso }),
+    '52124-level-tidal_level-i-15_min-mAOD': makeReadingsSeries({ stationId: '52124', stagesMaod: risingHigh.map(i => 2.0 + i * 0.16), endIso: nowIso }),
+    '52127-level-stage-i-15_min-mAOD': makeReadingsSeries({ stationId: '52127', stagesMaod: risingHigh.map(i => 5.0 + i * 0.05), endIso: nowIso }),
+    '52159-level-stage-i-15_min-mAOD': makeReadingsSeries({ stationId: '52159', stagesMaod: risingHigh.map(i => 3.2 + i * 0.02), endIso: nowIso }),
+    '52152-level-stage-i-15_min-mASD': makeReadingsSeries({ stationId: '52152', baseOffset: STATION_REGISTRY['52152'].datum_offset_mAOD, stagesMaod: risingHigh.map(i => 6.2 + i * 0.025), endIso: nowIso }),
+    '52155-level-sump_level-i-15_min-mAOD': makeReadingsSeries({ stationId: '52155', stagesMaod: risingHigh.map(i => 4.6 + i * 0.02), endIso: nowIso }),
+    '52234-level-downstage-i-15_min-mAOD': makeReadingsSeries({ stationId: '52234', stagesMaod: risingHigh.map(i => 6.7 + i * 0.03), endIso: nowIso })
+  }, { nowMs });
+  assert.deepEqual(falsePositiveCheck, [], 'Excluded tidal/polder/drain gauges and calm/penning 52153/52120 must produce 0 precursors');
 });
 
 test('/api/status, /api/warnings, and /api/events HTTP parity, unmonitored 112WAFTESR tag, and telemetry_events isolation', async () => {
@@ -536,6 +560,7 @@ test('UI rendering: renderEventsTimeline escapes XSS payloads, renders >=44px fi
     assert.ok(timelineEl.innerHTML.includes('EA Alerts &amp; Warnings'));
     assert.ok(timelineEl.innerHTML.includes('Physical Assets'));
     assert.ok(timelineEl.innerHTML.includes('OBSERVED STAGE RATE'));
+    assert.ok(timelineEl.innerHTML.includes('(not a flood forecast)'), 'Precursor card must display inline non-forecast qualifier');
     assert.ok(timelineEl.innerHTML.includes('River Brue &amp; Sheppey gauges not yet tracked on this dashboard'));
     assert.ok(!timelineEl.innerHTML.includes('<script>alert("xss")</script>'), 'Raw <script> tag must be HTML-escaped');
     assert.ok(timelineEl.innerHTML.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'));

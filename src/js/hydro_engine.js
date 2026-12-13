@@ -8493,6 +8493,18 @@ export const HYDROGRAPH_PRECURSOR_THRESHOLDS = Object.freeze({
   MAX_PRECURSOR_AGE_HOURS: 6
 });
 
+export const HYDROGRAPH_PRECURSOR_EXCLUDED_STATIONS = Object.freeze([
+  '52163', // Dunball Tidal Outfall (tidal)
+  '52124', // West Quay Bridgwater (tidal)
+  '52127', // Curry Moor Polder Basin (pumped storage)
+  '52159', // Northmoor Basin (pumped storage)
+  '52152', // Huish Episcopi PS Longload Main Drain (pumped drain)
+  '52155', // West Sedgemoor PS Drain Sump (pumped sump)
+  '52234'  // Monk's Leaze Clyse Downstream Sowy (stagnant/ponded channel)
+]);
+
+const HYDROGRAPH_PRECURSOR_EXCLUDED_SET = new Set(HYDROGRAPH_PRECURSOR_EXCLUDED_STATIONS);
+
 /**
  * Filters raw station readings for anti-glitch continuity (|Δ15m| <= 0.75m) and
  * detects sub-invert dropout intervals requiring 12h post-dropout suppression.
@@ -8529,11 +8541,16 @@ export function cleanHydrographPrecursorSeries(rawReadings, stationReg) {
 
   parsed.sort((a, b) => a.ms - b.ms);
 
-  const invertFloor = (typeof stationReg.baseline_invert_mAOD === 'number' && Number.isFinite(stationReg.baseline_invert_mAOD))
-    ? stationReg.baseline_invert_mAOD
-    : (typeof stationReg.typical_low_mAOD === 'number' && Number.isFinite(stationReg.typical_low_mAOD)
-      ? stationReg.typical_low_mAOD - 0.50
-      : (typeof stationReg.fallback_stage_mAOD === 'number' ? stationReg.fallback_stage_mAOD - 0.75 : null));
+  const fallback = (typeof stationReg.fallback_stage_mAOD === 'number' && Number.isFinite(stationReg.fallback_stage_mAOD))
+    ? stationReg.fallback_stage_mAOD
+    : null;
+  const invertFloor = fallback !== null
+    ? Number((fallback - 0.50).toFixed(3))
+    : ((typeof stationReg.typical_low_mAOD === 'number' && Number.isFinite(stationReg.typical_low_mAOD))
+      ? Number((stationReg.typical_low_mAOD - 0.50).toFixed(3))
+      : ((typeof stationReg.baseline_invert_mAOD === 'number' && Number.isFinite(stationReg.baseline_invert_mAOD))
+        ? stationReg.baseline_invert_mAOD
+        : null));
 
   const cleanSeries = [];
   let lastSubInvertMs = null;
@@ -8585,7 +8602,9 @@ export function evaluateHydrographPrecursors(measures, options = {}) {
   const precursors = [];
 
   for (const reg of Object.values(STATION_REGISTRY)) {
-    if (!reg || reg.node_type === 'tidal_outfall' || reg.id === '52163') continue;
+    if (!reg || reg.node_type === 'tidal_outfall' || reg.node_type === 'polder_basin') continue;
+    if (HYDROGRAPH_PRECURSOR_EXCLUDED_SET.has(reg.id)) continue;
+    if (typeof reg.measure_id === 'string' && reg.measure_id.includes('-tidal_level-')) continue;
     if (reg.is_relative_datum === true || reg.datum_offset_mAOD === null) continue;
     if (typeof reg.alert_level_mAOD !== 'number' || !Number.isFinite(reg.alert_level_mAOD)) continue;
 
@@ -8602,11 +8621,11 @@ export function evaluateHydrographPrecursors(measures, options = {}) {
     const alert = reg.alert_level_mAOD;
     if (latest.stage >= alert) continue;
 
-    const base = (typeof reg.typical_low_mAOD === 'number' && Number.isFinite(reg.typical_low_mAOD))
-      ? reg.typical_low_mAOD
-      : ((typeof reg.baseline_invert_mAOD === 'number' && Number.isFinite(reg.baseline_invert_mAOD))
-        ? reg.baseline_invert_mAOD
-        : reg.fallback_stage_mAOD);
+    const base = (typeof reg.fallback_stage_mAOD === 'number' && Number.isFinite(reg.fallback_stage_mAOD))
+      ? reg.fallback_stage_mAOD
+      : ((typeof reg.typical_low_mAOD === 'number' && Number.isFinite(reg.typical_low_mAOD))
+        ? reg.typical_low_mAOD
+        : reg.baseline_invert_mAOD);
     if (typeof base !== 'number' || !Number.isFinite(base)) continue;
 
     const span = alert - base;

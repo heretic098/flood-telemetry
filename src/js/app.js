@@ -556,7 +556,7 @@ function buildTimelineRowHtml(ev) {
           <div class="event-tripartite-group">
             <span class="event-asset-type-pill event-pill-precursor">${escapeHTML(ev.indicator_label || 'OBSERVED STAGE RATE')}</span>
             <strong class="event-asset-title">${escapeHTML(stationName)} (${escapeHTML(stationId)})</strong>
-            <span class="event-transition-pill">📈 Pre-Alert Hydrograph Trend</span>
+            <span class="event-transition-pill">📈 Pre-Alert Hydrograph Trend <span class="event-nonforecast-note">(not a flood forecast)</span></span>
           </div>
           <div class="event-meta-strip">
             <span class="event-meta-item"><strong>Observed:</strong> ${escapeHTML(tsStr)}</span>
