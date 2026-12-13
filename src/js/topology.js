@@ -36,7 +36,9 @@ import {
   RADAR_RATE_PALETTE,
   classifyRainfallIntensity,
   RAINGAUGE_REGISTRY,
-  RAINGAUGE_PROVENANCE
+  RAINGAUGE_PROVENANCE,
+  evaluateWaveLag,
+  WAVE_LAG_SPINES
 } from './hydro_engine.js';
 
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
@@ -1761,6 +1763,11 @@ function inspectNode(nodeId, restoreFocus = false) {
   const traj52155 = topologyData?.trajectories?.['52155'] ||
     statusData?.trajectories?.['52155'] ||
     computeTrajectoryMetrics(statusMeasures['52155-level-sump_level-i-15_min-mAOD'] || [], { stationId: '52155' });
+  const effectiveWaveLag = topologyData?.wave_lag || statusData?.wave_lag || evaluateWaveLag(statusMeasures, {
+    catchmentSaturation: topologyData?.catchment_saturation || statusData?.catchment_saturation || null,
+    tidalIntelligence: topologyData?.tidal_intelligence || statusData?.tidal_intelligence || null,
+    trajectories: statusData?.trajectories || topologyData?.trajectories || null
+  });
 
   const trajTone = nodeTrajectory?.badge_tone || 'slate';
   const trajTitle = nodeTrajectory?.is_pumped_basin
@@ -2149,6 +2156,25 @@ function inspectNode(nodeId, restoreFocus = false) {
           <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${datumSubtext}</strong>
         </div>
       `;
+    }
+
+    const waveCardHtml = renderInspectorWaveTransitCard(node.id, effectiveWaveLag);
+    if (waveCardHtml) {
+      const trajEl = statsGrid.querySelector('#node-trajectory-card');
+      if (trajEl) {
+        trajEl.insertAdjacentHTML('afterend', waveCardHtml);
+      } else {
+        statsGrid.insertAdjacentHTML('afterbegin', waveCardHtml);
+      }
+      if (!statsGrid.dataset.waveJumpBound) {
+        statsGrid.dataset.waveJumpBound = 'true';
+        statsGrid.addEventListener('click', (e) => {
+          const btn = e.target.closest('.wave-transit-jump-btn');
+          if (!btn) return;
+          const targetId = btn.getAttribute('data-inspect-node');
+          if (targetId) inspectNode(targetId, false);
+        });
+      }
     }
   }
 
@@ -3174,6 +3200,230 @@ export function bindInspectorHyetographEvents(container, options = {}) {
       setActive(null);
     }
   });
+}
+
+function formatWaveClockUK(startIso, endIso) {
+  if (!startIso || !endIso) return null;
+  try {
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Europe/London'
+    });
+    const s = new Date(startIso);
+    const e = new Date(endIso);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return null;
+    return `${fmt.format(s)}–${fmt.format(e)}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Renders `#node-wave-transit-card` directly inside `#node-stats-grid` below `#node-trajectory-card`
+ * (`grid-column: 1 / -1`). Clear text status card + >=44px clickable jump button; zero mini-charts/sparklines.
+ */
+export function renderInspectorWaveTransitCard(nodeId, waveLag) {
+  if (!waveLag || typeof waveLag !== 'object') return '';
+
+  const groundLabel = waveLag.regime_selector?.ground_label || 'Ground: Unknown';
+  const spines = waveLag.spines || {};
+  const convergence = waveLag.langport_convergence || null;
+  const secondWave = waveLag.second_wave || null;
+  const tideCollision = waveLag.tide_lock_collision || null;
+  const relief = waveLag.relief_on_the_way || null;
+
+  const incomingMap = {
+    '52109': '52108->52109',
+    '52118': '52162->52118',
+    '52119': '52116->52119',
+    '52233': '52119->52233',
+    '52120': '52119->52120'
+  };
+  const outgoingMap = {
+    '52108': '52108->52109',
+    '52162': '52162->52118',
+    '52116': '52116->52119'
+  };
+
+  let variant = 'muted';
+  let titleText = '🌊 Upstream Wave-Lag & Timing';
+  const badges = [];
+  const paragraphs = [];
+  let jumpTargetId = null;
+  let jumpLabel = null;
+
+  if (nodeId === '52125') {
+    const unsurveyed = waveLag.unsurveyed_stations?.['52125'] || WAVE_LAG_SPINES.unsurveyed_stations['52125'];
+    titleText = '🌊 Upstream Wave-Lag Status (Unsurveyed Reach)';
+    badges.push({ tone: 'slate', text: `${unsurveyed?.status || 'UNSURVEYED_LAG'} (n=0 archive events)` });
+    paragraphs.push(
+      'West Sedgemoor PS River-Side (52125) has zero historical lag events in the 384-day archive and is omitted from archive threat bands. No automated arrival window is published here.'
+    );
+    jumpTargetId = '52233';
+    jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
+  } else if (nodeId === '52163') {
+    titleText = '🌊 Tidal Outfall Transit Collision (#25)';
+    if (tideCollision?.status === 'COLLISION') {
+      variant = 'tide';
+      badges.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
+      const primary = tideCollision.collisions?.[0];
+      const tideClock = primary ? formatWaveClockUK(primary.tide_start_at, primary.tide_end_at) : null;
+      const stormNote = tideCollision.storm_tail_widened
+        ? ` (+${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail uncertainty included)`
+        : '';
+      paragraphs.push(tideCollision.detail || 'Active upstream crest overlaps Dunball Tide Lock.');
+      if (tideClock) paragraphs.push(`Overlapping tide-lock window: ${tideClock} UK${stormNote}.`);
+      jumpTargetId = primary?.upstream_id || '52233';
+      jumpLabel = `Inspect Upstream Gauge (${jumpTargetId}) →`;
+    } else if (tideCollision?.status === 'OPEN_EBB') {
+      variant = 'emerald';
+      badges.push({ tone: 'emerald', text: tideCollision.label || '🟢 ARRIVAL ON OPEN EBB' });
+      const stormNote = tideCollision.storm_tail_widened
+        ? ` Checked with +${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail surge buffer.`
+        : '';
+      paragraphs.push(`${tideCollision.detail || 'Active upstream crest arrives on an open ebb tide.'}${stormNote}`);
+      jumpTargetId = tideCollision.open_ebb_transits?.[0]?.upstream_id || '52233';
+      jumpLabel = `Inspect Upstream Gauge (${jumpTargetId}) →`;
+    } else {
+      paragraphs.push('No upstream flood crest is currently in transit toward Dunball Sea Outfall.');
+      jumpTargetId = '52233';
+      jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
+    }
+  } else if (incomingMap[nodeId]) {
+    const pairKey = incomingMap[nodeId];
+    const spine = spines[pairKey];
+    const isTone = spine?.spine_group === 'tone';
+    const spineRelief = isTone ? relief?.by_spine?.tone : relief?.by_spine?.parrett;
+    const spineReload = isTone ? secondWave?.by_spine?.tone : secondWave?.by_spine?.parrett;
+
+    if (spineRelief?.active) {
+      variant = 'emerald';
+      badges.push({ tone: 'emerald', text: isTone ? '🟢 Relief on the Way (River Tone)' : '🟢 Relief on the Way (River Parrett)' });
+    }
+    if (spineReload) {
+      variant = 'amber';
+      badges.push({ tone: 'amber', text: '🔄 Second Wave Reloading Upstream' });
+    }
+    if ((nodeId === '52233' || nodeId === '52120') && convergence?.active) {
+      if (variant === 'muted') variant = 'amber';
+      badges.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
+    }
+    if (nodeId === '52233' && tideCollision?.status === 'COLLISION') {
+      badges.push({ tone: 'tide', text: '🕒 Surge × Tide-Lock Collision' });
+    }
+
+    if (spine?.in_transit || spine?.crest_detected) {
+      if (variant === 'muted') variant = 'sky';
+      titleText = `🌊 Upstream Crest Timing (${spine.pair_id})`;
+      if (spine.summary_text) paragraphs.push(spine.summary_text);
+      const clock = formatWaveClockUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
+      if (typeof spine.eta_hours_low === 'number' && typeof spine.eta_hours_high === 'number') {
+        paragraphs.push(`Historical P25–P75 travel window (not a flood forecast): ~${spine.eta_hours_low.toFixed(1)}–${spine.eta_hours_high.toFixed(1)}h${clock ? ` (${clock} UK)` : ''}.`);
+      }
+      if (spine.archive_context?.summary_text) {
+        paragraphs.push(`${spine.archive_context.summary_text} (historical base-rate, not a flood forecast)`);
+      }
+      if (spine.lag_window?.storage_widening_note) {
+        paragraphs.push(spine.lag_window.storage_widening_note);
+      }
+    } else if (spine?.upstream_stale) {
+      paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
+    } else if (spine?.bore_gate_suppressed) {
+      paragraphs.push('Shallow Hookbridge ripples (< 6.10 mAOD) are filtered unless Bathpool (52162) rises by >= 0.20m.');
+    } else if (spineRelief?.active) {
+      paragraphs.push(spineRelief.reason || 'All active upstream feeders are cleanly receding while the trunk remains elevated.');
+    } else {
+      const upShort = (spine?.upstream_name || spine?.upstream_id || 'Upstream').split('(')[0].trim();
+      const downShort = (spine?.downstream_name || spine?.downstream_id || 'Downstream').split('(')[0].trim();
+      const reachName = (spine?.upstream_id && spine?.downstream_id)
+        ? `${upShort} (${spine.upstream_id}) → ${downShort} (${spine.downstream_id})`
+        : (spine?.label || pairKey);
+      paragraphs.push(`${upShort} (${spine?.upstream_id || '--'}) is steady — no flood crest currently in transit along ${reachName}.`);
+    }
+
+    if (spine?.upstream_id) {
+      const upShort = (spine.upstream_name || spine.upstream_id).split('(')[0].trim();
+      jumpTargetId = spine.upstream_id;
+      jumpLabel = `Inspect Upstream Feeder (${upShort} ${spine.upstream_id}) →`;
+    }
+  } else if (outgoingMap[nodeId]) {
+    const pairKey = outgoingMap[nodeId];
+    const spine = spines[pairKey];
+    const gaugeReload = secondWave?.by_gauge?.[nodeId];
+    if (gaugeReload?.reloading) {
+      variant = 'amber';
+      badges.push({ tone: 'amber', text: `🔄 Second Wave Reloading (+${gaugeReload.rise_6h_m.toFixed(2)}m in 6h)` });
+    }
+    if (spine?.in_transit || spine?.crest_detected) {
+      if (variant === 'muted') variant = 'sky';
+      if (spine.summary_text) paragraphs.push(spine.summary_text);
+      if (spine.archive_context?.summary_text) paragraphs.push(spine.archive_context.summary_text);
+    } else if (spine?.upstream_stale) {
+      paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
+    } else {
+      const downShort = (spine?.downstream_name || spine?.downstream_id || 'downstream').split('(')[0].trim();
+      paragraphs.push(`Monitoring upper feeder crest turnarounds toward ${downShort} (${spine?.downstream_id || pairKey}).`);
+    }
+    if (spine?.downstream_id) {
+      const downShort = (spine.downstream_name || spine.downstream_id).split('(')[0].trim();
+      jumpTargetId = spine.downstream_id;
+      jumpLabel = `Inspect Downstream Trunk (${downShort} ${spine.downstream_id}) →`;
+    }
+  } else if (nodeId === '52153') {
+    titleText = '🌊 Langport Confluence Arm (River Isle)';
+    if (convergence?.active) {
+      variant = convergence.arm_count >= 3 ? 'amber' : 'sky';
+      badges.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
+    }
+    paragraphs.push(
+      'Midelney (52153) participates in multi-arm convergence timing into Langport & Monk\'s Leaze alongside Gaw Bridge (52119) and Huish Episcopi (52120). Standalone 52153 lag timing is not published.'
+    );
+    jumpTargetId = '52233';
+    jumpLabel = "Inspect Downstream Monk's Leaze (52233) →";
+  } else if (nodeId === '52158') {
+    const parrettRelief = relief?.by_spine?.parrett;
+    const parrettReload = secondWave?.by_spine?.parrett;
+    if (parrettRelief?.active) {
+      variant = 'emerald';
+      badges.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
+    }
+    if (parrettReload) {
+      variant = 'amber';
+      badges.push({ tone: 'amber', text: '🔄 Second Wave Reloading (Upper Parrett)' });
+    }
+    paragraphs.push(
+      parrettRelief?.active
+        ? (parrettRelief.reason || 'Upper Parrett feeders receding while trunk stays elevated.')
+        : 'Baltmoor Wall (52158) levels are governed by downstream tidal & spillway plateaus; monitor upper Parrett timing at Monk\'s Leaze (52233).'
+    );
+    jumpTargetId = '52233';
+    jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
+  } else {
+    return '';
+  }
+
+  const badgesHtml = badges.map(b =>
+    `<span class="wave-transit-badge wave-transit-badge--${escapeAttr(b.tone)}">${escapeHTML(b.text)}</span>`
+  ).join('');
+  const bodyHtml = paragraphs.map(p => `<p class="wave-transit-summary">${escapeHTML(p)}</p>`).join('');
+
+  return `
+    <div class="stat-card wave-transit-stat-card wave-transit--${escapeAttr(variant)}" id="node-wave-transit-card">
+      <div class="wave-transit-header">
+        <span class="stat-title">${escapeHTML(titleText)}</span>
+        <span class="wave-transit-ground">${escapeHTML(groundLabel)}</span>
+      </div>
+      ${badgesHtml ? `<div class="wave-transit-badges">${badgesHtml}</div>` : ''}
+      <div class="wave-transit-body">${bodyHtml}</div>
+      ${jumpTargetId ? `
+        <button type="button" class="wave-transit-jump-btn" data-inspect-node="${escapeAttr(jumpTargetId)}">
+          ${escapeHTML(jumpLabel)}
+        </button>
+      ` : ''}
+    </div>
+  `;
 }
 
 // Auto-boot if in browser context

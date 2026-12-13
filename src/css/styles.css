@@ -9143,3 +9143,211 @@ a.sponge-inline-pill:hover {
   color: #cbd5e1;
   white-space: pre-line;
 }
+
+/* ==========================================================================
+   Issue #94: Observational Upstream Wave-Lag, Convergence & Tide Collision
+   ========================================================================== */
+.wave-transit-strip,
+.wave-transit-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.5rem;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid #334155;
+  border-left: 3px solid #64748b;
+  color: #f8fafc;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.wave-transit-strip {
+  margin-top: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.wave-transit-stat-card {
+  grid-column: 1 / -1;
+}
+
+.wave-transit--sky {
+  border-left-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.14);
+}
+
+.wave-transit--amber {
+  border-left-color: #f59e0b;
+  background: rgba(180, 83, 9, 0.16);
+}
+
+.wave-transit--emerald {
+  border-left-color: #10b981;
+  background: rgba(6, 95, 70, 0.18);
+}
+
+.wave-transit--tide {
+  border-left-color: #0284c7;
+  background: rgba(2, 132, 199, 0.18);
+}
+
+.wave-transit--muted {
+  border-left-color: #64748b;
+}
+
+.wave-transit-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.wave-transit-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.wave-transit-ground {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid #475569;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.wave-transit-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.wave-transit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.wave-transit-badge--amber {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+}
+
+.wave-transit-badge--rose {
+  background: rgba(244, 63, 94, 0.24);
+  border: 1px solid rgba(251, 113, 133, 0.6);
+  color: #ffe4e6;
+}
+
+.wave-transit-badge--emerald {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #d1fae5;
+}
+
+.wave-transit-badge--tide {
+  background: rgba(2, 132, 199, 0.26);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+
+.wave-transit-badge--slate {
+  background: rgba(100, 116, 139, 0.25);
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  color: #f1f5f9;
+}
+
+.wave-transit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.wave-transit-summary {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.wave-transit-eta {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #bae6fd;
+}
+
+.wave-transit-archive {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.wave-transit-note {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.wave-transit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.15rem;
+}
+
+.wave-transit-link,
+.wave-transit-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.375rem;
+  background: #1e293b;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.wave-transit-link:hover,
+.wave-transit-link:focus-visible,
+.wave-transit-jump-btn:hover,
+.wave-transit-jump-btn:focus-visible {
+  background: rgba(56, 189, 248, 0.16);
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .wave-transit-strip,
+  .wave-transit-stat-card {
+    padding: 0.65rem 0.7rem;
+  }
+
+  .wave-transit-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .wave-transit-link,
+  .wave-transit-jump-btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

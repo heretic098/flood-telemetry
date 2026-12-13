@@ -1,4 +1,4 @@
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime } from './hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime, evaluateWaveLag } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { createRefreshController } from './modules/refresh_controller.js';
@@ -111,6 +111,7 @@ let hydroConfig = null;
 let activeCatchmentId = 'somerset';
 let latestRainfallData = null;
 let latestTidalIntelligence = null;
+let latestWaveLag = null;
 
 // Fetch live readings from the Environment Agency REST API
 // Fetch 96 readings = 24 hours of 15-minute telemetry backfill
@@ -764,7 +765,7 @@ export async function refreshLiveDashboard() {
   if (refreshBtn) refreshBtn.setAttribute('aria-busy', 'true');
 
   try {
-    const statusTidalPromise = (currentActiveRange !== '24h' && !latestTidalIntelligence)
+    const statusTidalPromise = (currentActiveRange !== '24h' && (!latestTidalIntelligence || !latestWaveLag))
       ? fetch('/api/status').then(r => (r.ok ? r.json() : null)).catch(() => null)
       : Promise.resolve(null);
     const [dbData, fetchedRainfall, statusFallbackData] = await Promise.all([
@@ -779,6 +780,11 @@ export async function refreshLiveDashboard() {
       latestTidalIntelligence = dbData.tidal_intelligence ?? null;
     } else if (statusFallbackData && Object.prototype.hasOwnProperty.call(statusFallbackData, 'tidal_intelligence')) {
       latestTidalIntelligence = statusFallbackData.tidal_intelligence ?? null;
+    }
+    if (dbData && Object.prototype.hasOwnProperty.call(dbData, 'wave_lag')) {
+      latestWaveLag = dbData.wave_lag ?? null;
+    } else if (statusFallbackData && Object.prototype.hasOwnProperty.call(statusFallbackData, 'wave_lag')) {
+      latestWaveLag = statusFallbackData.wave_lag ?? null;
     }
     mountTideWatchStrip(
       document.getElementById('tide-watch-strip'),
@@ -990,6 +996,42 @@ export async function refreshLiveDashboard() {
       '52233-level-stage-i-15_min-mAOD': monksUpReadings,
       '52234-level-downstage-i-15_min-mAOD': monksDownReadings
     });
+
+    let effectiveWaveLag = dbData?.wave_lag || statusFallbackData?.wave_lag || latestWaveLag || null;
+    if (!effectiveWaveLag) {
+      const waveMeasures = dbMeasures ? { ...dbMeasures } : {};
+      const ensureWaveMeasure = async (sid, existingArr) => {
+        const mId = STATION_REGISTRY[sid]?.measure_id;
+        if (!mId) return;
+        if (Array.isArray(existingArr) && existingArr.length > 0) {
+          waveMeasures[mId] = existingArr;
+          return;
+        }
+        if (!waveMeasures[mId]) {
+          const fetched = await fetchEAReadings(mId);
+          if (fetched) waveMeasures[mId] = fetched;
+        }
+      };
+      await Promise.all([
+        ensureWaveMeasure('52118', cmRiverReadings),
+        ensureWaveMeasure('52233', monksUpReadings),
+        ensureWaveMeasure('52120', huishReadings),
+        ensureWaveMeasure('52153', midelneyReadings),
+        ...['52108', '52109', '52162', '52116', '52119'].map(id => ensureWaveMeasure(id, null))
+      ]);
+      effectiveWaveLag = evaluateWaveLag(waveMeasures, {
+        catchmentSaturation: fallbackSaturation,
+        tidalIntelligence: latestTidalIntelligence,
+        trajectories: {
+          ...(serverTrajectories || {}),
+          '52127': traj52127,
+          '52159': traj52159,
+          '52152': traj52152,
+          '52155': traj52155
+        }
+      });
+      latestWaveLag = effectiveWaveLag;
+    }
 
     // Build trend histories according to selected lookback period (24h, 7d, 30d)
     const rangeLimitMap = { '24h': 96, '7d': 672, '30d': 2688 };
@@ -1216,6 +1258,7 @@ export async function refreshLiveDashboard() {
     cameraGuideSite: "hookbridge",
     visualEvidenceEvent: evidenceByAsset.get('hookbridge') || evidenceByAsset.get('curry_moor') || null,
     heroBanner: cmHeroBanner,
+    waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52118'),
     riverTag: `Catchment: River Tone (${regime.label})`,
     eval: cmEval,
     staleInfo: cmStaleInfo,
@@ -1493,6 +1536,7 @@ export async function refreshLiveDashboard() {
     cameraGuideSite: "saltmoor",
     visualEvidenceEvent: evidenceByAsset.get('baltmoor_wall') || evidenceByAsset.get('northmoor') || evidenceByAsset.get('beer_wall') || null,
     heroBanner: nmHeroBanner,
+    waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52158'),
     riverTag: `Catchment: River Parrett (${regime.label})`,
     eval: nmEval,
     staleInfo: nmStaleInfo,
@@ -1665,6 +1709,7 @@ export async function refreshLiveDashboard() {
     cameraGuideSite: "monksleaze",
     visualEvidenceEvent: evidenceByAsset.get('monks_leaze_clyse') || evidenceByAsset.get('allermoor_spillway') || evidenceByAsset.get('beer_wall') || null,
     heroBanner: sowyHeroBanner,
+    waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52233'),
     pumpGauge: sowyPumpGauge,
     riverTag: `Diverts: Parrett ➔ Sedgemoor Drain (${renderJargonTerm('KSD')}) (${regime.label})`,
     eval: sowyEval,
@@ -1860,6 +1905,7 @@ export async function refreshLiveDashboard() {
       mode: 'dashboard',
       isMobile: typeof window !== 'undefined' && window.innerWidth <= 768
     }),
+    waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52163'),
     pumpGauge: renderPumpTriggerGauge(dunballPumpGaugeEval, {
       stationId: 'E9094',
       stationName: "King's Sedgemoor Drain",
@@ -1961,6 +2007,7 @@ export async function refreshLiveDashboard() {
     cameraGuideSite: "currymoor",
     visualEvidenceEvent: evidenceByAsset.get('wet_moor') || null,
     heroBanner: confluenceHeroBanner,
+    waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52120'),
     riverTag: `Catchment: River Yeo & Isle Confluence (${regime.label})`,
     eval: confluenceBadge,
     staleInfo: confluenceStaleInfo,
@@ -2257,6 +2304,253 @@ export function buildMonksHeadroomPill(clyseHeadroom, downFreshness = null) {
   };
 }
 
+function formatWaveWindowUK(startIso, endIso) {
+  if (!startIso || !endIso) return null;
+  try {
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Europe/London'
+    });
+    const s = new Date(startIso);
+    const e = new Date(endIso);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return null;
+    return `${fmt.format(s)}–${fmt.format(e)}`;
+  } catch {
+    return null;
+  }
+}
+
+function renderWaveTransitDetails(spine) {
+  if (!spine || !spine.summary_text) return '';
+  const windowClock = formatWaveWindowUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
+  const etaLow = typeof spine.eta_hours_low === 'number' ? spine.eta_hours_low : null;
+  const etaHigh = typeof spine.eta_hours_high === 'number' ? spine.eta_hours_high : null;
+  const etaPart = (etaLow !== null && etaHigh !== null)
+    ? `Historical P25–P75 travel window (not a flood forecast): ~${etaLow.toFixed(1)}–${etaHigh.toFixed(1)}h${windowClock ? ` (${windowClock} UK)` : ''}`
+    : (windowClock ? `Historical P25–P75 window (not a flood forecast): ${windowClock} UK` : null);
+  const archiveText = spine.archive_context?.summary_text || null;
+  const wideningNote = spine.lag_window?.storage_widening_note || null;
+
+  return `
+    <p class="wave-transit-summary">${escapeHTML(spine.summary_text)}</p>
+    ${etaPart ? `<div class="wave-transit-eta">${escapeHTML(etaPart)}</div>` : ''}
+    ${archiveText ? `<div class="wave-transit-archive">📊 ${escapeHTML(archiveText)} (historical base-rate, not a flood forecast)</div>` : ''}
+    ${wideningNote ? `<div class="wave-transit-note">ℹ️ ${escapeHTML(wideningNote)}</div>` : ''}
+  `;
+}
+
+/**
+ * Renders the Issue #94 Observational Upstream Wave-Lag strip between `.narrative-text`
+ * and `.infra-footer` (above #92 trajectory pills). Zero predicted mAOD peaks, zero cumecs,
+ * and always renders "Ground: ..." (never "Sponge").
+ */
+export function renderWaveTransitCardHtml(waveLag, cardId) {
+  if (!waveLag || typeof waveLag !== 'object') return '';
+
+  const groundLabel = waveLag.regime_selector?.ground_label || 'Ground: Unknown';
+  const spines = waveLag.spines || {};
+  const convergence = waveLag.langport_convergence || null;
+  const secondWave = waveLag.second_wave || null;
+  const tideCollision = waveLag.tide_lock_collision || null;
+  const relief = waveLag.relief_on_the_way || null;
+
+  const badgeChips = [];
+  let variant = 'muted';
+  let titleText = '🌊 Upstream Wave Watch';
+  let bodyHtml = '';
+  let linkStationId = null;
+
+  if (cardId === 'card-52118') {
+    const sBishops = spines['52162->52118'];
+    const sHalse = spines['52108->52109'];
+    const toneRelief = relief?.by_spine?.tone;
+    const toneReload = secondWave?.by_spine?.tone;
+    const toneReloadGauges = (secondWave?.reloading_gauges || []).filter(g => g.spine_group === 'tone');
+
+    linkStationId = '52162';
+    if (toneRelief?.active) {
+      badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Tone)' });
+      variant = 'emerald';
+    }
+    if (toneReload) {
+      const reloadNames = toneReloadGauges.map(g => `${g.name.split(' ')[0]} (+${g.rise_6h_m.toFixed(2)}m)`).join(', ');
+      badgeChips.push({ tone: 'amber', text: `🔄 Second Wave Reloading${reloadNames ? `: ${reloadNames}` : ''}` });
+      variant = 'amber';
+    }
+
+    const activeTone = sBishops?.in_transit ? sBishops : (sHalse?.in_transit ? sHalse : null);
+    if (activeTone) {
+      titleText = `🌊 Upstream Crest in Transit (${activeTone.pair_id})`;
+      if (variant === 'muted') variant = 'sky';
+      linkStationId = activeTone.upstream_id;
+      bodyHtml = renderWaveTransitDetails(activeTone);
+    } else if (sBishops?.crest_detected) {
+      titleText = `🌊 Recent Tone Crest (${sBishops.pair_id})`;
+      if (variant === 'muted') variant = 'sky';
+      bodyHtml = renderWaveTransitDetails(sBishops);
+    } else if (sBishops?.upstream_stale) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sBishops.summary_text || 'Bathpool (52162) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
+    } else if (sBishops?.bore_gate_suppressed) {
+      bodyHtml = `<p class="wave-transit-summary">Shallow Hookbridge ripples (&lt; 6.10 mAOD) filtered while Bathpool (52162) rise is under 0.20m.</p>`;
+    } else if (toneRelief?.active) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(toneRelief.reason || 'Upper Tone feeders receding while Curry Moor trunk stays elevated.')}</p>`;
+    } else {
+      bodyHtml = `<p class="wave-transit-summary">Upper River Tone gauges steady — no flood crest currently in transit toward Hookbridge.</p>`;
+    }
+  } else if (cardId === 'card-52158') {
+    const sChisel = spines['52116->52119'];
+    const parrettRelief = relief?.by_spine?.parrett;
+    const parrettReload = secondWave?.by_spine?.parrett;
+
+    linkStationId = '52116';
+    if (parrettRelief?.active) {
+      badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
+      variant = 'emerald';
+    }
+    if (parrettReload) {
+      badgeChips.push({ tone: 'amber', text: '🔄 Second Wave Reloading (Upper Parrett)' });
+      variant = 'amber';
+    }
+    if (sChisel?.in_transit) {
+      titleText = `🌊 Upper Parrett Crest (${sChisel.pair_id})`;
+      if (variant === 'muted') variant = 'sky';
+      bodyHtml = renderWaveTransitDetails(sChisel);
+    } else if (parrettRelief?.active) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(parrettRelief.reason || 'Upper Parrett feeders receding above Langport.')}</p>`;
+    } else {
+      bodyHtml = `<p class="wave-transit-summary">Upper Parrett feeders steady above Langport. Downstream Baltmoor levels remain shaped by tidal &amp; spillway controls.</p>`;
+    }
+  } else if (cardId === 'card-52233') {
+    const sGawbridge = spines['52119->52233'];
+    const parrettRelief = relief?.by_spine?.parrett;
+    const parrettReload = secondWave?.by_spine?.parrett;
+
+    linkStationId = '52119';
+    if (convergence?.active) {
+      badgeChips.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
+      variant = convergence.arm_count >= 3 ? 'amber' : 'sky';
+    }
+    if (parrettRelief?.active) {
+      badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
+      if (variant === 'muted') variant = 'emerald';
+    }
+    if (parrettReload) {
+      badgeChips.push({ tone: 'amber', text: '🔄 Second Wave Reloading (Upper Parrett)' });
+      variant = 'amber';
+    }
+    if (tideCollision?.status === 'COLLISION') {
+      badgeChips.push({ tone: 'tide', text: '🕒 Surge × Tide-Lock Collision' });
+    }
+
+    if (sGawbridge?.in_transit || sGawbridge?.crest_detected) {
+      titleText = `🌊 Upstream Parrett Transit (${sGawbridge.pair_id})`;
+      if (variant === 'muted') variant = 'sky';
+      bodyHtml = renderWaveTransitDetails(sGawbridge);
+    } else if (convergence?.active) {
+      const armNames = (convergence.qualifying_arms || []).map(id => `${id}`).join(' + ');
+      bodyHtml = `<p class="wave-transit-summary">Simultaneous rise across ${escapeHTML(String(convergence.arm_count))} catchment arms (${escapeHTML(armNames)}) approaching Langport &amp; Monk's Leaze.</p>`;
+    } else if (sGawbridge?.upstream_stale) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sGawbridge.summary_text || 'Gaw Bridge (52119) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
+    } else if (parrettRelief?.active) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(parrettRelief.reason || 'Upper Parrett feeders receding while Monk\'s Leaze stays elevated.')}</p>`;
+    } else {
+      bodyHtml = `<p class="wave-transit-summary">Upper Parrett at Gaw Bridge (52119) steady — no flood crest currently in transit to Monk's Leaze.</p>`;
+    }
+  } else if (cardId === 'card-52120') {
+    const sGawHuish = spines['52119->52120'];
+    const sChisel = spines['52116->52119'];
+    const parrettRelief = relief?.by_spine?.parrett;
+    const parrettReload = secondWave?.by_spine?.parrett;
+
+    linkStationId = '52119';
+    if (convergence?.active) {
+      badgeChips.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
+      variant = 'amber';
+    }
+    if (parrettRelief?.active) {
+      badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
+      if (variant === 'muted') variant = 'emerald';
+    }
+    if (parrettReload) {
+      badgeChips.push({ tone: 'amber', text: '🔄 Second Wave Reloading (Upper Parrett)' });
+      variant = 'amber';
+    }
+
+    const activeSpine = sGawHuish?.in_transit ? sGawHuish : (sChisel?.in_transit ? sChisel : (sGawHuish?.crest_detected ? sGawHuish : null));
+    if (convergence?.active) {
+      const armDetailsList = Array.isArray(convergence.arm_details)
+        ? convergence.arm_details
+        : Object.values(convergence.arm_details || {});
+      const armList = armDetailsList
+        .filter(a => a && a.qualified)
+        .map(a => `${String(a.name || a.station_id).split(' ')[0]} (+${((a.rate_3h_m_per_hr ?? 0) * 100).toFixed(1)} cm/h)`)
+        .join(' • ');
+      titleText = `🌊 Multi-Arm Confluence Watch`;
+      bodyHtml = `
+        <p class="wave-transit-summary">Coincident rising arms within 4h window: ${escapeHTML(armList || (convergence.qualifying_arms || []).join(', '))}.</p>
+        ${activeSpine ? renderWaveTransitDetails(activeSpine) : ''}
+      `;
+    } else if (activeSpine) {
+      titleText = `🌊 Upstream Crest in Transit (${activeSpine.pair_id})`;
+      if (variant === 'muted') variant = 'sky';
+      linkStationId = activeSpine.upstream_id;
+      bodyHtml = renderWaveTransitDetails(activeSpine);
+    } else if (sGawHuish?.upstream_stale) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sGawHuish.summary_text || 'Gaw Bridge (52119) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
+    } else if (parrettRelief?.active) {
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(parrettRelief.reason || 'Upper Parrett feeders receding.')}</p>`;
+    } else {
+      bodyHtml = `<p class="wave-transit-summary">Langport tributaries (Parrett, Yeo &amp; Isle) steady — no multi-arm convergence active.</p>`;
+    }
+  } else if (cardId === 'card-52163') {
+    linkStationId = '52233';
+    if (tideCollision?.status === 'COLLISION') {
+      variant = 'tide';
+      titleText = '🕒 Surge × Tide-Lock Collision';
+      badgeChips.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
+      const primary = tideCollision.collisions?.[0];
+      const tideClock = primary ? formatWaveWindowUK(primary.tide_start_at, primary.tide_end_at) : null;
+      const stormNote = tideCollision.storm_tail_widened
+        ? ` Includes +${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail surge uncertainty.`
+        : '';
+      bodyHtml = `
+        <p class="wave-transit-summary">${escapeHTML(tideCollision.detail || 'Active upstream crest overlaps Dunball Tide Lock.')}</p>
+        ${tideClock ? `<div class="wave-transit-eta">Tide-lock window: ${escapeHTML(tideClock)} UK${escapeHTML(stormNote)}</div>` : (stormNote ? `<div class="wave-transit-note">${escapeHTML(stormNote.trim())}</div>` : '')}
+      `;
+    } else if (tideCollision?.status === 'OPEN_EBB') {
+      variant = 'emerald';
+      titleText = '🟢 Arrival on Open Ebb';
+      badgeChips.push({ tone: 'emerald', text: tideCollision.label || '🟢 ARRIVAL ON OPEN EBB' });
+      const stormNote = tideCollision.storm_tail_widened
+        ? ` Checked with +${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail surge buffer.`
+        : '';
+      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(tideCollision.detail || 'Active crest arrival avoids upcoming Dunball tide locks.')}${escapeHTML(stormNote)}</p>`;
+    } else {
+      bodyHtml = `<p class="wave-transit-summary">No upstream flood crest currently in transit toward Dunball Sea Outfall.</p>`;
+    }
+  } else {
+    return '';
+  }
+
+  const badgesHtml = badgeChips.map(b =>
+    `<span class="wave-transit-badge wave-transit-badge--${escapeAttr(b.tone)}">${escapeHTML(b.text)}</span>`
+  ).join('');
+
+  return `
+    <div class="wave-transit-strip wave-transit--${escapeAttr(variant)}" data-wave-card="${escapeAttr(cardId)}">
+      <div class="wave-transit-header">
+        <span class="wave-transit-title">${escapeHTML(titleText)}</span>
+        <span class="wave-transit-ground">${escapeHTML(groundLabel)}</span>
+      </div>
+      ${badgesHtml ? `<div class="wave-transit-badges">${badgesHtml}</div>` : ''}
+      <div class="wave-transit-body">${bodyHtml}</div>
+      ${linkStationId ? `<div class="wave-transit-actions"><a class="wave-transit-link" href="topology.html?station=${escapeAttr(linkStationId)}">Inspect upstream gauge (${escapeHTML(linkStationId)}) →</a></div>` : ''}
+    </div>
+  `;
+}
+
 /**
  * Re-derives the freshness notice for an (possibly cached) dashboard staff-gauge panel so it
  * never shows a notice that was true when the panel was first opened but is stale now.
@@ -2497,6 +2791,7 @@ export function createMoorCard(opts) {
       <div class="sparkline-container">${opts.sparkline}</div>
       <div class="narrative-text">${opts.narrative}</div>
       ${opts.tidalOutlookHtml || ''}
+      ${opts.waveTransitHtml || ''}
     </div>
     <div>
       <div class="infra-footer">
