@@ -56,12 +56,13 @@ Never accept assertions like *"it works on my machine"*, *"tests pass"*, or *"it
    - Is any sparkline rendered as dead, uninterruptible SVG?
    - Does every sparkline provide hover/touch hit testing, crosshair alignment, floating tooltips with timestamps and units, and keyboard scrubbing (`ArrowLeft`/`ArrowRight`)?
    - **Paired-Track Symmetry & Discoverability (`[UI-INT-02]`):** When stacked or paired charts drive a linked view (map/cards), do *all* sibling tracks share identical hover/click/crosshair behavior and display a clear interaction cue? *(REJECT if one track is interactive and its sibling is inert)*.
-   - **Plain-English Copy & Dead-Label Hygiene (`[UI-COPY-01]`):** Does user-facing copy contain internal/technical jargon (`scrub`, `hyetograph`, `pillar`) or stale labels left over from superseded iterations? *(REJECT until replaced with plain English and cleaned across `src/`)*.
+   - **Plain-English Copy, Count Parity & Dead-Label Hygiene (`[UI-COPY-01]`):** Does resident-facing copy or SMS export contain legal case names (`Hedley Byrne`), SCADA jargon (`Sitrep`), technical labels (`Physical Assets`), or raw DB IDs (`tone_upland`, `NWYKE`), or does any list silently `.slice()` below its displayed badge/heading count (`CLOSED (37)` rendering `< 37` rows)? *(REJECT until fixed across `src/`)*.
 5. **Optical Camera Ground-Truth Invariant ([RULE-CAM-01]):**
    - Does any camera link, button, tooltip, or label promise or imply visual verification of features (such as internal sluice gate apertures, pump impellers, or off-camera reaches) that are not actually framed by the physical camera lens? *(INSTANT REJECTION if yes; camera links must strictly reflect the physical field of view)*.
 6. **Cross-View Parity, Penpot Spec Parity & Empirical Headless Chrome Verification (UI-VIS-01 / UI-PEN-01):**
    - Never trust static regex tests alone to prove visual correctness. Run `npm run snapshot` (`node scripts/capture_views.js`) and inspect `/tmp/flood-snapshots/dashboard_main.png` and `/tmp/flood-snapshots/topology_52163.png` (and `/tmp/flood-snapshots/*.png` for affected views) via `read_file`.
    - When a UI-bearing change had an approved Gate 2B/3 Penpot prototype, compare the live Headless Chrome PNGs against the approved Penpot `export_shape` PNGs and verify any newly added CSS `:root` tokens match `01_Design_System_&_Tokens`. *(REJECT if layout hierarchy, fallback states, or semantic color tokens diverge)*.
+   - Do unit tests mocking `HTMLElement.dataset` miss real-DOM behaviour (e.g. hyphen-before-digit `data-peak-1h` not mapping to `dataset.peak1h` in Chromium)? Verify newly wired interactive controls against real Chromium clicks (`capture_views.js`).
    - Do `index.html` and `topology.html` show any discrepancy in global status banners, counter pills, or station status/coloration (`52163` tidal status and `#0284c7` sparkline)? *(INSTANT REJECTION if yes)*.
    - Are any CSS selectors mismatched with HTML templates (causing unstyled text or broken flexbox layouts), or do any SVG badges collide with station nodes? *(INSTANT REJECTION if yes)*.
 
@@ -69,8 +70,8 @@ Never accept assertions like *"it works on my machine"*, *"tests pass"*, or *"it
 1. **Memory Leak & Event Listener Hygiene:**
    - Are event listeners (`mousemove`, `touchmove`, `resize`, `keydown`) bound inside render loops without cleanup or deduplication?
    - Are intervals or timers properly cleared?
-2. **Defensive Telemetry Parsing:**
-   - What happens if the EA API returns an empty array `[]`? Does the card show `NaN mAOD` or crash with `TypeError: Cannot read properties of undefined`?
+2. **Defensive Telemetry Parsing & Null/Offline Parity:**
+   - What happens if the EA API returns an empty array `[]` or `0/N` gauges are reporting (`null` backend value)? Does the UI display `NaN mAOD`, throw `TypeError`, or fall back from `null` to stale `0.0 mm` values? *(REJECT if `null` is masked as `0.0 mm`)*.
    - What happens if a sensor flatlines or reports out-of-bounds spikes? Are values clamped by `sanitizeStageValue()`?
 3. **DOM Pollution & Semantic Structure:**
    - Are `<main>`, `<section>`, `<article>`, `<header>`, and `<nav>` used correctly?
@@ -92,8 +93,8 @@ Never accept assertions like *"it works on my machine"*, *"tests pass"*, or *"it
    - Does `fly.toml` enforce `strategy = 'immediate'` to prevent concurrent multi-writer WAL corruption during deployments? *(INSTANT REJECTION if no)*.
 
 ### Rubric E: Test Suite Authenticity & Hermeticity
-1. **No Synthetic Complacency:**
-   - Are tests asserting physical inequalities against surveyed station data, or are they asserting hardcoded trivialities?
+1. **No Synthetic Complacency & `> limit` Boundary Fixtures:**
+   - Are tests asserting physical inequalities against surveyed station data, or only small (`<= 14`-row) mocks that mask `.slice()` / `limit` truncation bugs? Require `> limit` fixtures for archive/list views asserting `renderedRowCount === headerCount`.
    - Did any test get commented out, skipped, or weakened to make a build pass?
 2. **Hermetic Clean-Room Execution ([RULE-TEST-02]):**
    - Does any test pass solely because of pre-existing ambient rows in a developer's local `telemetry.db`?
@@ -115,6 +116,7 @@ Never accept assertions like *"it works on my machine"*, *"tests pass"*, or *"it
 6. **Controller State & Contract Boundaries ([ARCH-CTRL-01], [ARCH-DATA-01]):**
    - Does client code introduce unencapsulated module timers or loose state flags without lifecycle cleanup? *(INSTANT REJECTION if yes; use `RefreshController`)*.
    - Does any API endpoint return or ingest payloads without passing `src/js/contracts/` validation and `assertNoForbiddenKeys`? *(INSTANT REJECTION if yes)*.
+   - **Cross-Track JS Option Contract Parity:** When client callers (`app.js`) invoke shared formatters (`update_formatter.js`), do option property names match 1:1 with integration test coverage (especially offline/503 fallback paths)? *(INSTANT REJECTION if mismatched keys silently drop active warnings or road closures)*.
 
 ---
 

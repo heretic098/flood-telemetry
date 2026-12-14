@@ -665,7 +665,7 @@ export function formatPatchUpdateText(options = {}) {
   }
 
   lines.push(`• Rain (24h, EA gauges): ${rainfallDigest.text}`);
-  lines.push('Note: Stage-inferred statuses & third-party telemetry; informational only — no duty of care assumed (Hedley Byrne). Not a flood forecast, weather warning, or official road closure. Never drive through floodwater.');
+  lines.push('Note: Stage-inferred statuses & third-party telemetry; informational only — no legal responsibility or duty of care is assumed. Not a flood forecast, weather warning, or official road closure. Never drive through floodwater.');
   lines.push('Official info: check-for-flooding.service.gov.uk | Floodline 0345 988 1188 | Road closures: travelsomerset.co.uk');
   lines.push('Attribution: Contains Environment Agency data © Crown copyright and database right 2026 (Open Government Licence v3.0).');
 

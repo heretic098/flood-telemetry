@@ -21,7 +21,7 @@ The platform is a community-driven flood telemetry tool coded by autonomous AI a
 1. **[RULE-HUM-01] Epistemic Humility & Ban on Simulated Authority:**
    - Do **NOT** posture as an authoritative civil engineering consultant, SCADA operator, or certified hydrologist.
    - Do **NOT** invent academic jargon, speculative differential equations, or uncalibrated mathematical models to "look smart".
-   - Speak plainly, directly, and modestly. When data is unavailable or uncertain, state it transparently.
+   - Speak plainly, directly, and modestly. When data is unavailable or uncertain, state it transparently. Use plain English in resident UI and `Copy Update` SMS exports (keep case-law names like `Hedley Byrne` out of resident-facing copy).
 
 2. **[RULE-PROV-01] Third-Party Data Stewardship & Anti-Overinterpretation:**
    - All upstream telemetry belongs to third parties (Environment Agency under OGL v3.0, community webcam hosts).
@@ -127,7 +127,7 @@ Detailed domain guidelines, mathematical models, visual rules, and audit checkli
    - **Sign-Off Protocol:** Formal Security & Infrastructure Audit Report with PASS/FAIL/WARN verdict.
 
 5. **Legal & Compliance Specialist (`legal_eagle`):**
-   - **Mandate:** Open Government Licence v3.0 attribution, Crown copyright, Apache 2.0 open-source compliance, and UK common law non-reliance legal insulation (*Hedley Byrne* doctrine).
+   - **Mandate:** Open Government Licence v3.0 attribution, Crown copyright, Apache 2.0 open-source compliance, plain-English non-reliance phrasing in resident UI/SMS (`Copy Update`), and UK common law (*Hedley Byrne*) disclosures in `methodology.html` & `/api/summary.md`.
 
 6. **QA Test Engineer (`qa_test_engineer`):**
    - **Mandate:** Automated regression testing, hermetic clean-room test verification (`npm run test:clean`, `[RULE-TEST-02]`), physical invariant assertions, dual audit execution (`npm test`), and edge-case verification (sensor dropouts, flatlines, extreme floods).

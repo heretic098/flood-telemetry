@@ -85,7 +85,7 @@ sequenceDiagram
 
 ### Gate 2: Technical Design & Visual Prototyping
 - **Gate 2A (Technical Architecture Spec):** Before writing production code, the developer produces a design spec covering data contracts, layout partials, state lifecycle, and error boundaries.
-  - **Contract Freeze & Data-First Backfill Plan:** Freeze the API schema (`src/js/contracts/`) in Gate 2A so backend, frontend, and docs tracks can run in parallel. For any new time-series or historical source, scope a resumable backfill/seed script as part of ingestion (not a post-UI afterthought).
+  - **Contract Freeze & Data-First Backfill Plan:** Freeze both REST schemas (`src/js/contracts/`) and shared JS module `options`/return signatures (`@typedef` / JSDoc) in Gate 2A before spawning parallel Gate 4 `share` tracks (requiring cross-module caller-to-callee integration tests). For any new time-series or historical source, scope a resumable backfill/seed script as part of ingestion (not a post-UI afterthought).
 - **Gate 2B (Penpot Pre-Implementation Prototype — Required for UI-Bearing Issues):**
   - Instead of writing throwaway DOM/CSS spikes (`[RULE-PROC-01]`), the `ui_ux_designer` subagent prototypes new screens, cross-screen widgets, or significant visual changes in Penpot (`02_*` boards) using tokens and library components from `01_Design_System_&_Tokens`.
   - **Screenshot-Anchored Baselines for Modified Targets:** Whenever a change modifies an existing card or panel, the prototyping agent MUST capture the live target card/panel via `npm run snapshot` (desktop `1440px` and mobile `375px`) and embed the real PNG(s) in Penpot as the locked **Baseline** — never redraw the target card from memory as a simplified wireframe. Split the real screenshot at the exact DOM insertion seam and composite the new Penpot vector component directly between the real top and bottom slices so true height, visual weight, and spacing are immediately visible. Untouched surrounding cards and chrome may remain sparse schematic placeholders.
@@ -106,7 +106,8 @@ sequenceDiagram
 ### Gate 3: Review Panel Design Critique
 - The design is stress-tested by the review panel before production code is written.
 - For UI-bearing issues, the Review Panel (`climate_hydrology_scientist`, `ui_ux_designer`, `code_reviewer`, `legal_eagle`) and Human Operator inspect the exported **Penpot PNGs** directly via `read_file` alongside the technical spec:
-  - *UI/UX* checks trichromatic vs. precipitation color separation (`[UI-COL-01]`), APCA contrast, and Triple Encoding.
+  - *UI/UX* checks trichromatic vs. precipitation color separation (`[UI-COL-01]`), unified scales across adjacent legends/meters, APCA contrast, and Triple Encoding.
+  - *UI/UX & Legal* audit **every** literal user-facing string (buttons, pills, summary strips, empty states, SMS/WhatsApp `Copy Update` exports) for plain English (`[UI-COPY-01]` — zero `Sitrep`, `Physical Assets`, `Hedley Byrne`, or raw DB IDs in resident copy) and 1:1 summary-vs-heading verb/count parity before Human Operator Gate 3B review.
   - *Hydrology & Legal* audit visible labels, units (`m`/`mAOD`, `mm`, `mm/h`, `h` — never cumecs), and epistemic/provenance microcopy (`[RULE-HUM-01]`, `[RULE-PROV-01]`).
 - If the design introduces uncalibrated estimates, cumec calculations, duplicated HTML chrome, color collisions, or inaccessible touch targets, it is rejected at Gate 3 before code is written.
 
@@ -118,16 +119,16 @@ sequenceDiagram
   - **State Lifecycle:** Controllers must manage timers defensively (`[ARCH-CTRL-01]`).
 - The developer must pass all automated verification gates:
   1. *Static Scope Analysis:* `npm run lint` (`eslint` with `no-undef`).
-  2. *Clean-Room Unit & Contract Suite:* `npm run test:clean:quiet` (all tests passing with 0 failures against a hermetic database, `[RULE-TEST-02]`).
+  2. *Clean-Room Unit, Boundary & Contract Suite:* `npm run test:clean:quiet` (all tests passing with 0 failures against a hermetic database, `[RULE-TEST-02]`), including `> limit` fixtures for archive/list caps (`rendered rows === header count`), stale/offline (`0/N` gauges `NULL != 0.0 mm`) DOM assertions, and caller-to-callee fallback integration tests.
   3. *Seed Real Multi-Day Telemetry Before UI Verification:* For time-series features, run the resumable backfill/seed script against local `telemetry.db` before UI verification so screenshots and interactive checks exercise real recent weather (e.g. multi-day rain/flood windows) instead of empty or fallback-only states.
-  4. *Empirical Snapshot & Interactive Parity Suite:* `npm run snapshot` (Headless Chromium driving `/usr/bin/google-chrome` with 0 console errors and verified DOM node assertions), plus interactive verification of paired timeline tracks, hover/tap crosshairs, replay/pin controls, and linked map/card updates before handoff to Gate 5.
+  4. *Empirical Snapshot & Interactive Parity Suite:* `npm run snapshot` (Headless Chromium driving `/usr/bin/google-chrome` with 0 console errors and verified DOM node assertions), plus interactive Chromium verification of real clicks/toggles (window tabs, filters, tile selection, paired tracks, and linked map/card updates — never trusting mocked `dataset` unit tests alone) before handoff to Gate 5.
 
 ### Gate 5: Independent Cynical Code Review
 - The Cynical Reviewer reviews the PR with zero trust, verifies clean-room test outputs, inspects `/tmp/flood-snapshots/*.png` via `read_file`, compares UI-bearing changes against their **approved Gate 3 Penpot PNG exports** for visual/copy parity, and issues a structured **PASS / FAIL / WARN** report.
 - **Single-Pass Batched Audit:** Run all required independent reviews (Cynical Code, Security, UI/UX, Legal) in parallel against the complete implementation and apply all amendments in one consolidated fix pass rather than staggered review/fix loops.
 - **Pre-Flight Release Auth Check:** Before starting any git push, Fly.io deploy, or production backfill sequence, run `gh auth status` and `flyctl auth whoami` upfront so expired credentials are refreshed once before execution begins.
 - **Mandatory Sign-Off & Version Check Before Ship:** No matter how small the change (including CSS/copy polish), do **not** run `git commit`, `git push`, or `flyctl deploy` until Gate 5 reviews pass, `package.json` version bump (`patch`/`minor`/unchanged) is explicitly confirmed, and the Human Operator gives the go-ahead.
-- **Post-Deploy Live Sanity Check:** After every `flyctl deploy`, inspect live `/api/status` and rendered UI (via `/browser` or `curl`) to verify version string, physical consistency (e.g. monotonic trends, expected active states), and zero stale assumptions.
+- **Post-Deploy Live Sanity Check:** After every `flyctl deploy`, inspect live `/api/status`, `/api/events?window=all`, and rendered UI (including `Archive` row-count parity via Chromium or `curl`) to verify version string, physical consistency, and zero stale assumptions.
 
 ---
 

@@ -484,7 +484,8 @@ test('7. Pure update_formatter.js: formatPatchUpdateText (active, quiet, stale, 
   assert.ok(activeText.includes('…and 1 more (see link)'));
   assert.ok(activeText.includes('Still Active from Earlier:'));
   assert.ok(activeText.includes('…and 1 more'));
-  assert.ok(activeText.includes('Hedley Byrne'));
+  assert.ok(activeText.includes('no legal responsibility or duty of care is assumed'));
+  assert.ok(!/hedley byrne/i.test(activeText), 'Resident Copy Update SMS export must use plain English without legal case-law jargon');
   assert.ok(activeText.includes('Open Government Licence v3.0'));
   assert.ok(activeText.includes('https://floodtelemetry.uk/?patch=curry_moor_lyng'));
   assert.ok(!/met office|radar/i.test(activeText), 'Copy Update must be 100% Met Office radar free');

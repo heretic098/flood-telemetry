@@ -137,9 +137,10 @@ Sparklines must NEVER be rendered as inert, dead SVG paths:
    - Any chart or timeline that drives another view (e.g. updating a map or summary cards) MUST display a visible plain-English affordance cue (e.g. `↔ Hover or tap bars to replay map ↑`) and an interactive cursor (`ew-resize` / `pointer`).
    - Stacked or paired data tracks (e.g. radar coverage + EA rain gauges) MUST share **100% symmetrical hover, click-to-pin, and crosshair behavior** and update the exact same linked views (both map and summary cards) in lockstep.
    - Summary cards paired with historical timelines MUST include a recent-storm window (e.g. `48h`) alongside live/24h values so recent rainfall does not appear "dry", and MUST update to show the selected timestamp's values during hover/replay.
-5. **Plain-English Resident Copy & Dead-Label Hygiene (`[UI-COPY-01]`):**
-   - Visible UI labels, cues, headings, and tooltips MUST use plain British English clear to non-technical residents. Avoid technical/engineering jargon, vague hedges, or mockup/placeholder artifacts (`scrub`, `hyetograph`, `pillar`, `Two-Pillar`, `ingested`, `reverse hydrostatic pressure`, `head differential`, `surge sealed`, `give or take`, `sample data`, raw version tags like `v2.9.0`) in user-facing copy; prefer everyday terms (`hover or tap`, `replay`, `rainfall over time`, `closed by tide`).
-   - Enforce **adjacent time-window label consistency** (e.g., never pair `NEXT 3 DAYS` with `Next 48h` without matching horizons) and **spatial layout fidelity** (e.g., multi-region tile grids such as rainfall catchment tiles must mirror the geographic layout of the moors/map).
+5. **Plain-English Resident Copy, Unified Scales & Dead-Label Hygiene (`[UI-COPY-01]`):**
+   - Visible UI labels, filter pills, event cards, headings, SMS/WhatsApp `Copy Update` exports, and tooltips MUST use plain British English clear to non-technical residents. Never let legal case-law jargon (`Hedley Byrne`), SCADA/military shorthand (`Sitrep`), technical category names (`Physical Assets`), or raw internal IDs (`tone_upland`, `NWYKE`) leak into resident-facing views/exports; prefer everyday terms (`hover or tap`, `replay`, `rainfall over time`, `closed by tide`, `no legal responsibility or duty of care is assumed`).
+   - Enforce **adjacent time-window label consistency** (e.g., never pair `NEXT 3 DAYS` with `Next 48h` without matching horizons), **summary-strip vs grid-heading verb/count parity** (`still active / opened / closed` matching 1:1 with zero double-counting), **unified palettes across adjacent legends/meters** (Live Radar, Daily Rain matrix, and `API_30` meter sharing one colour ramp, with key bars placed directly atop the rows they control), and **spatial layout fidelity**.
+   - **Rendered Count Parity:** Never silently truncate a list (e.g. `.slice(0, 16)`) below its displayed count badge or section heading (`CLOSED (37)` MUST render all 37 rows or provide an explicit expand control).
    - When retiring an internal concept or label during a refactor, grep `src/` and `tests/` to remove all lingering references.
 
 ---
@@ -162,7 +163,7 @@ Static source assertions cannot detect mismatched CSS selectors, unstyled pills,
    - Global status banner and counter pill text/color match 100% across `index.html` and `topology.html`.
    - Hero stage metrics (`.stage-num`), status pills (`.status-pill`), and clearance pills render with proper typography and semantic borders.
    - On-canvas SVG infrastructure badges (`Hookbridge Spillway 7.45m`, `Athelney Spillway 7.35m (Cuts Rd)`, `Baltmoor Wall 7.80m`, `Monk's Leaze Clyse 4.20m`) do not collide with or obscure station node rings or labels.
-   - For views with interactive timelines, paired tracks, or replay controls, verify against seeded multi-day data (not fallback-only states) that hovering/tapping *each* paired track triggers symmetrical crosshairs and updates linked views (map + summary cards) without losing keyboard focus.
+   - For views with interactive timelines, filters, archives, paired tracks, or replay controls, verify against seeded multi-day data (not fallback-only states) that real Chromium clicks/toggles (window tabs, filter pills, tile selections) update rendered DOM rows & readouts as expected without relying solely on mocked `dataset` unit tests (real browsers do not camelCase hyphen-before-digit attributes such as `data-peak-1h`).
 
 ---
 
