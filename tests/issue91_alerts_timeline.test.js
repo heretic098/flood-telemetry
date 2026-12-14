@@ -586,6 +586,44 @@ test('UI rendering: renderEventsTimeline escapes XSS payloads, renders >=44px fi
     assert.equal(getTimelineItemCategory({ event_class: 'context' }), 'context');
     assert.equal(normalizePatchId('curry_moor_lyng'), 'curry_moor_lyng');
     assert.equal(normalizePatchId('__proto__'), 'all');
+
+    // Archive parity: render ALL closed_in_window items (> 16) matching CLOSED (<N>) header
+    const manyClosed = Array.from({ length: 24 }, (_, idx) => ({
+      partition_key: `asset:52124:${idx + 1}`,
+      event_class: 'asset_state',
+      catchment_id: 'estuary',
+      asset_id: '52124',
+      station_id: '52124',
+      asset_type: 'gauge',
+      normalized_severity: 3,
+      status: 'CLOSED',
+      to_state: 'ALERT',
+      started_at: new Date(Date.UTC(2026, 10, 27 - Math.floor(idx / 2), 8, 0)).toISOString(),
+      occurred_at: new Date(Date.UTC(2026, 10, 27 - Math.floor(idx / 2), 9, 15)).toISOString(),
+      ended_at: new Date(Date.UTC(2026, 10, 27 - Math.floor(idx / 2), 9, 15)).toISOString(),
+      summary_text: `West Quay Bridgwater alert #${idx + 1}`
+    }));
+    const archiveEl = renderEventsTimeline(manyClosed, {
+      window_summary: {
+        window: 'all',
+        still_active_count: 0,
+        opened_count: 0,
+        closed_count: 24,
+        total_events_count: 24,
+        valid_gauge_count: 14,
+        total_gauge_count: 14,
+        is_telemetry_stale: false
+      },
+      still_active_carryover: [],
+      opened_in_window: [],
+      closed_in_window: manyClosed
+    });
+    assert.ok(archiveEl.innerHTML.includes('CLOSED (24)'));
+    assert.equal(
+      (archiveEl.innerHTML.match(/class="event-timeline-row /g) || []).length,
+      24,
+      'Archive must render all 24 closed items instead of silently truncating at 16'
+    );
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;

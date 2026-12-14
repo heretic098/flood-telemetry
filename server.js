@@ -1501,6 +1501,14 @@ function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
     if (statusParam === 'CLOSED') continue;
 
     const durSec = Math.max(0, Math.floor((nowMs - Date.parse(startedAt)) / 1000));
+    const fallbackSummary = (() => {
+      if (ep.episode_key?.startsWith('context:cosmos:')) {
+        const siteCode = ep.asset_id || ep.station_id || 'COSMOS-UK';
+        const stateHuman = ep.current_state === 'WET_SOIL' ? 'Wet Soil' : (ep.current_state || 'Active');
+        return `Soil moisture at ${siteCode}: ${stateHuman} (UKCEH COSMOS-UK, OGL v3.0; last 10 days unchecked)`;
+      }
+      return `${ep.asset_id || ep.station_id || ep.catchment_id || 'Telemetry'} — ${ep.current_state || 'ACTIVE'}`;
+    })();
     pushPartitioned({
       partition_key: instanceKey,
       event_class: ep.event_class,
@@ -1517,7 +1525,7 @@ function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
       ended_at: null,
       duration_seconds: durSec,
       duration_formatted: formatTimeSpan(durSec),
-      summary_text: latestStep?.summary_text || `${ep.episode_key} -> ${ep.current_state || 'ACTIVE'}`,
+      summary_text: latestStep?.summary_text || fallbackSummary,
       episode_key: ep.episode_key,
       episode_instance_key: instanceKey,
       transition_type: latestStep?.transition_type || 'EPISODE_START',

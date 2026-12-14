@@ -431,7 +431,7 @@ async function reloadTimelineSectionInPlace() {
     window: activeTimelineWindow,
     minSeverity: activeTimelineFilter === 'context' ? 1 : 2,
     patch: activePatchId,
-    limit: 50
+    limit: activeTimelineWindow === 'all' ? 100 : 50
   });
   const nextSection = renderEventsTimeline(timeline, payload);
   const existingSection = document.getElementById('events-timeline-section');
@@ -830,7 +830,9 @@ function buildChangelogEventRowHtml(ev) {
     ksd_ratchet: "King's Sedgemoor Drain (KSD)",
     coastal_storm_tail: 'Bridgwater Bay / Dunball Tidal Gate',
     coastal_skew: 'Bridgwater Bay / Dunball Tidal Gate',
-    tide_lock_collision: 'Dunball Tidal Outfall'
+    tide_lock_collision: 'Dunball Tidal Outfall',
+    NWYKE: 'North Wyke Soil Moisture (UKCEH COSMOS-UK)',
+    SYDLG: 'Sydling Soil Moisture (UKCEH COSMOS-UK)'
   };
   const zoneTitle = ev.asset_id && RAINFALL_CATCHMENT_ZONES[ev.asset_id]?.pill_label;
   const fallbackFriendly = ev.asset_id && friendlyEpisodeNames[ev.asset_id];
@@ -1263,15 +1265,15 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
     const listParts = [];
     if (stillActive.length > 0) {
       listParts.push(`<div class="timeline-group-heading" id="timeline-still-active-heading">STILL ACTIVE (${stillActive.length})</div>`);
-      listParts.push(stillActive.slice(0, 12).map(buildTimelineRowHtml).join(''));
+      listParts.push(stillActive.map(buildTimelineRowHtml).join(''));
     }
     if (opened.length > 0) {
       listParts.push(`<div class="timeline-group-heading" id="timeline-opened-heading">${escapeHTML(openedLabel)}</div>`);
-      listParts.push(opened.slice(0, 16).map(buildTimelineRowHtml).join(''));
+      listParts.push(opened.map(buildTimelineRowHtml).join(''));
     }
     if (closed.length > 0) {
       listParts.push(`<div class="timeline-group-heading" id="timeline-closed-heading">${escapeHTML(closedLabel)}</div>`);
-      listParts.push(closed.slice(0, 16).map(buildTimelineRowHtml).join(''));
+      listParts.push(closed.map(buildTimelineRowHtml).join(''));
     }
 
     const windowText = winKey === '7d' ? 'last 7 days' : (winKey === 'all' ? 'archived window' : 'last 24 hours');
@@ -1751,7 +1753,7 @@ export async function refreshLiveDashboard() {
     window: activeTimelineWindow,
     minSeverity: activeTimelineFilter === 'context' ? 1 : 2,
     patch: activePatchId,
-    limit: 50
+    limit: activeTimelineWindow === 'all' ? 100 : 50
   });
   const activeEventsMap = new Map();
   const evidenceByAsset = new Map();
