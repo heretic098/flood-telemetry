@@ -697,6 +697,18 @@ export function getActiveCatchmentId(inputLocation) {
 }
 
 /**
+ * Canonical sub-catchment enum for Milestone 13 (#85 / #100).
+ * Used by ASSET_DEFINITIONS, telemetry_events, causal_changelog_events, and PATCH_PROFILES.
+ */
+export const CANONICAL_CATCHMENT_IDS = Object.freeze([
+  'tone',
+  'parrett',
+  'yeo_isle',
+  'sowy_ksd',
+  'estuary'
+]);
+
+/**
  * Dynamically loads catchment configuration by ID via API endpoint with file fallback.
  */
 export async function loadCatchmentConfig(catchmentId = 'somerset', fetchFn = globalThis.fetch) {
@@ -3579,12 +3591,36 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
  * Canonical Network Asset Definitions [RULE-ENT-01] [RULE-TAX-06]
  * Structured canonical definitions covering all 6 physical asset classes.
  */
+const GAUGE_ASSET_CATCHMENT_META = Object.freeze({
+  '52108': Object.freeze({ catchment_id: 'tone', driving_rainfall_zones: Object.freeze(['tone_upland']) }),
+  '52109': Object.freeze({ catchment_id: 'tone', driving_rainfall_zones: Object.freeze(['tone_upland']) }),
+  '52111': Object.freeze({ catchment_id: 'tone', driving_rainfall_zones: Object.freeze(['tone_upland']) }),
+  '52162': Object.freeze({ catchment_id: 'tone', driving_rainfall_zones: Object.freeze(['tone_upland']) }),
+  '52116': Object.freeze({ catchment_id: 'parrett', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52119': Object.freeze({ catchment_id: 'parrett', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52125': Object.freeze({ catchment_id: 'parrett', driving_rainfall_zones: Object.freeze(['parrett_upland', 'moors_lowland']) }),
+  '52120': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52121': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52117': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52112': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52113': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52130': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland']) }),
+  '52153': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['isle_upland']) }),
+  '52115': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['isle_upland']) }),
+  '52114': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['isle_upland']) }),
+  '52124': Object.freeze({ catchment_id: 'estuary', driving_rainfall_zones: Object.freeze(['parrett_upland', 'tone_upland', 'moors_lowland']) }),
+  'E9531': Object.freeze({ catchment_id: 'sowy_ksd', driving_rainfall_zones: Object.freeze(['moors_lowland', 'parrett_upland']) })
+});
+
 export const ASSET_DEFINITIONS = Object.freeze({
   // --- 1. ROADS ---
   cuts_road: Object.freeze({
     asset_type: 'road',
     asset_id: 'cuts_road',
     name: 'Cuts Road (East Lyng ↔ Athelney)',
+    catchment_id: 'tone',
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52127',
     crown_elevation_mAOD: 7.35,
     caution_elevation_mAOD: 7.00,
@@ -3606,6 +3642,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'muchelney_access',
     name: 'Muchelney Spine Road (Langport / Huish Episcopi ↔ Muchelney)',
+    catchment_id: 'yeo_isle',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland']),
+    tidal_boundary_station: '52163',
     primary_station: '52152',
     // [RULE-THRESH-01] EA Flood Warning 112WAFYPM ties road flooding around Muchelney
     // (Langport–Muchelney >7.30m, Long Load >7.86m, Thorney >7.93m, Drayton Law Lane >8.80m AOD)
@@ -3632,6 +3671,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'beer_wall_a372',
     name: 'A372 at Beer Wall / Greylake (Aller ↔ Othery)',
+    catchment_id: 'sowy_ksd',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52157',
     crown_elevation_mAOD: 8.00, // ⚠️ PENDING AS-BUILT HIGHWAYS SURVEY (>8.00m AOD)
     caution_elevation_mAOD: 7.30, // Culvert relief activation threshold into 4 box culverts
@@ -3650,6 +3692,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'new_road_curry',
     name: 'New Road (West Lyng ↔ North Curry)',
+    catchment_id: 'tone',
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52127',
     crown_elevation_mAOD: 7.10, // ⚠️ PENDING TOPOGRAPHIC SURVEY (Council gate closure stage)
     caution_elevation_mAOD: 6.20,
@@ -3668,6 +3713,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'a361_burrowbridge',
     name: 'A361 Corridor (East Lyng ↔ Burrowbridge)',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52158', // Baltmoor Wall / River Parrett at Burrowbridge
     secondary_station: '52127', // Curry Moor cascade
     crown_elevation_mAOD: 7.80, // ⚠️ PENDING AS-BUILT HIGHWAYS SURVEY (Baltmoor levee overtopping)
@@ -3687,6 +3735,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'bicknells_bridge_access',
     name: "Bicknell's Bridge & Huish Level (Langport ↔ Muchelney)",
+    catchment_id: 'yeo_isle',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland']),
+    tidal_boundary_station: '52163',
     primary_station: '52120',
     crown_elevation_mAOD: null,
     caution_elevation_mAOD: null,
@@ -3705,6 +3756,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'moorland_new_cut_road',
     name: 'New Cut & Moorland Access (Northmoor Polder)',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52159',
     crown_elevation_mAOD: 4.80, // ⚠️ PENDING TOPOGRAPHIC SURVEY (Deep storage retention)
     caution_elevation_mAOD: 3.80, // Basin alert stage
@@ -3723,6 +3777,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'road',
     asset_id: 'stan_moor_road',
     name: 'Stan Moor Road (Curload ↔ Athelney)',
+    catchment_id: 'tone',
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52118', // Hookbridge / River Tone
     secondary_station: '52127', // Curry Moor
     crown_elevation_mAOD: 7.30, // ⚠️ PENDING TOPOGRAPHIC SURVEY (Tone high bankfull stage)
@@ -3744,6 +3801,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'spillway',
     asset_id: 'hookbridge',
     name: 'Hookbridge Spillway',
+    catchment_id: 'tone',
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52118',
     crest_elevation_mAOD: 7.45,
     pre_spill_elevation_mAOD: 7.30,
@@ -3756,6 +3816,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'spillway',
     asset_id: 'baltmoor_wall',
     name: 'Baltmoor Wall Spillway',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52158',
     crest_elevation_mAOD: 7.80,
     pre_spill_elevation_mAOD: 7.65,
@@ -3766,6 +3829,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'spillway',
     asset_id: 'beer_wall',
     name: 'Beer Wall Spillway & Box Culverts',
+    catchment_id: 'sowy_ksd',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52157',
     crest_elevation_mAOD: 7.30,
     pre_spill_elevation_mAOD: 7.15,
@@ -3778,6 +3844,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'spillway',
     asset_id: 'allermoor_spillway',
     name: 'Allermoor Spillway',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland']),
+    tidal_boundary_station: '52163',
     primary_station: '52233',
     crest_elevation_mAOD: null,
     pre_spill_elevation_mAOD: null,
@@ -3799,6 +3868,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'polder',
     asset_id: 'curry_moor',
     name: 'Curry Moor Polder Basin',
+    catchment_id: 'tone',
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52127',
     floor_elevation_mAOD: HYDRO_THRESHOLDS.CURRY_MOOR.GROUND_MAOD,
     lead_pump_winter_mAOD: CANONICAL_PUMP_THRESHOLDS.currymoor_ps.winter.lead,
@@ -3816,6 +3888,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'polder',
     asset_id: 'northmoor',
     name: 'Northmoor Polder Basin',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52159',
     floor_elevation_mAOD: HYDRO_THRESHOLDS.NORTHMOOR.GROUND_MAOD,
     lead_pump_winter_mAOD: CANONICAL_PUMP_THRESHOLDS.saltmoor_ps.winter.lead,
@@ -3833,6 +3908,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'polder',
     asset_id: 'wet_moor',
     name: 'Wet Moor Polder Basin (Huish Episcopi / Muchelney)',
+    catchment_id: 'yeo_isle',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland']),
+    tidal_boundary_station: '52163',
     primary_station: null,
     secondary_station: null,
     receiving_river_station: '52120',
@@ -3856,6 +3934,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'polder',
     asset_id: 'west_sedgemoor',
     name: 'West Sedgemoor Polder Basin (SSSI Wet Grassland)',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: null,
     secondary_station: null,
     sump_measure_id: '52155-level-sump_level-i-15_min-mAOD',
@@ -3879,6 +3960,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'polder',
     asset_id: 'stanmoor',
     name: 'Stanmoor Polder Basin (Curry Moor Flank)',
+    catchment_id: 'tone',
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    tidal_boundary_station: '52163',
     primary_station: '52127',
     secondary_station: '52118',
     floor_elevation_mAOD: HYDRO_THRESHOLDS.STANMOOR.GROUND_MAOD,
@@ -3899,6 +3983,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'polder',
     asset_id: 'westonzoyland',
     name: 'Westonzoyland Polder Basin (Engine Rhyne)',
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['moors_lowland', 'parrett_upland']),
+    tidal_boundary_station: '52163',
     primary_station: null,
     secondary_station: null,
     nearest_context_station: '52159',
@@ -3922,6 +4009,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'tidal_gate',
     asset_id: 'dunball_outfall',
     name: 'Dunball Sea Outfall Clyse',
+    catchment_id: 'estuary',
+    driving_rainfall_zones: Object.freeze(['moors_lowland', 'parrett_upland', 'tone_upland']),
+    tidal_boundary_station: '52163',
     sea_station: '52163',
     inland_station: 'E9094',
     extended_tide_lock_seconds: 14 * 3600,
@@ -3937,6 +4027,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
     asset_type: 'sluice',
     asset_id: 'monks_leaze_clyse',
     name: "Monk's Leaze Clyse Intake",
+    catchment_id: 'parrett',
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland']),
+    tidal_boundary_station: '52163',
     upstream_station: '52233',
     downstream_station: '52234',
     verification_station: '52157',
@@ -3954,6 +4047,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
     ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531', '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125'].map(id => {
       const reg = STATION_REGISTRY[id];
       const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
+      const catchmentMeta = GAUGE_ASSET_CATCHMENT_META[id];
       return [
         id,
         Object.freeze({
@@ -3961,6 +4055,9 @@ export const ASSET_DEFINITIONS = Object.freeze({
           asset_id: id,
           name: reg?.name || id,
           station_id: id,
+          catchment_id: catchmentMeta.catchment_id,
+          driving_rainfall_zones: catchmentMeta.driving_rainfall_zones,
+          tidal_boundary_station: '52163',
           alert_elevation_mAOD: isRel ? null : (reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null),
           ...(isRel ? { alert_elevation_local_m: reg?.alert_level_local_m ?? null, stage_unit: reg?.stage_unit || 'm', is_relative_datum: true } : {}),
           deadband_alert: HYDRO_DEADBANDS.river_gauge
@@ -3968,6 +4065,132 @@ export const ASSET_DEFINITIONS = Object.freeze({
       ];
     })
   )
+});
+
+/**
+ * Resolves the canonical sub-catchment ID for any EA station or asset ID (#85).
+ *
+ * @param {string} stationOrAssetId
+ * @returns {string|null}
+ */
+export function resolveStationCatchmentId(stationOrAssetId) {
+  if (typeof stationOrAssetId !== 'string' || !stationOrAssetId.trim()) return null;
+  const id = stationOrAssetId.trim();
+  if (Object.prototype.hasOwnProperty.call(ASSET_DEFINITIONS, id) && ASSET_DEFINITIONS[id]?.catchment_id) {
+    return ASSET_DEFINITIONS[id].catchment_id;
+  }
+  if (id === '52124' || id === '52163' || id === '52106' || id === 'E72439') return 'estuary';
+  if (id === '52234' || id === 'E9094' || id === '52157') return 'sowy_ksd';
+  if (id === '52152') return 'yeo_isle';
+  if (id === '52155' || id === '52233' || id === '52158' || id === '52159') return 'parrett';
+  if (id === '52118' || id === '52127') return 'tone';
+
+  const reg = STATION_REGISTRY[id];
+  if (!reg) return null;
+  if (reg.catchment === 'tributaries') return 'yeo_isle';
+  return CANONICAL_CATCHMENT_IDS.includes(reg.catchment) ? reg.catchment : null;
+}
+
+/**
+ * Resolves canonical sub-catchment IDs for an EA Flood Area notation or legacy catchment tag (#85).
+ *
+ * @param {string} notationOrCatchment
+ * @returns {string[]}
+ */
+export function resolveTargetAreaCatchmentIds(notationOrCatchment) {
+  if (typeof notationOrCatchment !== 'string' || !notationOrCatchment.trim()) return [];
+  const raw = notationOrCatchment.trim();
+  const entry = Object.prototype.hasOwnProperty.call(EA_FLOOD_AREA_CATALOG, raw)
+    ? EA_FLOOD_AREA_CATALOG[raw]
+    : null;
+  const cat = String(entry?.catchment || raw).toLowerCase();
+  switch (cat) {
+    case 'tone': return ['tone'];
+    case 'parrett': return ['parrett'];
+    case 'yeo':
+    case 'yeo_isle': return ['yeo_isle'];
+    case 'sowy_ksd': return ['sowy_ksd'];
+    case 'estuary': return ['estuary'];
+    case 'parrett_isle':
+    case 'yeo_parrett': return ['yeo_isle', 'parrett'];
+    case 'tone_parrett': return ['tone', 'parrett'];
+    case 'parrett_estuary': return ['estuary', 'parrett'];
+    case 'levels_general': return ['parrett', 'sowy_ksd', 'yeo_isle', 'tone'];
+    case 'brue_sheppey': return ['somerset'];
+    default: return CANONICAL_CATCHMENT_IDS.includes(cat) ? [cat] : [];
+  }
+}
+
+/**
+ * Frozen "My Patch" community corridor profiles (#85).
+ */
+export const PATCH_PROFILES = Object.freeze({
+  muchelney: Object.freeze({
+    id: 'muchelney',
+    label: 'Muchelney & Thorney',
+    catchment_ids: Object.freeze(['yeo_isle', 'parrett']),
+    asset_ids: Object.freeze(['muchelney_access', 'bicknells_bridge_access', 'wet_moor', '52120', '52153', '52119']),
+    station_ids: Object.freeze(['52120', '52152', '52153', '52119', '52112', '52114']),
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland']),
+    raingauge_ids: Object.freeze(['52103', '52149', '52148', '52129']),
+    ea_target_areas: Object.freeze(['112FWFMTM10A', '112WAFYPM', '112WAFYPY', '112WAFTSSR']),
+    dashboard_card_ids: Object.freeze(['card-52120'])
+  }),
+  curry_moor_lyng: Object.freeze({
+    id: 'curry_moor_lyng',
+    label: 'Curry Moor & Lyng',
+    catchment_ids: Object.freeze(['tone']),
+    asset_ids: Object.freeze(['hookbridge', 'curry_moor', 'stanmoor', 'cuts_road', 'new_road_curry', 'stan_moor_road', '52162']),
+    station_ids: Object.freeze(['52118', '52127', '52162', '52109', '52108']),
+    driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
+    raingauge_ids: Object.freeze(['52100', '45168', '52101', '45232', 'E14620', '51126', '52147']),
+    ea_target_areas: Object.freeze(['112FWFCUR10A', '112FWFSTA10A', '112FWFTON30A', '112WAFTPM']),
+    dashboard_card_ids: Object.freeze(['card-52118', 'card-52127'])
+  }),
+  burrowbridge_moorland: Object.freeze({
+    id: 'burrowbridge_moorland',
+    label: 'Burrowbridge & Northmoor',
+    catchment_ids: Object.freeze(['parrett', 'tone']),
+    asset_ids: Object.freeze(['baltmoor_wall', 'northmoor', 'westonzoyland', 'a361_burrowbridge', 'moorland_new_cut_road', '52125']),
+    station_ids: Object.freeze(['52158', '52159', '52125', '52127', '52118']),
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'tone_upland', 'moors_lowland']),
+    raingauge_ids: Object.freeze(['52147', '52105', '52148', '52101']),
+    ea_target_areas: Object.freeze(['112FWFEAS10A', '112FWFSAL10A', '112FWTBRI03', '112WAFTPM']),
+    dashboard_card_ids: Object.freeze(['card-52158', 'card-52127'])
+  }),
+  langport_sowy: Object.freeze({
+    id: 'langport_sowy',
+    label: 'Langport, Sowy & Aller',
+    catchment_ids: Object.freeze(['parrett', 'sowy_ksd', 'yeo_isle']),
+    asset_ids: Object.freeze(['monks_leaze_clyse', 'allermoor_spillway', 'beer_wall', 'beer_wall_a372', 'west_sedgemoor', 'wet_moor', '52116', '52119', '52120', '52153']),
+    station_ids: Object.freeze(['52116', '52119', '52233', '52234', '52157', '52155', '52125', '52120', '52152', '52153']),
+    driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland', 'moors_lowland']),
+    raingauge_ids: Object.freeze(['52148', '52103', '52149', '52129', '52147', '52102']),
+    ea_target_areas: Object.freeze(['112FWFPAR20A', '112FWFPAR30A', '112WAFYPL']),
+    dashboard_card_ids: Object.freeze(['card-52233', 'card-52120'])
+  }),
+  taunton: Object.freeze({
+    id: 'taunton',
+    label: 'Taunton & Upper Tone',
+    catchment_ids: Object.freeze(['tone']),
+    asset_ids: Object.freeze(['52108', '52109', '52111', '52162']),
+    station_ids: Object.freeze(['52108', '52109', '52111', '52162']),
+    driving_rainfall_zones: Object.freeze(['tone_upland']),
+    raingauge_ids: Object.freeze(['52100', '45168', '52101', '45232', 'E14620', '51126']),
+    ea_target_areas: Object.freeze(['112WAFRTC', '112FWFTON30A']),
+    dashboard_card_ids: Object.freeze(['card-52118'])
+  }),
+  bridgwater_ksd: Object.freeze({
+    id: 'bridgwater_ksd',
+    label: 'Bridgwater, KSD & Dunball',
+    catchment_ids: Object.freeze(['estuary', 'sowy_ksd']),
+    asset_ids: Object.freeze(['dunball_outfall', '52124', 'E9531', 'beer_wall', 'beer_wall_a372']),
+    station_ids: Object.freeze(['52163', '52124', 'E9094', 'E9531', '52157']),
+    driving_rainfall_zones: Object.freeze(['moors_lowland', 'parrett_upland', 'tone_upland']),
+    raingauge_ids: Object.freeze(['52105', '52227', '52102']),
+    ea_target_areas: Object.freeze(['112FWTCOM02', '112WAFYPB', '112WAFBCR', '112WATSOM3', '112WAFYPL']),
+    dashboard_card_ids: Object.freeze(['card-52163', 'card-52233'])
+  })
 });
 
 /**
@@ -6618,11 +6841,11 @@ export const RAINGAUGE_PROVENANCE = Object.freeze({
  * under UI-COL-01/02) and life-safety flood alert red/amber.
  */
 export const PRECIPITATION_PALETTE = Object.freeze({
-  DRY: Object.freeze({ token: '--precip-0', hex: '#64748b', label: 'Dry' }),
-  LIGHT: Object.freeze({ token: '--precip-1', hex: '#818cf8', label: 'Light' }),
-  MODERATE: Object.freeze({ token: '--precip-2', hex: '#a5b4fc', label: 'Steady' }),
-  HEAVY: Object.freeze({ token: '--precip-3', hex: '#c084fc', label: 'Heavy' }),
-  TORRENTIAL: Object.freeze({ token: '--precip-4', hex: '#f0abfc', label: 'Intense' }),
+  DRY: Object.freeze({ token: '--precip-0', hex: '#334155', label: 'Dry' }),
+  LIGHT: Object.freeze({ token: '--precip-1', hex: '#6366f1', label: 'Light' }),
+  MODERATE: Object.freeze({ token: '--precip-2', hex: '#a78bfa', label: 'Steady' }),
+  HEAVY: Object.freeze({ token: '--precip-3', hex: '#f0abfc', label: 'Heavy' }),
+  TORRENTIAL: Object.freeze({ token: '--precip-4', hex: '#fdf4ff', label: 'Intense' }),
   CUMULATIVE_LINE: Object.freeze({ token: '--precip-sum', hex: '#e0e7ff', label: 'Cumulative Mass Curve' })
 });
 
@@ -6640,15 +6863,46 @@ export const RADAR_RATE_PALETTE = Object.freeze([
 
 /**
  * WCAG 2.1 AA / Luminance-Verified Multi-Day Soak Palette (--soak-0..4) for 30d/90d Rainfall History.
- * Sky Blue -> Ice Blue -> White, strictly scoped to rainfall.html history heatmaps.
+ * Unified 5-stop atmospheric Indigo -> Violet -> Orchid -> White-Orchid ramp (#334155..#fdf4ff),
+ * orthogonal to Estuarine Deep Blue (#0284c7, reserved for Dunball low-tide discharge).
  */
 export const DAILY_SOAK_PALETTE = Object.freeze([
   Object.freeze({ tier: 0, code: 'DRY', token: '--soak-0', hex: '#334155', label: 'Dry', daily_range: '<1', weekly_range: '<5' }),
-  Object.freeze({ tier: 1, code: 'DAMP', token: '--soak-1', hex: '#0284c7', label: 'Damp', daily_range: '1–10', weekly_range: '5–25' }),
-  Object.freeze({ tier: 2, code: 'WET', token: '--soak-2', hex: '#0ea5e9', label: 'Wet', daily_range: '10–25', weekly_range: '25–50' }),
-  Object.freeze({ tier: 3, code: 'VERY_WET', token: '--soak-3', hex: '#7dd3fc', label: 'Very wet', daily_range: '25–50', weekly_range: '50–100' }),
-  Object.freeze({ tier: 4, code: 'EXTREME', token: '--soak-4', hex: '#f0f9ff', label: 'Extreme', daily_range: '50+', weekly_range: '100+' })
+  Object.freeze({ tier: 1, code: 'DAMP', token: '--soak-1', hex: '#6366f1', label: 'Damp', daily_range: '1–10', weekly_range: '5–25' }),
+  Object.freeze({ tier: 2, code: 'WET', token: '--soak-2', hex: '#a78bfa', label: 'Wet', daily_range: '10–20', weekly_range: '25–50' }),
+  Object.freeze({ tier: 3, code: 'VERY_WET', token: '--soak-3', hex: '#f0abfc', label: 'Very wet', daily_range: '20–35', weekly_range: '50–100' }),
+  Object.freeze({ tier: 4, code: 'EXTREME', token: '--soak-4', hex: '#fdf4ff', label: 'Extreme', daily_range: '35+', weekly_range: '100+' })
 ]);
+
+/**
+ * Classifies daily rainfall accumulation (mm/day) into 0..4 soak tiers [RULE-SSOT-01].
+ * Thresholds: <1 (0), 1–<10 (1), 10–<20 (2), 20–<35 (3), >=35 (4).
+ *
+ * @param {number|null|undefined} dailyMm
+ * @returns {0|1|2|3|4}
+ */
+export function classifyDailySoakTier(dailyMm) {
+  if (typeof dailyMm !== 'number' || !Number.isFinite(dailyMm) || dailyMm < 1.0) return 0;
+  if (dailyMm < 10.0) return 1;
+  if (dailyMm < 20.0) return 2;
+  if (dailyMm < 35.0) return 3;
+  return 4;
+}
+
+/**
+ * Classifies weekly rainfall accumulation (mm/week) into 0..4 soak tiers [RULE-SSOT-01].
+ * Thresholds: <5 (0), 5–<25 (1), 25–<50 (2), 50–<100 (3), >=100 (4).
+ *
+ * @param {number|null|undefined} weeklyMm
+ * @returns {0|1|2|3|4}
+ */
+export function classifyWeeklySoakTier(weeklyMm) {
+  if (typeof weeklyMm !== 'number' || !Number.isFinite(weeklyMm) || weeklyMm < 5.0) return 0;
+  if (weeklyMm < 25.0) return 1;
+  if (weeklyMm < 50.0) return 2;
+  if (weeklyMm < 100.0) return 3;
+  return 4;
+}
 
 /**
  * Canonical Somerset Catchment Zones for Spatial Precipitation Aggregation.
@@ -8050,6 +8304,7 @@ export const API30_REGIMES = Object.freeze({
     icon: '🌧️',
     color_hex: PRECIPITATION_PALETTE.HEAVY.hex,
     color_token: PRECIPITATION_PALETTE.HEAVY.token,
+    text_color_hex: '#3b0764',
     badge_class: 'sponge-saturated'
   }),
   WATERLOGGED: Object.freeze({
@@ -8060,6 +8315,7 @@ export const API30_REGIMES = Object.freeze({
     icon: '🌊',
     color_hex: PRECIPITATION_PALETTE.TORRENTIAL.hex,
     color_token: PRECIPITATION_PALETTE.TORRENTIAL.token,
+    text_color_hex: '#3b0764',
     badge_class: 'sponge-waterlogged'
   }),
   COLD_START: Object.freeze({

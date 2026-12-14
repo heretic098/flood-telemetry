@@ -225,6 +225,51 @@ export const radarBlockSchema = object({
   forecast: optional(nullable(object({})))
 });
 
+export const dailyGaugeHistoryEntrySchema = object({
+  date: string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }),
+  mean_mm: nullable(number({ min: 0 })),
+  soak_tier: nullable(number({ min: 0, max: 4, integer: true })),
+  reporting_gauges: number({ min: 0, integer: true }),
+  total_gauges: number({ min: 0, integer: true }),
+  peak_1h_mm: nullable(number({ min: 0 })),
+  peak_1h_station_id: nullable(string({ minLength: 1 })),
+  peak_1h_station: nullable(string({ minLength: 1 })),
+  peak_1h_at: nullable(isoDate({ allowSqlite: true })),
+  max_gauge_mm: nullable(number({ min: 0 })),
+  max_gauge_station_id: nullable(string({ minLength: 1 })),
+  max_gauge_station: nullable(string({ minLength: 1 })),
+  has_heavy_burst: boolean(),
+  burst_tier: nullable(enumValues(['NONE', 'HEAVY', 'TORRENTIAL']))
+});
+
+export const weeklyGaugeHistoryEntrySchema = object({
+  week_start: string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }),
+  week_end: string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }),
+  mean_mm: nullable(number({ min: 0 })),
+  soak_tier: nullable(number({ min: 0, max: 4, integer: true })),
+  wet_days: number({ min: 0, max: 7, integer: true }),
+  reporting_gauges: number({ min: 0, integer: true }),
+  total_gauges: number({ min: 0, integer: true }),
+  peak_1h_mm: nullable(number({ min: 0 })),
+  peak_1h_station_id: nullable(string({ minLength: 1 })),
+  peak_1h_station: nullable(string({ minLength: 1 })),
+  peak_1h_at: nullable(isoDate({ allowSqlite: true })),
+  max_gauge_mm: nullable(number({ min: 0 })),
+  max_gauge_station_id: nullable(string({ minLength: 1 })),
+  max_gauge_station: nullable(string({ minLength: 1 })),
+  has_heavy_burst: boolean(),
+  burst_tier: nullable(enumValues(['NONE', 'HEAVY', 'TORRENTIAL']))
+});
+
+export const gaugePeriodTotalSchema = object({
+  mean_7d_mm: number({ min: 0 }),
+  mean_30d_mm: number({ min: 0 }),
+  mean_90d_mm: number({ min: 0 }),
+  wet_days_30d: number({ min: 0, max: 30, integer: true }),
+  wet_days_90d: number({ min: 0, max: 91, integer: true }),
+  total_gauges: optional(number({ min: 0, integer: true }))
+});
+
 export const apiRainfallSchema = object({
   status: string({ pattern: /^ok$/ }),
   source: optional(string({ minLength: 1 })),
@@ -245,6 +290,24 @@ export const apiRainfallSchema = object({
     moors_lowland: rainfallCatchmentSchema
   }),
   stations: array(rainfallStationSchema),
+  gauge_history_30d: optional(object({
+    tone_upland: array(dailyGaugeHistoryEntrySchema),
+    parrett_upland: array(dailyGaugeHistoryEntrySchema),
+    isle_upland: array(dailyGaugeHistoryEntrySchema),
+    moors_lowland: array(dailyGaugeHistoryEntrySchema)
+  })),
+  gauge_history_90d_weekly: optional(object({
+    tone_upland: array(weeklyGaugeHistoryEntrySchema),
+    parrett_upland: array(weeklyGaugeHistoryEntrySchema),
+    isle_upland: array(weeklyGaugeHistoryEntrySchema),
+    moors_lowland: array(weeklyGaugeHistoryEntrySchema)
+  })),
+  gauge_period_totals: optional(object({
+    tone_upland: gaugePeriodTotalSchema,
+    parrett_upland: gaugePeriodTotalSchema,
+    isle_upland: gaugePeriodTotalSchema,
+    moors_lowland: gaugePeriodTotalSchema
+  })),
   radar: optional(nullable(radarBlockSchema)),
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
@@ -388,6 +451,40 @@ export function validateApiRainfallPayload(payload) {
   if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {
     errors.push(...validateSoilGroundwaterContext(payload.soil_groundwater_context, 'api_rainfall.soil_groundwater_context').errors);
   }
+
+  const checkGaugeHistoryEntries = (historyMap, label, checkMeanLeqMax) => {
+    if (!historyMap || typeof historyMap !== 'object') return;
+    for (const zoneId of CANONICAL_RAINFALL_CATCHMENT_IDS) {
+      const entries = historyMap[zoneId];
+      if (!Array.isArray(entries)) continue;
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (!entry || typeof entry !== 'object') continue;
+        const p = `api_rainfall.${label}.${zoneId}[${i}]`;
+        if (typeof entry.reporting_gauges === 'number' && typeof entry.total_gauges === 'number' &&
+            entry.reporting_gauges > entry.total_gauges) {
+          errors.push(`${p}: reporting_gauges (${entry.reporting_gauges}) exceeds total_gauges (${entry.total_gauges})`);
+        }
+        if (entry.mean_mm === null) {
+          if (entry.soak_tier !== null) errors.push(`${p}: soak_tier must be null when mean_mm is null`);
+          if (entry.reporting_gauges !== 0) errors.push(`${p}: reporting_gauges must be 0 when mean_mm is null`);
+          if (entry.peak_1h_mm !== null) errors.push(`${p}: peak_1h_mm must be null when mean_mm is null`);
+          if (entry.max_gauge_mm !== null) errors.push(`${p}: max_gauge_mm must be null when mean_mm is null`);
+        }
+        if (typeof entry.peak_1h_mm === 'number' && typeof entry.max_gauge_mm === 'number' &&
+            entry.peak_1h_mm > entry.max_gauge_mm + 0.1) {
+          errors.push(`${p}: peak_1h_mm (${entry.peak_1h_mm}) exceeds max_gauge_mm (${entry.max_gauge_mm}) + 0.1`);
+        }
+        if (checkMeanLeqMax && typeof entry.mean_mm === 'number' && typeof entry.max_gauge_mm === 'number' &&
+            entry.mean_mm > entry.max_gauge_mm + 0.1) {
+          errors.push(`${p}: mean_mm (${entry.mean_mm}) exceeds max_gauge_mm (${entry.max_gauge_mm}) + 0.1`);
+        }
+      }
+    }
+  };
+
+  checkGaugeHistoryEntries(payload.gauge_history_30d, 'gauge_history_30d', true);
+  checkGaugeHistoryEntries(payload.gauge_history_90d_weekly, 'gauge_history_90d_weekly', false);
 
   // Deep recursive ban on volumetric discharge keys [RULE-CALC-01]
   const forbiddenErrors = assertNoForbiddenKeys(payload, RAINFALL_FORBIDDEN_CALC_KEYS, 'api_rainfall');

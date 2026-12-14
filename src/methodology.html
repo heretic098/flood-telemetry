@@ -691,6 +691,15 @@
           <li><strong>Zero Downstream Peak Predictions:</strong> Never predicts downstream peak water levels (<code>mAOD</code>) or river flow rates; every active transit and archive note carries an inline <strong>(not a flood forecast)</strong> disclosure.</li>
         </ul>
       </div>
+
+      <div class="equation-card" id="changelog-mypatch-bursts">
+        <h4>🧭 J. My Patch Filtering, Causal Changelog Ledger &amp; 1h Burst Pips</h4>
+        <ul class="doc-list">
+          <li><strong>My Patch Corridor Profiles (<code>PATCH_PROFILES</code>):</strong> Residents can scope Overview cards, the 24h/7d timeline, and plain-text <em>Copy Update (24h)</em> exports via stateless <code>?patch=&lt;id&gt;</code> URL parameters and <code>localStorage</code> across six Somerset sub-areas (<code>muchelney</code>, <code>curry_moor_lyng</code>, <code>burrowbridge_moorland</code>, <code>langport_sowy</code>, <code>taunton</code>, <code>bridgwater_ksd</code>) plus <em>All Somerset</em>. <em>Copy Update</em> exports pure OGL v3.0 Environment Agency observations and <em>Hedley Byrne</em> notices (strictly excluding Met Office CC BY-SA 4.0 radar).</li>
+          <li><strong>24h / 7d / Archive Changelog &amp; 6 Classifications (<code>causal_changelog_events</code>):</strong> Preserves strict entity-state isolation on <code>telemetry_events</code> while recording append-only transitions across 5 backend classes (<code>precursor</code>, <code>ea_warning</code>, <code>asset_state</code>, <code>context</code>, <code>ops_health</code>) and 6 plain-English UI filters: <em>All Activity</em>, <em>Leading Indicators</em>, <em>EA Alerts &amp; Warnings</em>, <em>Pumps</em> (polder basins), <em>Roads, Spillways &amp; Gates</em>, and <em>Background Context</em>. Windowed responses partition strictly into <em>Still Active</em>, <em>Opened</em>, and <em>Closed</em> with zero double-counting, and collapsible <em>Upstream Context (Prior 24&ndash;72h)</em> drawers query <code>/api/events/trail</code> with an explicit non-causal disclosure.</li>
+          <li><strong>Unified 5-Stop Precipitation Scale &amp; 1h Burst Pips (<code>DAILY_SOAK_PALETTE</code>):</strong> Live 1 km radar, 30d/90d history tiles, and <code>API_30</code> regimes share a single orthogonal Indigo&ndash;Violet&ndash;Orchid ramp (<code>#334155</code>, <code>#6366f1</code>, <code>#a78bfa</code>, <code>#f0abfc</code>, <code>#fdf4ff</code>) with zero semantic collision against estuarine blue (<code>#0284c7</code>) or river safety alerts. Daily EA gauge tiles use <code>classifyDailySoakTier()</code> thresholds (<code>&lt;1</code>, <code>1&ndash;10</code>, <code>10&ndash;20</code>, <code>20&ndash;35</code>, <code>35+ mm/day</code>), track sliding 60-minute raw tipping-bucket peaks (<code>peak_1h_mm</code>), and overlay a high-contrast corner pip whenever <code>peak_1h_mm &ge; 5.0 mm/h</code> without masking offline/null gauges as <code>0.0 mm</code>.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Section 5: Dynamic Spillway Crest Tracking & Future Innovations -->

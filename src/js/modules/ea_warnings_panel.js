@@ -207,6 +207,116 @@ function closeEAWarningsDialog(dialog) {
   dialog.classList.remove('open');
 }
 
+export const UPSTREAM_CONTEXT_CAVEAT = 'Observed chronological sequence only (prior 24–72h) — not a runoff model, flood forecast, or official EA causal attribution.';
+
+function formatTrailStepTimestamp(isoStr) {
+  if (!isoStr) return 'Time N/A';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return String(isoStr);
+  try {
+    return `${d.toLocaleString('en-GB', {
+      timeZone: 'UTC',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    })} GMT`;
+  } catch {
+    return d.toISOString();
+  }
+}
+
+/**
+ * Renders the inner HTML for a collapsible Upstream Context <details> block from /api/events/trail.
+ *
+ * @param {object|null|undefined} payload
+ * @returns {{ summaryText: string, bodyHtml: string }}
+ */
+export function buildUpstreamTrailBodyHtml(payload) {
+  if (!payload || typeof payload !== 'object') {
+    return {
+      summaryText: 'Upstream Context (Prior 24–72h)',
+      bodyHtml: `<p class="upstream-context-status">Unable to load upstream context right now.</p><p class="upstream-context-caveat">${escapeHTML(UPSTREAM_CONTEXT_CAVEAT)}</p>`
+    };
+  }
+  if (payload.is_monitored_catchment === false) {
+    return {
+      summaryText: 'Upstream Context (Prior 24–72h) — Unmonitored Catchment',
+      bodyHtml: `<p class="upstream-context-note">${escapeHTML(payload.note || 'River gauges for this EA area are not yet tracked on this dashboard.')}</p><p class="upstream-context-caveat">${escapeHTML(payload.caveat || UPSTREAM_CONTEXT_CAVEAT)}</p>`
+    };
+  }
+  const steps = Array.isArray(payload.steps) ? payload.steps : [];
+  const count = steps.length;
+  const obsWord = count === 1 ? 'observation' : 'observations';
+  const summaryText = `Upstream Context (Prior 24–72h) — ${count} prior ${obsWord}`;
+  const caveatText = payload.caveat || UPSTREAM_CONTEXT_CAVEAT;
+
+  if (count === 0) {
+    return {
+      summaryText,
+      bodyHtml: `
+        <p class="upstream-context-note">No prior 24–72h precursor surges, rain bursts, or upstream transitions recorded for this catchment.</p>
+        <p class="upstream-context-caveat">${escapeHTML(caveatText)}</p>
+      `
+    };
+  }
+
+  const listHtml = steps.map((step) => {
+    const ts = formatTrailStepTimestamp(step?.started_at || step?.occurred_at);
+    const summary = step?.summary_text || step?.label || `${step?.asset_id || step?.station_id || 'Observation'} ${step?.to_state || ''}`.trim();
+    return `<li class="upstream-context-step"><span class="upstream-context-step-time">${escapeHTML(ts)}</span><span>${escapeHTML(summary)}</span></li>`;
+  }).join('');
+
+  return {
+    summaryText,
+    bodyHtml: `
+      <ol class="upstream-context-list">${listHtml}</ol>
+      <p class="upstream-context-caveat">${escapeHTML(caveatText)}</p>
+    `
+  };
+}
+
+/**
+ * Lazily fetches /api/events/trail on <details> toggle and populates summary + body safely.
+ *
+ * @param {HTMLElement} detailsEl
+ * @param {{ stationId?: string|null, area?: string|null, hours?: number }} opts
+ */
+export async function loadUpstreamContextIntoDetails(detailsEl, opts = {}) {
+  if (!detailsEl || detailsEl.dataset?.trailLoaded === 'true' || detailsEl.dataset?.trailLoading === 'true') {
+    return;
+  }
+  const stationId = opts.stationId ? String(opts.stationId).trim() : '';
+  const area = opts.area ? String(opts.area).trim() : '';
+  if (!stationId && !area) return;
+
+  const hours = Number.isFinite(Number(opts.hours)) ? Number(opts.hours) : 72;
+  const qs = new URLSearchParams({ hours: String(hours) });
+  if (area) qs.set('area', area);
+  else if (stationId) qs.set('station_id', stationId);
+
+  const summaryEl = detailsEl.querySelector?.('.upstream-context-summary');
+  const bodyEl = detailsEl.querySelector?.('.upstream-context-body');
+  if (!bodyEl) return;
+
+  detailsEl.dataset.trailLoading = 'true';
+  bodyEl.innerHTML = '<p class="upstream-context-status">Loading prior 24–72h observations…</p>';
+  try {
+    const res = await fetch(`/api/events/trail?${qs.toString()}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    const { summaryText, bodyHtml } = buildUpstreamTrailBodyHtml(payload);
+    if (summaryEl) summaryEl.textContent = summaryText;
+    bodyEl.innerHTML = bodyHtml;
+    detailsEl.dataset.trailLoaded = 'true';
+  } catch {
+    bodyEl.innerHTML = `<p class="upstream-context-status">Unable to load upstream context right now.</p><p class="upstream-context-caveat">${escapeHTML(UPSTREAM_CONTEXT_CAVEAT)}</p>`;
+  } finally {
+    delete detailsEl.dataset.trailLoading;
+  }
+}
+
 function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
   if (!bodyEl) return;
 
@@ -283,6 +393,15 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
       </a>
     `).join('');
 
+    const upstreamContextHtml = (!isUnmonitored && notation) ? `
+      <details class="ea-upstream-context" data-trail-area="${escapeAttr(notation)}">
+        <summary class="upstream-context-summary">Upstream Context (Prior 24–72h)</summary>
+        <div class="upstream-context-body">
+          <p class="upstream-context-status">Expand to load prior 24–72h upstream observations.</p>
+        </div>
+      </details>
+    ` : '';
+
     return `
       <article class="ea-warning-item ${pres.tierClass}${isFocused ? ' ea-warning-focused' : ''}">
         <div class="ea-warning-item-header">
@@ -309,6 +428,7 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
           <p class="ea-warning-verbatim">${escapeHTML(w.narrative || w.message || 'No additional briefing text issued by the Environment Agency.')}</p>
         </div>
         ${historyHtml}
+        ${upstreamContextHtml}
         ${(cardChipsHtml || roadChipsHtml) ? `
           <div class="ea-warning-links-row" aria-label="Affected Catchment Cards and Road Corridors">
             ${cardChipsHtml}
@@ -318,6 +438,16 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
       </article>
     `;
   }).join('');
+
+  bodyEl.querySelectorAll?.('.ea-upstream-context[data-trail-area]')?.forEach((detailsEl) => {
+    detailsEl.addEventListener?.('toggle', () => {
+      if (detailsEl.open) {
+        loadUpstreamContextIntoDetails(detailsEl, {
+          area: detailsEl.getAttribute('data-trail-area')
+        });
+      }
+    });
+  });
 }
 
 /**

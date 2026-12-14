@@ -520,7 +520,7 @@ test('UI rendering: renderEventsTimeline escapes XSS payloads, renders >=44px fi
   };
 
   try {
-    const { renderEventsTimeline } = await import(`../src/js/app.js?issue91ui=${Date.now()}`);
+    const { renderEventsTimeline, getTimelineItemCategory, normalizePatchId } = await import(`../src/js/app.js?issue91ui=${Date.now()}`);
     const timelineEl = renderEventsTimeline([
       {
         id: 'ea-1-raised-0',
@@ -557,13 +557,35 @@ test('UI rendering: renderEventsTimeline escapes XSS payloads, renders >=44px fi
 
     assert.ok(timelineEl.innerHTML.includes('role="toolbar"'));
     assert.ok(timelineEl.innerHTML.includes('All Activity'));
+    assert.ok(timelineEl.innerHTML.includes('Leading Indicators'));
     assert.ok(timelineEl.innerHTML.includes('EA Alerts &amp; Warnings'));
-    assert.ok(timelineEl.innerHTML.includes('Physical Assets'));
+    assert.ok(timelineEl.innerHTML.includes('Pumps'));
+    assert.ok(timelineEl.innerHTML.includes('Roads, Spillways &amp; Gates'));
+    assert.ok(timelineEl.innerHTML.includes('Background Context'));
+    assert.ok(!timelineEl.innerHTML.includes('Physical Assets'), 'Legacy "Physical Assets" label must be retired');
+    assert.ok(timelineEl.innerHTML.includes('Last 24h'));
+    assert.ok(timelineEl.innerHTML.includes('Last 7d'));
+    assert.ok(timelineEl.innerHTML.includes('Archive'));
+    assert.ok(timelineEl.innerHTML.includes('id="timeline-summary-strip"'));
     assert.ok(timelineEl.innerHTML.includes('OBSERVED STAGE RATE'));
     assert.ok(timelineEl.innerHTML.includes('(not a flood forecast)'), 'Precursor card must display inline non-forecast qualifier');
     assert.ok(timelineEl.innerHTML.includes('River Brue &amp; Sheppey gauges not yet tracked on this dashboard'));
     assert.ok(!timelineEl.innerHTML.includes('<script>alert("xss")</script>'), 'Raw <script> tag must be HTML-escaped');
     assert.ok(timelineEl.innerHTML.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'));
+
+    // Quiet-day empty timeline always renders honest copy & 0 EVENTS
+    const emptyEl = renderEventsTimeline([]);
+    assert.ok(emptyEl.innerHTML.includes('0 EVENTS'));
+    assert.ok(emptyEl.innerHTML.includes('No monitored threshold crossings or EA flood warning changes'));
+
+    // Category mapping & My Patch validator
+    assert.equal(getTimelineItemCategory({ event_class: 'precursor' }), 'leading');
+    assert.equal(getTimelineItemCategory({ event_class: 'ea_warning' }), 'ea');
+    assert.equal(getTimelineItemCategory({ event_class: 'asset_state', asset_type: 'polder' }), 'pumps');
+    assert.equal(getTimelineItemCategory({ event_class: 'asset_state', asset_type: 'road' }), 'roads_gates');
+    assert.equal(getTimelineItemCategory({ event_class: 'context' }), 'context');
+    assert.equal(normalizePatchId('curry_moor_lyng'), 'curry_moor_lyng');
+    assert.equal(normalizePatchId('__proto__'), 'all');
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;

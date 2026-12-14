@@ -1425,7 +1425,13 @@ export function buildDunballTideLock({
 
   const tailSurgeThresh = constants.dun_tr.storm_tail?.surge_m ?? 0.35;
   const tailExtraH = constants.dun_tr.storm_tail?.extra_h ?? 2.5;
-  let stormTail = { widened: false, extra_uncertainty_h: 0, reason: null };
+  const roundedObservedSkew = observedTailSkew !== null ? round(observedTailSkew, 3) : null;
+  let stormTail = {
+    widened: false,
+    extra_uncertainty_h: 0,
+    observed_skew_m: roundedObservedSkew,
+    reason: null
+  };
 
   if (observedTailSkew !== null && observedTailSkew >= tailSurgeThresh && tailExtraH > 0) {
     for (const d of days) {
@@ -1437,6 +1443,7 @@ export function buildDunballTideLock({
       stormTail = {
         widened: true,
         extra_uncertainty_h: tailExtraH,
+        observed_skew_m: roundedObservedSkew,
         reason: 'Coastal surge tail >= 0.35 m observed; closures may run longer than astronomical prediction'
       };
     } else {

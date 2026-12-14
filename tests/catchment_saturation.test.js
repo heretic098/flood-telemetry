@@ -128,9 +128,11 @@ test('API_30 SSOT config & 4-tier regime boundaries (<25 DRY, 25..<50 MOIST, 50.
   assert.equal(classifyApi30Regime(69.9).code, 'SATURATED');
   assert.equal(classifyApi30Regime(70.0).code, 'WATERLOGGED');
   assert.equal(classifyApi30Regime(93.1).code, 'WATERLOGGED');
-  assert.equal(API30_REGIMES.MOIST.color_hex, '#818cf8');
-  assert.equal(API30_REGIMES.SATURATED.color_hex, '#c084fc');
-  assert.equal(API30_REGIMES.WATERLOGGED.color_hex, '#f0abfc');
+  assert.equal(API30_REGIMES.DRY.color_hex, '#334155');
+  assert.equal(API30_REGIMES.MOIST.color_hex, '#6366f1');
+  assert.equal(API30_REGIMES.SATURATED.color_hex, '#f0abfc');
+  assert.equal(API30_REGIMES.WATERLOGGED.color_hex, '#fdf4ff');
+  assert.equal(API30_REGIMES.WATERLOGGED.text_color_hex, '#3b0764');
 });
 
 test('API_30 uses equal 4-zone mean (Basin_4z) rather than unweighted 14-gauge average', () => {
@@ -441,9 +443,9 @@ test('UI rendering: Overview banner link, de-scattered #card-rainfall, and unifi
   assert.match(s3Html, /wetness-meter-marker/);
   assert.equal((s3Html.match(/30d Rain: Heavy · 62\.2 mm/g) || []).length, 4, 'All 4 catchment rows in #history-soak-matrix must show weighted rain pill');
   assert.match(s3Html, /class="history-api30-svg"/);
-  assert.match(s3Html, /stroke="#818cf8"/);
-  assert.match(s3Html, /stroke="#c084fc"/);
+  assert.match(s3Html, /stroke="#6366f1"/);
   assert.match(s3Html, /stroke="#f0abfc"/);
+  assert.match(s3Html, /stroke="#fdf4ff"/);
   assert.equal((s3Html.match(/class="history-api30-col"/g) || []).length, 30, 'Must render 30 aligned daily curve columns');
 
   // Left: UKCEH COSMOS-UK

@@ -17,9 +17,18 @@ import {
   sanitizeStageValue,
   computeStageRates,
   computeTrendVector,
-  getEAFloodAreaMonitoringMeta
+  getEAFloodAreaMonitoringMeta,
+  resolveTargetAreaCatchmentIds
 } from './hydro_engine.js';
 import { buildStationReadingsMap } from './event_manager.js';
+import {
+  appendCausalChangelogStep,
+  buildContextSnapshot,
+  hasCausalChangelogTables,
+  mapEASeverityToNormalized,
+  toUtcIso,
+  upsertEpisodeState
+} from './causal_episodes.js';
 import { validateEAWarningsIngestPayload } from './contracts/ea_warnings_schema.js';
 import { formatTimeSpan } from './modules/dom_utils.js';
 
@@ -278,6 +287,7 @@ export async function pollAndProcessEAWarnings(
 
     let processedCount = 0;
     let clearedCount = 0;
+    const hasChangelog = hasCausalChangelogTables(db);
 
     db.transaction(() => {
       // 1. Process active warnings from EA feed
@@ -297,13 +307,17 @@ export async function pollAndProcessEAWarnings(
         const eaSeverityChanged = eaItem.timeSeverityChanged || null;
         const eaMessageChanged = eaItem.timeMessageChanged || null;
         const associatedRoads = JSON.stringify(EA_FLOOD_AREA_CATALOG[notation].associated_roads || []);
+        const areaCatchmentId = resolveTargetAreaCatchmentIds(notation)[0] || 'somerset';
+        const areaPrimaryStation = EA_FLOOD_AREA_CATALOG[notation].primary_gauges?.[0] || null;
+        const primarySnap = areaPrimaryStation ? currentSnapshot.stations?.[areaPrimaryStation] : null;
+        const dunballSnap = currentSnapshot.stations?.['52163'] || null;
 
         if (!activeDb) {
           // OPEN new warning event: trigger_snapshot_json is permanently set
           const initialHistory = [
             buildHistorySnapshotEntry('raised', eaRaised, severityLevel, severityLabel, narrative, currentSnapshot)
           ];
-          db.prepare(`
+          const insertInfo = db.prepare(`
             INSERT INTO ea_warning_events (
               warning_id, target_area_notation, area_name,
               severity_level, severity_label, time_raised,
@@ -326,6 +340,52 @@ export async function pollAndProcessEAWarnings(
             JSON.stringify(initialHistory)
           );
           processedCount++;
+
+          if (hasChangelog) {
+            const newId = Number(insertInfo.lastInsertRowid);
+            const raisedIso = toUtcIso(eaRaised) || toUtcIso(nowMs);
+            const episodeKey = `ea:${notation}`;
+            const instanceKey = `ea:${notation}:${newId}`;
+            const normSev = mapEASeverityToNormalized(severityLevel);
+            appendCausalChangelogStep(db, {
+              occurred_at: raisedIso,
+              started_at: raisedIso,
+              catchment_id: areaCatchmentId,
+              station_id: areaPrimaryStation,
+              asset_id: notation,
+              event_class: 'ea_warning',
+              normalized_severity: normSev,
+              transition_type: 'RAISED',
+              episode_key: episodeKey,
+              episode_instance_key: instanceKey,
+              from_state: null,
+              to_state: severityLabel,
+              summary_text: `EA ${severityLabel} issued — ${EA_FLOOD_AREA_CATALOG[notation].name} [${notation}]`,
+              context_snapshot: buildContextSnapshot({
+                db,
+                occurred_at: raisedIso,
+                catchment_id: areaCatchmentId,
+                station_id: areaPrimaryStation,
+                stage_mAOD: primarySnap?.stage_mAOD ?? null,
+                rate_1h_mh: primarySnap?.rate_1h_mh ?? null,
+                rate_3h_mh: primarySnap?.rate_3h_mh ?? null,
+                dunball_sea_mAOD: dunballSnap?.stage_mAOD ?? null
+              })
+            });
+            upsertEpisodeState(db, {
+              episode_key: episodeKey,
+              active_instance_key: instanceKey,
+              event_class: 'ea_warning',
+              catchment_id: areaCatchmentId,
+              station_id: areaPrimaryStation,
+              asset_id: notation,
+              is_active: 1,
+              current_state: severityLabel,
+              normalized_severity: normSev,
+              started_at: raisedIso,
+              last_transition_at: raisedIso
+            });
+          }
         } else {
           // UPDATE existing active event: trigger_snapshot_json remains untouched!
           const catalogName = EA_FLOOD_AREA_CATALOG[notation].name;
@@ -345,11 +405,12 @@ export async function pollAndProcessEAWarnings(
                 parseSnapshotJsonSafe(activeDb.trigger_snapshot_json)
               ));
             }
+            let snapTs = null;
             if (isSeverityChanged || isNarrativeChanged) {
               const eventType = isSeverityChanged
                 ? (severityLevel < activeDb.severity_level ? 'escalated' : 'updated')
                 : 'updated';
-              const snapTs = isSeverityChanged
+              snapTs = isSeverityChanged
                 ? (eaSeverityChanged || eaMessageChanged || new Date(nowMs).toISOString())
                 : (eaMessageChanged || eaSeverityChanged || new Date(nowMs).toISOString());
               history.push(buildHistorySnapshotEntry(
@@ -388,6 +449,59 @@ export async function pollAndProcessEAWarnings(
               activeDb.id
             );
             processedCount++;
+
+            if (hasChangelog && (isSeverityChanged || isNarrativeChanged)) {
+              const occurredIso = toUtcIso(snapTs) || toUtcIso(nowMs);
+              const startedIso = toUtcIso(activeDb.time_raised) || occurredIso;
+              const episodeKey = `ea:${notation}`;
+              const instanceKey = `ea:${notation}:${activeDb.id}`;
+              const normSev = mapEASeverityToNormalized(severityLevel);
+              const transitionType = isSeverityChanged
+                ? (severityLevel < activeDb.severity_level ? 'ESCALATE' : 'DEESCALATE')
+                : 'UPDATED';
+              const summaryText = isSeverityChanged
+                ? `EA ${severityLabel} (${transitionType === 'ESCALATE' ? 'escalated' : 'de-escalated'} from ${activeDb.severity_label}) — ${catalogName} [${notation}]`
+                : `EA ${severityLabel} narrative updated — ${catalogName} [${notation}]`;
+
+              appendCausalChangelogStep(db, {
+                occurred_at: occurredIso,
+                started_at: startedIso,
+                catchment_id: areaCatchmentId,
+                station_id: areaPrimaryStation,
+                asset_id: notation,
+                event_class: 'ea_warning',
+                normalized_severity: normSev,
+                transition_type: transitionType,
+                episode_key: episodeKey,
+                episode_instance_key: instanceKey,
+                from_state: activeDb.severity_label,
+                to_state: severityLabel,
+                summary_text: summaryText,
+                context_snapshot: buildContextSnapshot({
+                  db,
+                  occurred_at: occurredIso,
+                  catchment_id: areaCatchmentId,
+                  station_id: areaPrimaryStation,
+                  stage_mAOD: primarySnap?.stage_mAOD ?? null,
+                  rate_1h_mh: primarySnap?.rate_1h_mh ?? null,
+                  rate_3h_mh: primarySnap?.rate_3h_mh ?? null,
+                  dunball_sea_mAOD: dunballSnap?.stage_mAOD ?? null
+                })
+              });
+              upsertEpisodeState(db, {
+                episode_key: episodeKey,
+                active_instance_key: instanceKey,
+                event_class: 'ea_warning',
+                catchment_id: areaCatchmentId,
+                station_id: areaPrimaryStation,
+                asset_id: notation,
+                is_active: 1,
+                current_state: severityLabel,
+                normalized_severity: normSev,
+                started_at: startedIso,
+                last_transition_at: occurredIso
+              });
+            }
           }
         }
       }
@@ -444,6 +558,55 @@ export async function pollAndProcessEAWarnings(
             WHERE id = ?
           `).run(timeCleared, durationSec, JSON.stringify(history), activeDb.id);
           clearedCount++;
+
+          if (hasChangelog) {
+            const clearedIso = toUtcIso(timeCleared) || toUtcIso(nowMs);
+            const startedIso = toUtcIso(activeDb.time_raised) || clearedIso;
+            const areaCatchmentId = resolveTargetAreaCatchmentIds(notation)[0] || 'somerset';
+            const areaPrimaryStation = EA_FLOOD_AREA_CATALOG[notation]?.primary_gauges?.[0] || null;
+            const primarySnap = areaPrimaryStation ? currentSnapshot.stations?.[areaPrimaryStation] : null;
+            const dunballSnap = currentSnapshot.stations?.['52163'] || null;
+            const episodeKey = `ea:${notation}`;
+            const instanceKey = `ea:${notation}:${activeDb.id}`;
+
+            appendCausalChangelogStep(db, {
+              occurred_at: clearedIso,
+              started_at: startedIso,
+              catchment_id: areaCatchmentId,
+              station_id: areaPrimaryStation,
+              asset_id: notation,
+              event_class: 'ea_warning',
+              normalized_severity: 1,
+              transition_type: 'CLEARED',
+              episode_key: episodeKey,
+              episode_instance_key: instanceKey,
+              from_state: activeDb.severity_label,
+              to_state: 'Warning Removed',
+              summary_text: `EA ${activeDb.severity_label} cleared — ${activeDb.area_name} [${notation}]`,
+              context_snapshot: buildContextSnapshot({
+                db,
+                occurred_at: clearedIso,
+                catchment_id: areaCatchmentId,
+                station_id: areaPrimaryStation,
+                stage_mAOD: primarySnap?.stage_mAOD ?? null,
+                dunball_sea_mAOD: dunballSnap?.stage_mAOD ?? null
+              })
+            });
+            upsertEpisodeState(db, {
+              episode_key: episodeKey,
+              active_instance_key: instanceKey,
+              event_class: 'ea_warning',
+              catchment_id: areaCatchmentId,
+              station_id: areaPrimaryStation,
+              asset_id: notation,
+              is_active: 0,
+              current_state: 'Warning Removed',
+              normalized_severity: 1,
+              started_at: startedIso,
+              last_transition_at: clearedIso,
+              last_cleared_at: clearedIso
+            });
+          }
         }
       }
     })();

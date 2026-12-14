@@ -48,6 +48,7 @@ import { setupOfflineBanner as setupResilienceBanner } from './modules/network_r
 import { applyFreshnessPill } from './modules/dom_utils.js';
 import { buildStaffGaugePanel, loadFrame } from './modules/staff_gauge_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
+import { loadUpstreamContextIntoDetails } from './modules/ea_warnings_panel.js';
 
 import {
   renderInspectorSparkline,
@@ -246,6 +247,18 @@ async function initTopology() {
   const btnClose = document.getElementById('btn-inspector-close');
   if (btnClose) {
     btnClose.addEventListener('click', deselectNode);
+  }
+
+  const upstreamCtxEl = document.getElementById('node-upstream-context');
+  if (upstreamCtxEl) {
+    upstreamCtxEl.addEventListener('toggle', () => {
+      if (upstreamCtxEl.open) {
+        const stId = upstreamCtxEl.dataset.trailStationId;
+        if (stId) {
+          loadUpstreamContextIntoDetails(upstreamCtxEl, { stationId: stId });
+        }
+      }
+    });
   }
 
   await loadTopologyData();
@@ -2439,6 +2452,23 @@ function inspectNode(nodeId, restoreFocus = false) {
       narrative.innerHTML = getInspectorNarrative(node, stage, crest);
     }
     narrative.className = `inspector-narrative status-border-${node.status.toLowerCase().replace('_', '-')}`;
+  }
+
+  const upstreamCtxEl = document.getElementById('node-upstream-context');
+  if (upstreamCtxEl) {
+    const trailStationId = node.id === 'currymoor_ps'
+      ? '52127'
+      : (node.id === 'saltmoor_ps' ? '52159' : (node.station_id || node.id || ''));
+    if (upstreamCtxEl.dataset.trailStationId !== trailStationId) {
+      upstreamCtxEl.open = false;
+      delete upstreamCtxEl.dataset.trailLoaded;
+      upstreamCtxEl.dataset.trailStationId = trailStationId;
+      const summaryEl = document.getElementById('node-upstream-context-summary');
+      const bodyEl = document.getElementById('node-upstream-context-body');
+      if (summaryEl) summaryEl.textContent = 'Upstream Context (Prior 24–72h)';
+      if (bodyEl) bodyEl.innerHTML = '<p class="upstream-context-status">Expand to load prior 24–72h upstream observations.</p>';
+    }
+    upstreamCtxEl.classList.toggle('hidden', !trailStationId);
   }
 
   // Populate Hydraulic Thresholds & Provenance Breakdown

@@ -174,32 +174,10 @@ export function evaluateRadarTrend60m(currentWetPct, prior60mWetPct, currentMean
 }
 
 /**
- * Classifies daily rainfall soak accumulation (mm/day) into 0..4 tiers for the 30-day heatmap.
- *
- * @param {number} dailyMm
- * @returns {0|1|2|3|4}
+ * Classifies daily/weekly rainfall soak accumulation (mm) into 0..4 tiers via hydro_engine SSOT [RULE-SSOT-01].
  */
-export function classifyDailySoakTier(dailyMm) {
-  if (typeof dailyMm !== 'number' || !Number.isFinite(dailyMm) || dailyMm < 1.0) return 0;
-  if (dailyMm < 10.0) return 1;
-  if (dailyMm < 25.0) return 2;
-  if (dailyMm < 50.0) return 3;
-  return 4;
-}
-
-/**
- * Classifies weekly rainfall soak accumulation (mm/week) into 0..4 tiers for the 90-day view.
- *
- * @param {number} weeklyMm
- * @returns {0|1|2|3|4}
- */
-export function classifyWeeklySoakTier(weeklyMm) {
-  if (typeof weeklyMm !== 'number' || !Number.isFinite(weeklyMm) || weeklyMm < 5.0) return 0;
-  if (weeklyMm < 25.0) return 1;
-  if (weeklyMm < 50.0) return 2;
-  if (weeklyMm < 100.0) return 3;
-  return 4;
-}
+export const classifyDailySoakTier = hydroEngine.classifyDailySoakTier;
+export const classifyWeeklySoakTier = hydroEngine.classifyWeeklySoakTier;
 
 /**
  * Aggregates a 43x70 Somerset `Float32Array` radar rain-rate slice into:

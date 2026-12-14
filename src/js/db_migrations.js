@@ -7,6 +7,8 @@
  * Safe migration execution controlled via SQLite `PRAGMA user_version`.
  */
 
+import { ASSET_DEFINITIONS, resolveStationCatchmentId } from './hydro_engine.js';
+
 export const CANONICAL_ASSET_TYPES = Object.freeze([
   'road',
   'polder',
@@ -544,6 +546,121 @@ export const MIGRATIONS = [
       if (!cols.includes('narrative_history')) {
         db.exec(`ALTER TABLE ea_warning_events ADD COLUMN narrative_history TEXT NOT NULL DEFAULT '[]';`);
       }
+    }
+  },
+  {
+    version: 16,
+    name: 'add_catchment_id_to_telemetry_events',
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(telemetry_events)').all().map(c => c.name);
+      if (!cols.includes('catchment_id')) {
+        db.exec(`
+          ALTER TABLE telemetry_events
+            ADD COLUMN catchment_id TEXT CHECK(
+              catchment_id IS NULL OR catchment_id IN ('tone', 'parrett', 'yeo_isle', 'sowy_ksd', 'estuary')
+            );
+        `);
+      }
+
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_catchment_start
+          ON telemetry_events(catchment_id, start_time DESC);
+      `);
+
+      const backfillStmt = db.prepare(`
+        UPDATE telemetry_events
+        SET catchment_id = ?
+        WHERE asset_id = ? AND catchment_id IS NULL
+      `);
+
+      for (const assetDef of Object.values(ASSET_DEFINITIONS)) {
+        if (assetDef && assetDef.asset_id && assetDef.catchment_id) {
+          backfillStmt.run(assetDef.catchment_id, assetDef.asset_id);
+        }
+      }
+
+      const auxFallbacks = ['52234', 'E9094', '52152', '52155'];
+      for (const stId of auxFallbacks) {
+        const cId = resolveStationCatchmentId(stId);
+        if (cId) {
+          backfillStmt.run(cId, stId);
+        }
+      }
+    }
+  },
+  {
+    version: 17,
+    name: 'provision_causal_changelog_events',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS causal_changelog_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          occurred_at TEXT NOT NULL,
+          catchment_id TEXT NOT NULL CHECK(
+            catchment_id IN ('tone', 'parrett', 'yeo_isle', 'sowy_ksd', 'estuary', 'somerset')
+          ),
+          station_id TEXT,
+          asset_id TEXT,
+          event_class TEXT NOT NULL CHECK(
+            event_class IN ('context', 'precursor', 'asset_state', 'ea_warning', 'ops_health')
+          ),
+          normalized_severity INTEGER NOT NULL CHECK(normalized_severity BETWEEN 1 AND 4),
+          transition_type TEXT NOT NULL CHECK(
+            transition_type IN (
+              'OPEN', 'ESCALATE', 'CREST', 'DEESCALATE', 'CLOSE',
+              'RAISED', 'UPDATED', 'CLEARED',
+              'EPISODE_START', 'EPISODE_PEAK', 'EPISODE_END',
+              'REGIME_SHIFT', 'HEALTH_CHANGE'
+            )
+          ),
+          episode_key TEXT NOT NULL,
+          episode_instance_key TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          from_state TEXT,
+          to_state TEXT,
+          summary_text TEXT NOT NULL,
+          context_snapshot_json TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_occurred
+          ON causal_changelog_events(occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_catchment_occurred
+          ON causal_changelog_events(catchment_id, occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_class_sev_occurred
+          ON causal_changelog_events(event_class, normalized_severity, occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_episode
+          ON causal_changelog_events(episode_key, occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_instance_started
+          ON causal_changelog_events(episode_instance_key, started_at ASC, occurred_at ASC);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_causal_changelog_step
+          ON causal_changelog_events(episode_instance_key, transition_type, occurred_at);
+
+        CREATE TABLE IF NOT EXISTS causal_episode_state (
+          episode_key TEXT PRIMARY KEY,
+          active_instance_key TEXT,
+          event_class TEXT NOT NULL,
+          catchment_id TEXT NOT NULL,
+          station_id TEXT,
+          asset_id TEXT,
+          is_active INTEGER NOT NULL DEFAULT 0 CHECK(is_active IN (0, 1)),
+          current_state TEXT,
+          normalized_severity INTEGER NOT NULL DEFAULT 1,
+          started_at TEXT,
+          last_transition_at TEXT NOT NULL,
+          last_peak_at TEXT,
+          last_cleared_at TEXT,
+          peak_value REAL,
+          consec_start_count INTEGER NOT NULL DEFAULT 0,
+          consec_clear_count INTEGER NOT NULL DEFAULT 0,
+          metadata_json TEXT NOT NULL DEFAULT '{}'
+        );
+      `);
     }
   }
 ];

@@ -18,8 +18,17 @@ import {
   STATION_REGISTRY,
   evaluateAssetTransition,
   getSeasonalRegime,
+  resolveStationCatchmentId,
   sanitizeStageValue
 } from './hydro_engine.js';
+import {
+  appendCausalChangelogStep,
+  buildContextSnapshot,
+  getEpisodeState,
+  hasCausalChangelogTables,
+  toUtcIso,
+  upsertEpisodeState
+} from './causal_episodes.js';
 
 // In-memory active session tracker keyed by asset_id
 const activeSessions = new Map();
@@ -49,6 +58,7 @@ export function rehydrateActiveSessions(db) {
         id: row.id,
         asset_type: row.asset_type,
         asset_id: row.asset_id,
+        catchment_id: row.catchment_id ?? ASSET_DEFINITIONS[row.asset_id]?.catchment_id ?? resolveStationCatchmentId(row.asset_id) ?? null,
         from_state: row.from_state,
         to_state: row.to_state,
         severity_tier: row.severity_tier,
@@ -181,9 +191,10 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
 
   const decisions = [];
 
+  const hasChangelog = hasCausalChangelogTables(db);
   const insertStmt = db.prepare(`
     INSERT INTO telemetry_events (
-      asset_type, asset_id, from_state, to_state, severity_tier,
+      asset_type, asset_id, catchment_id, from_state, to_state, severity_tier,
       start_time, end_time, duration_seconds, trigger_stage_mAOD,
       peak_stage_mAOD, trigger_stage_local_m, peak_stage_local_m,
       stage_unit, is_relative_datum,
@@ -192,7 +203,7 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
       max_rate_1h_m_per_hr, clearance_m, camera_id, image_hash,
       camera_snapshot_id, narrative, status
     ) VALUES (
-      ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
       ?, NULL, NULL, ?,
       ?, ?, ?,
       ?, ?,
@@ -359,10 +370,12 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
           const resolvedTrigger1h = decision.trigger_rate_1h_m_per_hr ?? null;
           const resolvedTrigger3h = decision.trigger_rate_3h_m_per_hr ?? null;
           const resolvedMaxRate = decision.max_rate_1h_m_per_hr ?? resolvedTrigger1h;
+          const catchmentId = assetDef.catchment_id ?? resolveStationCatchmentId(assetDef.asset_id) ?? null;
 
           const info = insertStmt.run(
             decision.asset_type,
             decision.asset_id,
+            catchmentId,
             decision.from_state,
             decision.to_state,
             decision.severity_tier,
@@ -387,11 +400,13 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
 
           const newEventId = Number(info.lastInsertRowid);
           decision.event_id = newEventId;
+          decision.catchment_id = catchmentId;
 
           activeSessions.set(decision.asset_id, {
             id: newEventId,
             asset_type: decision.asset_type,
             asset_id: decision.asset_id,
+            catchment_id: catchmentId,
             from_state: decision.from_state,
             to_state: decision.to_state,
             severity_tier: decision.severity_tier,
@@ -416,7 +431,70 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
             consecutiveNominalCount: decision.session_updates?.consecutiveNominalCount || 0,
             firstNominalReading: decision.session_updates?.firstNominalReading || null
           });
+
+          if (hasChangelog) {
+            const startedAtIso = toUtcIso(decision.start_time) || toUtcIso(targetReading.dateTime);
+            const episodeKey = `asset:${decision.asset_id}`;
+            const instanceKey = `asset:${decision.asset_id}:${newEventId}`;
+            const stageVal = decision.is_relative_datum
+              ? (decision.trigger_stage_local_m ?? decision.peak_stage_local_m ?? null)
+              : (decision.trigger_stage_mAOD ?? decision.peak_stage_mAOD ?? null);
+
+            appendCausalChangelogStep(db, {
+              occurred_at: startedAtIso,
+              started_at: startedAtIso,
+              catchment_id: catchmentId || 'somerset',
+              station_id: primaryStationId || null,
+              asset_id: decision.asset_id,
+              event_class: 'asset_state',
+              normalized_severity: decision.severity_tier,
+              transition_type: 'OPEN',
+              episode_key: episodeKey,
+              episode_instance_key: instanceKey,
+              from_state: decision.from_state,
+              to_state: decision.to_state,
+              summary_text: decision.narrative,
+              context_snapshot: buildContextSnapshot({
+                db,
+                occurred_at: startedAtIso,
+                catchment_id: catchmentId,
+                station_id: primaryStationId,
+                asset_id: decision.asset_id,
+                stage_mAOD: decision.is_relative_datum ? null : (decision.trigger_stage_mAOD ?? null),
+                stage_local_m: decision.is_relative_datum ? (decision.trigger_stage_local_m ?? null) : null,
+                stage_unit: decision.stage_unit ?? (decision.is_relative_datum ? 'm' : 'mAOD'),
+                is_relative_datum: Boolean(decision.is_relative_datum),
+                rate_1h_mh: resolvedTrigger1h,
+                rate_3h_mh: resolvedTrigger3h
+              })
+            });
+
+            upsertEpisodeState(db, {
+              episode_key: episodeKey,
+              active_instance_key: instanceKey,
+              event_class: 'asset_state',
+              catchment_id: catchmentId || 'somerset',
+              station_id: primaryStationId || null,
+              asset_id: decision.asset_id,
+              is_active: 1,
+              current_state: decision.to_state,
+              normalized_severity: decision.severity_tier,
+              started_at: startedAtIso,
+              last_transition_at: startedAtIso,
+              last_peak_at: startedAtIso,
+              peak_value: stageVal,
+              metadata: {
+                last_logged_crest_stage: stageVal,
+                last_crest_at: startedAtIso
+              }
+            });
+          }
         } else if (decision.action === 'UPDATE' && currentActive) {
+          const episodeKey = `asset:${decision.asset_id}`;
+          const stateRow = hasChangelog ? getEpisodeState(db, episodeKey) : null;
+          const prevState = stateRow?.current_state || currentActive.to_state;
+          const prevStateSeverity = stateRow?.normalized_severity ?? currentActive.severity_tier ?? 1;
+
           const peakSeverity = Math.max(currentActive.severity_tier || 1, decision.severity_tier);
           const resolvedPeakTime = decision.peak_time ?? currentActive.peak_time ?? null;
           const resolvedMaxRate = decision.max_rate_1h_m_per_hr ?? currentActive.max_rate_1h_m_per_hr ?? null;
@@ -445,7 +523,140 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
           currentActive.narrative = decision.narrative;
           currentActive.consecutiveNominalCount = decision.session_updates?.consecutiveNominalCount || 0;
           currentActive.firstNominalReading = decision.session_updates?.firstNominalReading || null;
+
+          if (hasChangelog) {
+            const catchmentId = currentActive.catchment_id || assetDef.catchment_id || resolveStationCatchmentId(assetDef.asset_id) || 'somerset';
+            const startedAtIso = toUtcIso(currentActive.start_time);
+            const occurredAtIso = toUtcIso(targetReading.dateTime);
+            const instanceKey = stateRow?.active_instance_key || `asset:${decision.asset_id}:${decision.event_id}`;
+            const stageVal = decision.is_relative_datum
+              ? (decision.peak_stage_local_m ?? null)
+              : (decision.peak_stage_mAOD ?? null);
+            const meta = stateRow?.metadata || {};
+
+            if (decision.to_state !== prevState) {
+              const transitionType = decision.severity_tier > prevStateSeverity
+                ? 'ESCALATE'
+                : (decision.severity_tier < prevStateSeverity ? 'DEESCALATE' : 'UPDATED');
+              appendCausalChangelogStep(db, {
+                occurred_at: occurredAtIso,
+                started_at: startedAtIso,
+                catchment_id: catchmentId,
+                station_id: primaryStationId || null,
+                asset_id: decision.asset_id,
+                event_class: 'asset_state',
+                normalized_severity: decision.severity_tier,
+                transition_type: transitionType,
+                episode_key: episodeKey,
+                episode_instance_key: instanceKey,
+                from_state: prevState,
+                to_state: decision.to_state,
+                summary_text: decision.narrative,
+                context_snapshot: buildContextSnapshot({
+                  db,
+                  occurred_at: occurredAtIso,
+                  catchment_id: catchmentId,
+                  station_id: primaryStationId,
+                  asset_id: decision.asset_id,
+                  stage_mAOD: decision.is_relative_datum ? null : (decision.peak_stage_mAOD ?? null),
+                  stage_local_m: decision.is_relative_datum ? (decision.peak_stage_local_m ?? null) : null,
+                  stage_unit: decision.stage_unit ?? (decision.is_relative_datum ? 'm' : 'mAOD'),
+                  is_relative_datum: Boolean(decision.is_relative_datum),
+                  rate_1h_mh: resolvedMaxRate
+                })
+              });
+
+              const nextLoggedCrest = (typeof stageVal === 'number' && (typeof meta.last_logged_crest_stage !== 'number' || stageVal > meta.last_logged_crest_stage))
+                ? stageVal
+                : (meta.last_logged_crest_stage ?? stageVal);
+              upsertEpisodeState(db, {
+                episode_key: episodeKey,
+                active_instance_key: instanceKey,
+                event_class: 'asset_state',
+                catchment_id: catchmentId,
+                station_id: primaryStationId || null,
+                asset_id: decision.asset_id,
+                is_active: 1,
+                current_state: decision.to_state,
+                normalized_severity: decision.severity_tier,
+                started_at: startedAtIso,
+                last_transition_at: occurredAtIso,
+                last_peak_at: stateRow?.last_peak_at || startedAtIso,
+                peak_value: nextLoggedCrest,
+                metadata: {
+                  ...meta,
+                  last_logged_crest_stage: nextLoggedCrest,
+                  last_crest_at: meta.last_crest_at || stateRow?.last_peak_at || startedAtIso
+                }
+              });
+            } else if (decision.peak_time_changed) {
+              const lastCrestStage = meta.last_logged_crest_stage
+                ?? (decision.is_relative_datum ? currentActive.trigger_stage_local_m : currentActive.trigger_stage_mAOD);
+              const lastCrestAtIso = meta.last_crest_at || stateRow?.last_peak_at || startedAtIso;
+              const elapsedMs = Date.parse(occurredAtIso) - Date.parse(lastCrestAtIso);
+              if (
+                typeof stageVal === 'number' &&
+                typeof lastCrestStage === 'number' &&
+                stageVal >= lastCrestStage + 0.10 &&
+                Number.isFinite(elapsedMs) &&
+                elapsedMs >= 60 * 60000
+              ) {
+                const crestAtIso = toUtcIso(resolvedPeakTime) || occurredAtIso;
+                appendCausalChangelogStep(db, {
+                  occurred_at: crestAtIso,
+                  started_at: startedAtIso,
+                  catchment_id: catchmentId,
+                  station_id: primaryStationId || null,
+                  asset_id: decision.asset_id,
+                  event_class: 'asset_state',
+                  normalized_severity: decision.severity_tier,
+                  transition_type: 'CREST',
+                  episode_key: episodeKey,
+                  episode_instance_key: instanceKey,
+                  from_state: prevState,
+                  to_state: decision.to_state,
+                  summary_text: decision.narrative,
+                  context_snapshot: buildContextSnapshot({
+                    db,
+                    occurred_at: crestAtIso,
+                    catchment_id: catchmentId,
+                    station_id: primaryStationId,
+                    asset_id: decision.asset_id,
+                    stage_mAOD: decision.is_relative_datum ? null : (decision.peak_stage_mAOD ?? null),
+                    stage_local_m: decision.is_relative_datum ? (decision.peak_stage_local_m ?? null) : null,
+                    stage_unit: decision.stage_unit ?? (decision.is_relative_datum ? 'm' : 'mAOD'),
+                    is_relative_datum: Boolean(decision.is_relative_datum),
+                    rate_1h_mh: resolvedMaxRate
+                  })
+                });
+                upsertEpisodeState(db, {
+                  episode_key: episodeKey,
+                  active_instance_key: instanceKey,
+                  event_class: 'asset_state',
+                  catchment_id: catchmentId,
+                  station_id: primaryStationId || null,
+                  asset_id: decision.asset_id,
+                  is_active: 1,
+                  current_state: decision.to_state,
+                  normalized_severity: decision.severity_tier,
+                  started_at: startedAtIso,
+                  last_transition_at: crestAtIso,
+                  last_peak_at: crestAtIso,
+                  peak_value: stageVal,
+                  metadata: {
+                    ...meta,
+                    last_logged_crest_stage: stageVal,
+                    last_crest_at: crestAtIso
+                  }
+                });
+              }
+            }
+          }
         } else if (decision.action === 'CLOSE' && currentActive) {
+          const episodeKey = `asset:${decision.asset_id}`;
+          const stateRow = hasChangelog ? getEpisodeState(db, episodeKey) : null;
+          const prevState = stateRow?.current_state || currentActive.to_state;
+
           const peakSeverity = Math.max(currentActive.severity_tier || 1, decision.severity_tier);
           const resolvedPeakTime = decision.peak_time ?? currentActive.peak_time ?? null;
           const resolvedMaxRate = decision.max_rate_1h_m_per_hr ?? currentActive.max_rate_1h_m_per_hr ?? null;
@@ -463,6 +674,54 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
             decision.narrative,
             currentActive.id
           );
+
+          if (hasChangelog) {
+            const catchmentId = currentActive.catchment_id || assetDef.catchment_id || resolveStationCatchmentId(assetDef.asset_id) || 'somerset';
+            const startedAtIso = toUtcIso(currentActive.start_time);
+            const occurredAtIso = toUtcIso(decision.end_time) || toUtcIso(targetReading.dateTime);
+            const instanceKey = stateRow?.active_instance_key || `asset:${decision.asset_id}:${decision.event_id}`;
+            appendCausalChangelogStep(db, {
+              occurred_at: occurredAtIso,
+              started_at: startedAtIso,
+              catchment_id: catchmentId,
+              station_id: primaryStationId || null,
+              asset_id: decision.asset_id,
+              event_class: 'asset_state',
+              normalized_severity: 1,
+              transition_type: 'CLOSE',
+              episode_key: episodeKey,
+              episode_instance_key: instanceKey,
+              from_state: prevState,
+              to_state: decision.to_state,
+              summary_text: decision.narrative,
+              context_snapshot: buildContextSnapshot({
+                db,
+                occurred_at: occurredAtIso,
+                catchment_id: catchmentId,
+                station_id: primaryStationId,
+                asset_id: decision.asset_id,
+                stage_mAOD: decision.is_relative_datum ? null : (decision.peak_stage_mAOD ?? null),
+                stage_local_m: decision.is_relative_datum ? (decision.peak_stage_local_m ?? null) : null,
+                stage_unit: decision.stage_unit ?? (decision.is_relative_datum ? 'm' : 'mAOD'),
+                is_relative_datum: Boolean(decision.is_relative_datum)
+              })
+            });
+            upsertEpisodeState(db, {
+              episode_key: episodeKey,
+              active_instance_key: instanceKey,
+              event_class: 'asset_state',
+              catchment_id: catchmentId,
+              station_id: primaryStationId || null,
+              asset_id: decision.asset_id,
+              is_active: 0,
+              current_state: decision.to_state,
+              normalized_severity: 1,
+              started_at: startedAtIso,
+              last_transition_at: occurredAtIso,
+              last_cleared_at: occurredAtIso,
+              peak_value: decision.is_relative_datum ? decision.peak_stage_local_m : decision.peak_stage_mAOD
+            });
+          }
 
           activeSessions.delete(assetDef.asset_id);
         }

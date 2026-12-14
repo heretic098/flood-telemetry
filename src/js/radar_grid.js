@@ -15,6 +15,7 @@
 
 import {
   API30_CONFIG,
+  API30_REGIMES,
   RAINFALL_CATCHMENT_ZONES,
   RAINFALL_ZONE_DISPLAY_ORDER,
   RADAR_RATE_PALETTE,
@@ -567,10 +568,10 @@ function buildGroundWetnessHeroHtml(saturation) {
         ${!isColdStart ? `<span class="wetness-meter-marker" style="left:${Math.max(1.5, Math.min(98.5, (sat.api_30_mm / 100) * 100)).toFixed(1)}%;" title="API₃₀ ${sat.api_30_mm.toFixed(1)} mm"></span>` : ''}
       </div>
       <div class="wetness-meter-labels">
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#64748b;"></i>0–25 Light</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#818cf8;"></i>25–50 Moderate</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#c084fc;"></i>50–70 Heavy</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:#f0abfc;"></i>70+ Sustained wet</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.DRY.color_hex};"></i>0–25 Light</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.MOIST.color_hex};"></i>25–50 Moderate</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.SATURATED.color_hex};"></i>50–70 Heavy</span>
+        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.WATERLOGGED.color_hex};"></i>70+ Sustained wet</span>
       </div>
     </div>
   `;
@@ -679,9 +680,9 @@ function buildApi30CurveRowHtml(saturation, gaugeHist) {
   flushRun();
 
   const guides = [
-    { val: 25, color: '#818cf8', label: '25' },
-    { val: 50, color: '#c084fc', label: '50' },
-    { val: 70, color: '#f0abfc', label: '70' }
+    { val: 25, color: API30_REGIMES.MOIST.color_hex, label: '25' },
+    { val: 50, color: API30_REGIMES.SATURATED.color_hex, label: '50' },
+    { val: 70, color: API30_REGIMES.WATERLOGGED.color_hex, label: '70' }
   ];
   const guideLinesSvg = guides.map((g) => {
     const y = yFor(g.val).toFixed(1);
@@ -936,12 +937,37 @@ function buildRainfallHistoryHtml(payload, activeZone) {
       const gHex = gTier !== null ? DAILY_SOAK_PALETTE[gTier].hex : '#1e293b';
       const gVal = gCell && gCell.mean_mm !== null ? `${gCell.mean_mm.toFixed(1)} mm` : 'No gauge archive';
       const gDim = state.pinnedSoakTier !== null && gTier !== state.pinnedSoakTier;
+      const gHasBurst = Boolean(gCell && (gCell.has_heavy_burst || (typeof gCell.peak_1h_mm === 'number' && gCell.peak_1h_mm >= 5.0)));
+      const gPeak1hStr = gCell && typeof gCell.peak_1h_mm === 'number' && Number.isFinite(gCell.peak_1h_mm)
+        ? gCell.peak_1h_mm.toFixed(1)
+        : '';
+      const gPeak1hStation = gCell?.peak_1h_station ? String(gCell.peak_1h_station) : '';
+      const gMaxGaugeStr = gCell && typeof gCell.max_gauge_mm === 'number' && Number.isFinite(gCell.max_gauge_mm)
+        ? gCell.max_gauge_mm.toFixed(1)
+        : '';
+      const gMaxGaugeStation = gCell?.max_gauge_station ? String(gCell.max_gauge_station) : '';
+      const gRep = (gCell && typeof gCell.reporting_gauges === 'number') ? gCell.reporting_gauges : '';
+      const gTot = (gCell && typeof gCell.total_gauges === 'number') ? gCell.total_gauges : '';
+
+      let gAriaLabel = `${dateLabel}: ${gVal}`;
+      if (gCell && gCell.mean_mm !== null) {
+        const parts = [`${dateLabel}: ${gVal} mean`];
+        if (gMaxGaugeStr) {
+          parts.push(`max gauge ${gMaxGaugeStr} mm${gMaxGaugeStation ? ` at ${gMaxGaugeStation}` : ''}`);
+        }
+        if (gPeak1hStr) {
+          parts.push(`peak 1h ${gPeak1hStr} mm/h${gPeak1hStation ? ` at ${gPeak1hStation}` : ''}${gHasBurst ? ' — heavy 1h burst' : ''}`);
+        }
+        gAriaLabel = parts.join(', ');
+      } else if (gTot !== '') {
+        gAriaLabel = `${dateLabel}: No gauge archive (${gRep === '' ? 0 : gRep}/${gTot} gauges reporting)`;
+      }
 
       radarCellsHtml.push(
         `<span class="soak-tile${rTier === null ? ' is-nodata' : ''}${rDim ? ' is-tier-dimmed' : ''}" data-day-idx="${i}" data-soak-tier="${rTier ?? -1}" data-zone="${zoneId}" data-track="Radar" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(rVal)}" style="background:${rHex};"></span>`
       );
       gaugeCellsHtml.push(
-        `<span class="soak-tile${gTier === null ? ' is-nodata' : ''}${gDim ? ' is-tier-dimmed' : ''}" data-day-idx="${i}" data-soak-tier="${gTier ?? -1}" data-zone="${zoneId}" data-track="EA Gauges" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(gVal)}" style="background:${gHex};"></span>`
+        `<span class="soak-tile${gTier === null ? ' is-nodata' : ''}${gDim ? ' is-tier-dimmed' : ''}${gHasBurst ? ' has-rain-burst' : ''}" data-day-idx="${i}" data-soak-tier="${gTier ?? -1}" data-zone="${zoneId}" data-track="EA Gauges" data-date="${escapeHtml(dateLabel)}" data-val="${escapeHtml(gVal)}" data-peak-1h="${escapeHtml(gPeak1hStr)}" data-peak-1h-station="${escapeHtml(gPeak1hStation)}" data-max-gauge="${escapeHtml(gMaxGaugeStr)}" data-max-gauge-station="${escapeHtml(gMaxGaugeStation)}" data-reporting-gauges="${escapeHtml(String(gRep))}" data-total-gauges="${escapeHtml(String(gTot))}" data-has-burst="${gHasBurst ? 'true' : 'false'}" aria-label="${escapeHtml(gAriaLabel)}" style="background:${gHex};">${gHasBurst ? '<span class="soak-burst-pip" aria-hidden="true"></span>' : ''}</span>`
       );
     }
 
@@ -999,16 +1025,17 @@ function buildRainfallHistoryHtml(payload, activeZone) {
 
       ${buildGroundWetnessHeroHtml(saturation)}
 
-      <div class="radar-key-bar" role="toolbar" aria-label="Filter history tiles by rainfall total">
-        <span class="radar-key-prefix">${is90d ? 'WEEKLY RAIN (mm):' : 'DAILY RAIN (mm):'}</span>
-        ${keyItems}
-      </div>
-
       <div class="history-kpi-grid">
         <div class="history-kpi-card"><small>7-Day Gauge Avg</small><strong>${avg7d} mm</strong></div>
         <div class="history-kpi-card"><small>${is90d ? '90-Day Gauge Avg' : '30-Day Gauge Avg'}</small><strong>${avgWindow} mm</strong></div>
         <div class="history-kpi-card"><small>Wet Days (≥1 mm)</small><strong>${maxWetDays} / ${is90d ? 91 : 30}</strong></div>
         <div class="history-kpi-card"><small>Wettest Catchment</small><strong>${escapeHtml(peakZoneLabel)}</strong></div>
+      </div>
+
+      <div class="radar-key-bar" role="toolbar" aria-label="Filter history tiles by rainfall total">
+        <span class="radar-key-prefix">${is90d ? 'WEEKLY RAIN (mm):' : 'DAILY RAIN (mm):'}</span>
+        ${keyItems}
+        <span class="radar-key-burst-legend"><span class="soak-burst-pip-sample" aria-hidden="true"></span> Heavy 1h burst (≥5 mm/h)</span>
       </div>
 
       <div class="history-matrix" id="history-soak-matrix">
@@ -1021,6 +1048,8 @@ function buildRainfallHistoryHtml(payload, activeZone) {
           ? 'Hover or tap any week tile to compare radar-estimated rainfall against Environment Agency rain gauges.'
           : 'Hover or tap any day tile or the Recent Rain Load curve above to inspect daily rainfall and the API₃₀ index.'}
       </div>
+
+      <p class="rainfall-soak-caveat" id="rainfall-soak-caveat">Short intense bursts drive sharp headwater spikes, while prolonged soaking rain adds slow-draining storage pressure on the lowland moors. Observed rainfall totals only (EA tipping-bucket gauges &amp; Met Office radar) — not a runoff model or flood forecast.</p>
 
       ${buildGroundObservationsHtml(payload.soil_groundwater_context || null)}
     </section>
@@ -1203,15 +1232,53 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
       historyReadout.textContent = readoutText;
     };
 
+    const formatTileReadoutText = (tile) => {
+      const zLabel = RAINFALL_CATCHMENT_ZONES[tile.dataset.zone]?.pill_label || tile.dataset.zone;
+      const curveCol = state.historyMode === '30d' ? curveByIdx.get(tile.dataset.dayIdx) : null;
+      const apiSuffix = curveCol ? ` | Weighted Rain: ${curveCol.dataset.api30}` : '';
+
+      if (tile.dataset.track === 'EA Gauges') {
+        const val = tile.dataset.val || 'No gauge archive';
+        const rep = tile.dataset.reportingGauges !== '' && tile.dataset.reportingGauges !== undefined
+          ? Number(tile.dataset.reportingGauges)
+          : null;
+        const tot = tile.dataset.totalGauges !== '' && tile.dataset.totalGauges !== undefined
+          ? Number(tile.dataset.totalGauges)
+          : null;
+        if (val === 'No gauge archive' || rep === 0) {
+          const offlineSuffix = (tot !== null && Number.isFinite(tot))
+            ? ` (${rep === null ? 0 : rep}/${tot} gauges reporting — omitted from averages)`
+            : '';
+          return `${tile.dataset.date} • ${zLabel} • No gauge archive${offlineSuffix}`;
+        }
+        const peak1h = tile.dataset?.peak1h || tile.getAttribute?.('data-peak-1h') || '';
+        const peakStation = tile.dataset?.peak1hStation || tile.getAttribute?.('data-peak-1h-station') || '';
+        const maxGauge = tile.dataset.maxGauge;
+        const maxStation = tile.dataset.maxGaugeStation;
+        if (!peak1h && !maxGauge && rep === null) {
+          return `${tile.dataset.date} • ${zLabel} (${tile.dataset.track}: ${val})${apiSuffix}`;
+        }
+        const hasBurst = tile.dataset.hasBurst === 'true' || (peak1h && Number(peak1h) >= 5.0);
+        const burstPart = peak1h
+          ? ` (peak 1h: ${peak1h} mm/h${peakStation ? ` at ${peakStation}` : ''}${hasBurst ? ' — Heavy 1h burst' : ''})`
+          : '';
+        const maxPart = maxGauge
+          ? ` • max gauge: ${maxGauge} mm${maxStation ? ` at ${maxStation}` : ''}`
+          : '';
+        let gaugePart = '';
+        if (rep !== null && tot !== null && Number.isFinite(rep) && Number.isFinite(tot) && tot > 0) {
+          gaugePart = rep < tot
+            ? ` (${rep}/${tot} gauges — ${tot - rep} offline)`
+            : ` (${rep}/${tot} gauges)`;
+        }
+        return `${tile.dataset.date} • ${zLabel} • ${val}${burstPart}${maxPart}${gaugePart}${apiSuffix}`;
+      }
+      return `${tile.dataset.date} • ${zLabel} (${tile.dataset.track}: ${tile.dataset.val})${apiSuffix}`;
+    };
+
     allTiles.forEach((tile) => {
       const onInspectTile = () => {
-        const zLabel = RAINFALL_CATCHMENT_ZONES[tile.dataset.zone]?.pill_label || tile.dataset.zone;
-        const curveCol = state.historyMode === '30d' ? curveByIdx.get(tile.dataset.dayIdx) : null;
-        const apiSuffix = curveCol
-          ? ` | Weighted Rain: ${curveCol.dataset.api30}`
-          : '';
-        const text = `${tile.dataset.date} • ${zLabel} (${tile.dataset.track}: ${tile.dataset.val})${apiSuffix}`;
-        highlightDay(tile.dataset.dayIdx, text);
+        highlightDay(tile.dataset.dayIdx, formatTileReadoutText(tile));
       };
       tile.addEventListener('mouseenter', onInspectTile);
       tile.addEventListener('click', onInspectTile);

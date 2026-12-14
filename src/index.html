@@ -126,6 +126,27 @@
       INITIALIZING SYSTEM TELEMETRY...
     </div>
 
+    <div class="my-patch-bar" id="my-patch-bar" role="region" aria-label="My Patch Filter and 24-Hour Flood Update">
+      <div class="my-patch-controls">
+        <label for="my-patch-select" class="my-patch-label">📍 My Patch:</label>
+        <select id="my-patch-select" class="my-patch-select" aria-label="Select local Somerset flood patch">
+          <option value="all">All Somerset (All catchments)</option>
+          <option value="muchelney">Muchelney &amp; Thorney</option>
+          <option value="curry_moor_lyng">Curry Moor &amp; Lyng</option>
+          <option value="burrowbridge_moorland">Burrowbridge &amp; Northmoor</option>
+          <option value="langport_sowy">Langport, Sowy &amp; Aller</option>
+          <option value="taunton">Taunton &amp; Upper Tone</option>
+          <option value="bridgwater_ksd">Bridgwater, KSD &amp; Dunball</option>
+        </select>
+        <span id="my-patch-scope-summary" class="my-patch-scope-summary">Filters overview cards, events &amp; 24h update</span>
+      </div>
+      <div class="my-patch-actions">
+        <button type="button" id="btn-copy-update" class="btn-copy-update">📋 Copy Update (24h)</button>
+        <button type="button" id="btn-reset-patch" class="btn-reset-patch hidden">Reset to All</button>
+        <span id="copy-update-status" class="copy-update-status" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+
     <div id="tide-watch-strip" class="tide-watch-strip-mount hidden" role="region" aria-label="Dunball Tide Watch"></div>
 
     <!-- Summary Banners Row: Roads & Access + Official EA Flood Warnings + Catchment Rainfall -->

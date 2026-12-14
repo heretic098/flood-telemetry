@@ -226,3 +226,119 @@ test('72h view: getRadarTelemetrySnapshot returns 72h replay_frames and hovering
 
   resetRadarGridStateForTests();
 });
+
+
+test('Issue #89: Section 3 places .radar-key-bar below .history-kpi-grid, renders 1h burst pips, soak caveat & readout formats', () => {
+  resetRadarGridStateForTests();
+  const readoutBar = { textContent: '' };
+  const tileListeners = new Map();
+  const makeTileMock = (dataset) => {
+    const ls = {};
+    const t = {
+      dataset,
+      classList: { toggle: () => {} },
+      addEventListener: (ev, fn) => { ls[ev] = fn; }
+    };
+    tileListeners.set(`${dataset.zone}:${dataset.dayIdx}:${dataset.track}`, { tile: t, ls });
+    return t;
+  };
+  const burstTile = makeTileMock({
+    dayIdx: '0',
+    zone: 'parrett_upland',
+    track: 'EA Gauges',
+    date: '28 Nov',
+    val: '26.8 mm',
+    peak1h: '8.4',
+    peak1hStation: 'South Perrott',
+    maxGauge: '35.5',
+    maxGaugeStation: 'South Perrott',
+    reportingGauges: '3',
+    totalGauges: '3',
+    hasBurst: 'true'
+  });
+  const nullTile = makeTileMock({
+    dayIdx: '1',
+    zone: 'parrett_upland',
+    track: 'EA Gauges',
+    date: '30 Nov',
+    val: 'No gauge archive',
+    reportingGauges: '0',
+    totalGauges: '3',
+    hasBurst: 'false'
+  });
+  const historyMatrixMock = {
+    querySelectorAll: (sel) => (sel === '.soak-tile' ? [burstTile, nullTile] : [])
+  };
+  const rootEl = {
+    id: 'radar-spatial-root',
+    innerHTML: '',
+    querySelectorAll: () => [],
+    querySelector: (sel) => {
+      if (sel === '#history-readout-bar') return readoutBar;
+      if (sel === '#history-soak-matrix') return historyMatrixMock;
+      return null;
+    }
+  };
+  globalThis.document = {
+    getElementById: (id) => (id === 'radar-spatial-root' ? rootEl : null)
+  };
+
+  const payload = makeSyntheticPayloadWithRadar();
+  payload.gauge_history_30d = {
+    tone_upland: [],
+    parrett_upland: [
+      {
+        date: '2026-11-28',
+        mean_mm: 26.8,
+        soak_tier: 3,
+        reporting_gauges: 3,
+        total_gauges: 3,
+        peak_1h_mm: 8.4,
+        peak_1h_station: 'South Perrott',
+        max_gauge_mm: 35.5,
+        max_gauge_station: 'South Perrott',
+        has_heavy_burst: true
+      },
+      {
+        date: '2026-11-30',
+        mean_mm: null,
+        soak_tier: null,
+        reporting_gauges: 0,
+        total_gauges: 3,
+        peak_1h_mm: null,
+        max_gauge_mm: null,
+        has_heavy_burst: false
+      }
+    ],
+    isle_upland: [],
+    moors_lowland: []
+  };
+
+  renderSpatialRadarSections(payload, 'all', null);
+  const html = rootEl.innerHTML;
+
+  // Spatial order: .history-kpi-grid -> .radar-key-bar -> #history-soak-matrix -> #history-readout-bar -> #rainfall-soak-caveat
+  const kpiIdx = html.indexOf('class="history-kpi-grid"');
+  const keyIdx = html.indexOf('aria-label="Filter history tiles by rainfall total"');
+  const matrixIdx = html.indexOf('id="history-soak-matrix"');
+  const readoutIdx = html.indexOf('id="history-readout-bar"');
+  const caveatIdx = html.indexOf('id="rainfall-soak-caveat"');
+  assert.ok(kpiIdx > 0 && keyIdx > kpiIdx && matrixIdx > keyIdx && readoutIdx > matrixIdx && caveatIdx > readoutIdx, 'Section 3 DOM order must place .radar-key-bar below .history-kpi-grid and caveat after readout');
+
+  assert.ok(html.includes('radar-key-burst-legend'));
+  assert.ok(html.includes('Heavy 1h burst (≥5 mm/h)'));
+  assert.ok(html.includes('class="soak-tile is-nodata"'));
+  assert.ok(html.includes('has-rain-burst'));
+  assert.ok(html.includes('class="soak-burst-pip"'));
+  assert.ok(html.includes('Short intense bursts drive sharp headwater spikes'));
+
+  // Verify readout formatting on hover
+  tileListeners.get('parrett_upland:0:EA Gauges').ls.mouseenter();
+  assert.ok(readoutBar.textContent.includes('peak 1h: 8.4 mm/h at South Perrott — Heavy 1h burst'));
+  assert.ok(readoutBar.textContent.includes('max gauge: 35.5 mm at South Perrott (3/3 gauges)'));
+
+  tileListeners.get('parrett_upland:1:EA Gauges').ls.mouseenter();
+  assert.ok(readoutBar.textContent.includes('No gauge archive (0/3 gauges reporting — omitted from averages)'));
+
+  resetRadarGridStateForTests();
+});

@@ -1,4 +1,4 @@
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime, evaluateWaveLag } from './hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, PATCH_PROFILES, RAINFALL_CATCHMENT_ZONES, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime, evaluateWaveLag } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { createRefreshController } from './modules/refresh_controller.js';
@@ -15,7 +15,7 @@ import { renderCorridorRow } from './roads.js';
 import { renderMicroSparkline, renderSingleSparkline as renderSingleSparklineCore, renderDualSparkline as renderDualSparklineCore, bindSparklineEvents as bindSparklineEventsCore } from './sparkline.js';
 import { getStaffGaugeCameraForStation } from './staff_gauge_cameras.js';
 import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode, createStaffGaugeSourceCaption } from './modules/staff_gauge_panel.js';
-import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog } from './modules/ea_warnings_panel.js';
+import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog, loadUpstreamContextIntoDetails } from './modules/ea_warnings_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
 
 export function renderHeroSpillwayBanner(opts) {
@@ -204,11 +204,290 @@ function setupManualRefreshListener() {
   // refresh_controller handles click binding automatically
 }
 
+const MY_PATCH_STORAGE_KEY = 'sft_my_patch';
+let activePatchId = 'all';
+let latestEventsPayload = null;
+let latestTelemetryStale = false;
+let latestSystemTimestamps = null;
+let latestDbData = null;
+let latestRoadData = null;
+let copyStatusResetTimer = null;
+
+export function normalizePatchId(rawId) {
+  if (typeof rawId !== 'string') return 'all';
+  const trimmed = rawId.trim();
+  if (!trimmed || trimmed === 'all') return 'all';
+  return Object.hasOwn(PATCH_PROFILES, trimmed) ? trimmed : 'all';
+}
+
+export function getActivePatchId() {
+  return activePatchId;
+}
+
+export function applyPatchFilterToCards(containerEl = (typeof document !== 'undefined' ? document.getElementById('cards-container') : null)) {
+  if (!containerEl || typeof containerEl.querySelectorAll !== 'function') return;
+  const profile = activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
+    ? PATCH_PROFILES[activePatchId]
+    : null;
+  const allowedCards = profile ? new Set(profile.dashboard_card_ids || []) : null;
+  containerEl.querySelectorAll('.moor-card[id^="card-"]').forEach((cardEl) => {
+    if (!cardEl || !cardEl.id || cardEl.id === 'card-road-network') return;
+    const hideCard = Boolean(allowedCards && !allowedCards.has(cardEl.id));
+    cardEl.classList?.toggle('is-patch-hidden', hideCard);
+  });
+}
+
+function syncMyPatchUiState() {
+  if (typeof document === 'undefined') return;
+  const selectEl = document.getElementById('my-patch-select');
+  const resetBtn = document.getElementById('btn-reset-patch');
+  const summaryEl = document.getElementById('my-patch-scope-summary');
+  const copyBtn = document.getElementById('btn-copy-update');
+  const profile = activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
+    ? PATCH_PROFILES[activePatchId]
+    : null;
+
+  if (selectEl) {
+    selectEl.value = profile ? profile.id : 'all';
+    selectEl.classList?.toggle('is-filtered', Boolean(profile));
+  }
+  if (resetBtn) {
+    resetBtn.classList?.toggle('hidden', !profile);
+  }
+  if (summaryEl) {
+    summaryEl.textContent = profile
+      ? `Showing ${profile.label} cards, events & 24h update`
+      : 'Filters overview cards, events & 24h update';
+  }
+  if (copyBtn && !copyBtn.classList?.contains('is-copied')) {
+    copyBtn.textContent = latestTelemetryStale
+      ? '📋 Copy Update (With Stale Note)'
+      : '📋 Copy Update (24h)';
+  }
+}
+
+export function setActivePatchId(rawPatchId, { persist = true, updateUrl = true } = {}) {
+  activePatchId = normalizePatchId(rawPatchId);
+  if (persist && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      if (activePatchId === 'all') {
+        window.localStorage.removeItem(MY_PATCH_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(MY_PATCH_STORAGE_KEY, activePatchId);
+      }
+    } catch {}
+  }
+  if (updateUrl && typeof window !== 'undefined' && window.history?.replaceState && window.location) {
+    try {
+      const url = new URL(window.location.href);
+      if (activePatchId === 'all') url.searchParams.delete('patch');
+      else url.searchParams.set('patch', activePatchId);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {}
+  }
+  syncMyPatchUiState();
+  applyPatchFilterToCards();
+  return activePatchId;
+}
+
+function buildFallbackPatchUpdateText() {
+  const profile = activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
+    ? PATCH_PROFILES[activePatchId]
+    : null;
+  const label = profile ? profile.label : 'All Somerset';
+  const nowIso = new Date().toISOString();
+  const latestEa = latestSystemTimestamps?.latest_ea_reading_at || null;
+  const ageMin = latestEa ? Math.max(0, Math.round((Date.now() - Date.parse(latestEa)) / 60000)) : null;
+  const ageStr = ageMin === null ? 'age unknown' : (ageMin < 60 ? `${ageMin}m ago` : `${(ageMin / 60).toFixed(1)}h ago`);
+  const staleLine = latestTelemetryStale
+    ? `TELEMETRY NOTICE: EA telemetry lagging ${ageMin !== null ? (ageMin / 60).toFixed(1) : '>2.0'}h; check official GOV.UK Flood Service.\n\n`
+    : '';
+  const patchWarnings = profile
+    ? latestActiveEAWarnings.filter(w => profile.ea_target_areas.includes(w?.target_area_notation))
+    : latestActiveEAWarnings;
+  const warnSummary = patchWarnings.length > 0
+    ? patchWarnings.map(w => `${w.area_name || w.target_area_notation} [${w.target_area_notation}]`).join('; ')
+    : 'None active';
+  const corridors = Array.isArray(latestRoadData?.corridors_list) ? latestRoadData.corridors_list : [];
+  const scopedRoads = profile
+    ? corridors.filter(r => profile.asset_ids.includes(r.asset_id))
+    : corridors;
+  const affectedRoads = scopedRoads.filter(r => r.status === 'IMPASSABLE' || r.status === 'ENCROACHING');
+  const roadSummary = affectedRoads.length > 0
+    ? affectedRoads.map(r => `${r.name} ${r.status}`).join('; ')
+    : `All ${scopedRoads.length || 8} monitored corridors PASSABLE (stage-inferred)`;
+  const moreUrl = profile
+    ? `https://floodtelemetry.uk/?patch=${encodeURIComponent(profile.id)}`
+    : 'https://floodtelemetry.uk/';
+  return [
+    `${staleLine}Somerset Flood Update — ${label}`,
+    `Generated: ${formatEventUtcTimestamp(nowIso) || nowIso} (Latest EA reading: ${latestEa ? (formatEventUtcTimestamp(latestEa) || latestEa) : 'N/A'}, ${ageStr})`,
+    `• EA Warnings: ${warnSummary}`,
+    `• Roads (stage-inferred vs crown): ${roadSummary}`,
+    'Note: Stage-inferred statuses & third-party telemetry; informational only — no duty of care assumed (Hedley Byrne). Not a flood forecast, weather warning, or official road closure. Never drive through floodwater.',
+    'Official info: check-for-flooding.service.gov.uk | Floodline 0345 988 1188 | Road closures: travelsomerset.co.uk',
+    'Attribution: Contains Environment Agency data © Crown copyright and database right 2026 (Open Government Licence v3.0).',
+    `More: ${moreUrl}`
+  ].join('\n');
+}
+
+async function copyTextToClipboard(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  if (typeof document !== 'undefined' && document.body && typeof document.execCommand === 'function') {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (!ok) throw new Error('Clipboard copy unavailable');
+    return;
+  }
+  throw new Error('Clipboard API unavailable');
+}
+
+async function handleCopyUpdateClick() {
+  if (typeof document === 'undefined') return;
+  const copyBtn = document.getElementById('btn-copy-update');
+  const statusEl = document.getElementById('copy-update-status');
+  const profile = activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
+    ? PATCH_PROFILES[activePatchId]
+    : null;
+  const label = profile ? profile.label : 'All Somerset';
+
+  let updateText = '';
+  try {
+    const qs = new URLSearchParams({ format: 'update', window: '24h' });
+    if (profile) qs.set('patch', profile.id);
+    const res = await fetch(`/api/summary.md?${qs.toString()}`);
+    if (res.ok) {
+      const candidate = await res.text();
+      if (candidate.startsWith('Somerset Flood Update') || candidate.startsWith('TELEMETRY NOTICE:')) {
+        updateText = candidate;
+      }
+    }
+  } catch {}
+
+  if (!updateText) {
+    try {
+      const mod = await import('./update_formatter.js').catch(() => null);
+      if (mod && typeof mod.formatPatchUpdateText === 'function') {
+        const roadCorridors = Array.isArray(latestRoadData?.corridors_list)
+          ? latestRoadData.corridors_list
+          : (Array.isArray(latestRoadData) ? latestRoadData : undefined);
+        updateText = mod.formatPatchUpdateText({
+          patchId: activePatchId,
+          measures: latestDbData?.measures,
+          latestEaReadingAt: latestSystemTimestamps?.latest_ea_reading_at ?? latestDbData?.system_timestamps?.latest_ea_reading_at,
+          eaWarnings: latestActiveEAWarnings,
+          roads: roadCorridors,
+          rainfall: latestRainfallData,
+          changedInWindow: latestEventsPayload?.changed_in_window,
+          openedInWindow: latestEventsPayload?.opened_in_window,
+          closedInWindow: latestEventsPayload?.closed_in_window,
+          stillActiveCarryover: latestEventsPayload?.still_active_carryover,
+          isTelemetryStale: latestTelemetryStale
+        });
+      }
+    } catch {}
+  }
+
+  if (!updateText) {
+    updateText = buildFallbackPatchUpdateText();
+  }
+
+  try {
+    await copyTextToClipboard(updateText);
+    if (copyBtn) {
+      copyBtn.classList?.add('is-copied');
+      copyBtn.textContent = '✓ Copied Update';
+    }
+    if (statusEl) {
+      statusEl.textContent = `Copied 24h update for ${label}`;
+    }
+    if (copyStatusResetTimer) clearTimeout(copyStatusResetTimer);
+    copyStatusResetTimer = setTimeout(() => {
+      if (copyBtn) {
+        copyBtn.classList?.remove('is-copied');
+      }
+      syncMyPatchUiState();
+    }, 2500);
+  } catch {
+    if (statusEl) {
+      statusEl.textContent = 'Copy failed — open /api/summary.md?format=update';
+    }
+  }
+}
+
+async function reloadTimelineSectionInPlace() {
+  if (typeof document === 'undefined') return;
+  const { timeline, payload } = await fetchUnifiedTimelineFromDB({
+    window: activeTimelineWindow,
+    minSeverity: activeTimelineFilter === 'context' ? 1 : 2,
+    patch: activePatchId,
+    limit: 50
+  });
+  const nextSection = renderEventsTimeline(timeline, payload);
+  const existingSection = document.getElementById('events-timeline-section');
+  if (existingSection && typeof existingSection.replaceWith === 'function') {
+    existingSection.replaceWith(nextSection);
+  }
+}
+
+export function initMyPatchControls() {
+  if (typeof document === 'undefined') return;
+  let initialPatch = 'all';
+  if (typeof window !== 'undefined' && window.location) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('patch')) {
+        initialPatch = normalizePatchId(params.get('patch'));
+      } else if (window.localStorage) {
+        initialPatch = normalizePatchId(window.localStorage.getItem(MY_PATCH_STORAGE_KEY));
+      }
+    } catch {}
+  }
+  setActivePatchId(initialPatch, { persist: true, updateUrl: initialPatch !== 'all' });
+
+  const selectEl = document.getElementById('my-patch-select');
+  if (selectEl && !selectEl.dataset.patchWired) {
+    selectEl.dataset.patchWired = 'true';
+    selectEl.addEventListener('change', async () => {
+      setActivePatchId(selectEl.value);
+      await reloadTimelineSectionInPlace();
+    });
+  }
+
+  const resetBtn = document.getElementById('btn-reset-patch');
+  if (resetBtn && !resetBtn.dataset.patchWired) {
+    resetBtn.dataset.patchWired = 'true';
+    resetBtn.addEventListener('click', async () => {
+      setActivePatchId('all');
+      await reloadTimelineSectionInPlace();
+    });
+  }
+
+  const copyBtn = document.getElementById('btn-copy-update');
+  if (copyBtn && !copyBtn.dataset.patchWired) {
+    copyBtn.dataset.patchWired = 'true';
+    copyBtn.addEventListener('click', () => {
+      handleCopyUpdateClick();
+    });
+  }
+}
+
 export async function initApp() {
   initJargonPopovers();
   initCameraGuideTriggers();
   initDashboardStaffGaugeTriggers(document.getElementById('cards-container'));
   initEAWarningsDialog(document.getElementById('cards-container'));
+  initMyPatchControls();
   activeCatchmentId = getActiveCatchmentId();
   try {
     hydroConfig = await loadCatchmentConfig(activeCatchmentId);
@@ -359,19 +638,37 @@ async function fetchAllTelemetryFromDB(range = currentActiveRange) {
   return null;
 }
 
-export async function fetchUnifiedTimelineFromDB(limit = 25) {
+export async function fetchUnifiedTimelineFromDB(limitOrOpts = 25) {
+  const opts = (limitOrOpts && typeof limitOrOpts === 'object') ? limitOrOpts : { limit: limitOrOpts };
+  const limit = Number.isFinite(Number(opts.limit)) ? Number(opts.limit) : 50;
+  const win = ['24h', '7d', 'all'].includes(opts.window) ? opts.window : activeTimelineWindow;
+  const minSev = Number.isFinite(Number(opts.minSeverity))
+    ? Number(opts.minSeverity)
+    : (activeTimelineFilter === 'context' ? 1 : 2);
+  const patch = opts.patch ? normalizePatchId(opts.patch) : activePatchId;
+
+  const qs = new URLSearchParams({
+    window: win,
+    min_severity: String(minSev),
+    limit: String(limit)
+  });
+  if (patch !== 'all') {
+    qs.set('patch', patch);
+  }
+
   try {
-    const res = await fetch(`/api/events?limit=${limit}`);
+    const res = await fetch(`/api/events?${qs.toString()}`);
     if (res.ok) {
       const data = await res.json();
+      latestEventsPayload = data;
       const events = Array.isArray(data.events) ? data.events : [];
       const timeline = Array.isArray(data.timeline) ? data.timeline : events;
-      return { events, timeline };
+      return { events, timeline, payload: data };
     }
   } catch (err) {
     console.warn('Failed to fetch unified timeline from /api/events:', err);
   }
-  return { events: [], timeline: [] };
+  return { events: [], timeline: [], payload: null };
 }
 
 export async function fetchRecentEventsFromDB(limit = 15) {
@@ -464,12 +761,127 @@ export function resolveEventAssetMeta(ev) {
   return { name, stationId, alertLevelMaod, stageUnit, isRelativeDatum, topologyHref };
 }
 
+let activeTimelineWindow = '24h';
 let activeTimelineFilter = 'all';
 
-function getTimelineItemCategory(item) {
-  if (!item || typeof item !== 'object') return 'physical';
-  if (item.item_kind === 'ea_warning_lifecycle' || item.category === 'ea') return 'ea';
-  return 'physical';
+const TIMELINE_FILTER_PILLS = Object.freeze([
+  { key: 'all', label: 'All Activity' },
+  { key: 'leading', label: 'Leading Indicators' },
+  { key: 'ea', label: 'EA Alerts & Warnings' },
+  { key: 'pumps', label: 'Pumps' },
+  { key: 'roads_gates', label: 'Roads, Spillways & Gates' },
+  { key: 'context', label: 'Background Context' }
+]);
+
+const TIMELINE_WINDOW_BUTTONS = Object.freeze([
+  { key: '24h', label: 'Last 24h' },
+  { key: '7d', label: 'Last 7d' },
+  { key: 'all', label: 'Archive' }
+]);
+
+export function getTimelineItemCategory(item) {
+  if (!item || typeof item !== 'object') return 'roads_gates';
+  if (item.event_class === 'precursor' || item.item_kind === 'hydrograph_precursor') return 'leading';
+  if (item.event_class === 'ea_warning' || item.item_kind === 'ea_warning_lifecycle' || item.category === 'ea') return 'ea';
+  if (item.event_class === 'context' || item.event_class === 'ops_health') return 'context';
+  const resolvedAssetType = item.asset_type || (item.asset_id && Object.hasOwn(ASSET_DEFINITIONS, item.asset_id) ? ASSET_DEFINITIONS[item.asset_id]?.asset_type : null);
+  if (resolvedAssetType === 'polder') return 'pumps';
+  return 'roads_gates';
+}
+
+function buildChangelogEventRowHtml(ev) {
+  const category = getTimelineItemCategory(ev);
+  const tsStr = formatEventUtcTimestamp(ev.occurred_at || ev.started_at || ev.timestamp) || 'N/A';
+  const startStr = formatEventUtcTimestamp(ev.started_at) || tsStr;
+  const endStr = ev.ended_at ? formatEventUtcTimestamp(ev.ended_at) : null;
+  const isClosed = Boolean(endStr) || ev.transition_type === 'CLOSE' || ev.transition_type === 'CLEARED' || ev.transition_type === 'EPISODE_END';
+
+  let rowAccentClass = 'event-row-active';
+  let pillClass = '';
+  let pillLabel = 'TRANSITION';
+  if (category === 'leading') {
+    rowAccentClass = 'event-row-precursor';
+    pillClass = 'event-pill-precursor';
+    pillLabel = 'LEADING INDICATOR';
+  } else if (category === 'ea') {
+    rowAccentClass = isClosed ? 'event-row-ea-cleared' : (Number(ev.normalized_severity) >= 3 ? 'event-row-ea-critical' : 'event-row-ea-alert');
+    pillClass = 'event-pill-ea';
+    pillLabel = `EA ${String(ev.transition_type || 'UPDATE').toUpperCase()}`;
+  } else if (category === 'pumps') {
+    rowAccentClass = isClosed ? 'event-row-resolved' : 'event-row-active';
+    pillClass = 'event-pill-pumps';
+    pillLabel = 'POLDER PUMPS';
+  } else if (ev.event_class === 'ops_health') {
+    rowAccentClass = 'event-row-ops';
+    pillClass = 'event-pill-ops';
+    pillLabel = 'SYSTEM HEALTH';
+  } else if (category === 'context') {
+    rowAccentClass = 'event-row-context';
+    pillClass = 'event-pill-context';
+    pillLabel = 'BACKGROUND CONTEXT';
+  } else {
+    rowAccentClass = isClosed ? 'event-row-resolved' : 'event-row-active';
+    const assetTypeUpper = String(ev.asset_type || ASSET_DEFINITIONS[ev.asset_id]?.asset_type || 'ASSET').toUpperCase().replace(/_/g, ' ');
+    pillLabel = assetTypeUpper;
+  }
+
+  const assetMeta = resolveEventAssetMeta(ev);
+  const friendlyEpisodeNames = {
+    ksd_ratchet: "King's Sedgemoor Drain (KSD)",
+    coastal_storm_tail: 'Bridgwater Bay / Dunball Tidal Gate',
+    coastal_skew: 'Bridgwater Bay / Dunball Tidal Gate',
+    tide_lock_collision: 'Dunball Tidal Outfall'
+  };
+  const zoneTitle = ev.asset_id && RAINFALL_CATCHMENT_ZONES[ev.asset_id]?.pill_label;
+  const fallbackFriendly = ev.asset_id && friendlyEpisodeNames[ev.asset_id];
+  const titleText = ev.area_name || zoneTitle || fallbackFriendly || assetMeta.name || ev.station_id || ev.catchment_id || 'Somerset Telemetry';
+  const summaryText = ev.summary_text || '';
+  const stateTransitionHtml = (ev.from_state || ev.to_state) ? `
+    <span class="event-transition-pill">
+      ${ev.from_state ? `${escapeHTML(ev.from_state)} <span aria-hidden="true">➔</span> ` : ''}<strong>${escapeHTML(ev.to_state || ev.transition_type || '')}</strong>
+    </span>
+  ` : '';
+
+  const actionHtml = (category === 'ea' && (ev.target_area_notation || ev.asset_id))
+    ? `
+      <button type="button"
+              class="visual-evidence-btn ea-timeline-briefing-btn"
+              data-ea-warning-area="${escapeAttr(ev.target_area_notation || ev.asset_id)}"
+              aria-haspopup="dialog"
+              aria-controls="ea-warnings-dialog">
+        <span aria-hidden="true">🏛️</span> EA Briefing ↗
+      </button>
+    `
+    : (assetMeta.topologyHref
+      ? `
+        <a href="${escapeAttr(assetMeta.topologyHref)}"
+           class="visual-evidence-btn event-telemetry-link"
+           title="Inspect station stage and upstream context on River Map">
+          <span aria-hidden="true">📈</span> Stage Chart ↗
+        </a>
+      `
+      : '<span class="event-sensor-only-tag">📡 Observed Log</span>');
+
+  return `
+    <div class="event-timeline-row ${rowAccentClass}" role="listitem" data-timeline-category="${escapeAttr(category)}" data-event-id="${escapeAttr(String(ev.id || ev.episode_instance_key || ''))}">
+      <div class="event-row-main">
+        <div class="event-tripartite-group">
+          <span class="event-asset-type-pill ${pillClass}">${escapeHTML(pillLabel)}</span>
+          <strong class="event-asset-title">${escapeHTML(titleText)}</strong>
+          ${stateTransitionHtml}
+          ${isClosed ? '<span class="event-resolved-tag">✓ CLOSED</span>' : '<span class="event-live-tag">● ACTIVE</span>'}
+        </div>
+        ${summaryText ? `<div class="event-narrative-excerpt">${escapeHTML(summaryText)}</div>` : ''}
+        <div class="event-meta-strip">
+          <span class="event-meta-item"><strong>${isClosed ? 'Started:' : 'Observed:'}</strong> ${escapeHTML(startStr)}</span>
+          ${endStr ? `<span class="event-meta-item"><strong>Ended:</strong> ${escapeHTML(endStr)}</span>` : ''}
+        </div>
+      </div>
+      <div class="event-row-actions">
+        ${actionHtml}
+      </div>
+    </div>
+  `;
 }
 
 function buildTimelineRowHtml(ev) {
@@ -552,7 +964,7 @@ function buildTimelineRowHtml(ev) {
       : '';
 
     return `
-      <div class="event-timeline-row event-row-precursor" role="listitem" data-timeline-category="physical" data-event-id="${escapeAttr(String(ev.id || ''))}" data-station-id="${escapeAttr(stationId)}">
+      <div class="event-timeline-row event-row-precursor" role="listitem" data-timeline-category="leading" data-event-id="${escapeAttr(String(ev.id || ''))}" data-station-id="${escapeAttr(stationId)}">
         <div class="event-row-main">
           <div class="event-tripartite-group">
             <span class="event-asset-type-pill event-pill-precursor">${escapeHTML(ev.indicator_label || 'OBSERVED STAGE RATE')}</span>
@@ -579,6 +991,11 @@ function buildTimelineRowHtml(ev) {
     `;
   }
 
+  if (!ev.item_kind && ev.event_class && (ev.event_class === 'context' || ev.event_class === 'ops_health' || ev.event_class === 'precursor' || (ev.event_class === 'ea_warning' && !ev.lifecycle_action) || (ev.event_class === 'asset_state' && !ev.start_time))) {
+    return buildChangelogEventRowHtml(ev);
+  }
+
+  const resolvedCat = getTimelineItemCategory(ev);
   const assetTypeUpper = String(ev.asset_type || 'asset').toUpperCase().replace(/_/g, ' ');
   const assetMeta = resolveEventAssetMeta(ev);
   const assetName = assetMeta.name;
@@ -652,10 +1069,10 @@ function buildTimelineRowHtml(ev) {
   }
 
   return `
-    <div class="event-timeline-row ${isActive ? 'event-row-active' : 'event-row-resolved'}" role="listitem" data-timeline-category="physical" data-event-id="${escapeAttr(String(ev.id))}" data-asset-id="${escapeAttr(ev.asset_id)}">
+    <div class="event-timeline-row ${isActive ? 'event-row-active' : 'event-row-resolved'}" role="listitem" data-timeline-category="${escapeAttr(resolvedCat)}" data-event-id="${escapeAttr(String(ev.id))}" data-asset-id="${escapeAttr(ev.asset_id)}">
       <div class="event-row-main">
         <div class="event-tripartite-group">
-          <span class="event-asset-type-pill">${escapeHTML(assetTypeUpper)}</span>
+          <span class="event-asset-type-pill ${resolvedCat === 'pumps' ? 'event-pill-pumps' : ''}">${escapeHTML(assetTypeUpper)}</span>
           <strong class="event-asset-title">${escapeHTML(assetName)}</strong>
           <span class="event-transition-pill">
             <span aria-hidden="true">${fromSym}</span> ${escapeHTML(fromState)}
@@ -684,28 +1101,221 @@ function buildTimelineRowHtml(ev) {
  * @param {Array<object>} events
  * @returns {HTMLElement}
  */
-export function renderEventsTimeline(events = []) {
+function isRowIncludedByFilter(item, filterKey) {
+  if (!item || typeof item !== 'object') return false;
+  if (filterKey === 'all') {
+    if (item.event_class === 'context') return Number(item.normalized_severity) >= 2;
+    if (item.event_class === 'ops_health' && Number(item.normalized_severity) < 2) return false;
+    return true;
+  }
+  return getTimelineItemCategory(item) === filterKey;
+}
+
+function partitionLegacyEventsIntoGroups(validEvents, windowKey) {
+  const nowMs = Date.now();
+  const windowMs = windowKey === '24h' ? 86400000 : (windowKey === '7d' ? 7 * 86400000 : Infinity);
+  const windowStartMs = Number.isFinite(windowMs) ? (nowMs - windowMs) : -Infinity;
+  const stillActive = [];
+  const opened = [];
+  const closed = [];
+
+  for (const ev of validEvents) {
+    const statusStr = String(ev.status || '').toUpperCase();
+    const tType = String(ev.transition_type || '').toUpperCase();
+    const isClosed = Boolean(ev.end_time || ev.ended_at) ||
+      statusStr === 'RESOLVED' ||
+      statusStr === 'CLEARED' ||
+      tType === 'CLOSE' ||
+      tType === 'CLEARED' ||
+      tType === 'EPISODE_END';
+    if (isClosed) {
+      closed.push(ev);
+      continue;
+    }
+    const startIso = ev.started_at || ev.start_time || ev.occurred_at || ev.timestamp;
+    const startMs = startIso ? Date.parse(startIso) : NaN;
+    if (Number.isFinite(startMs) && Number.isFinite(windowStartMs) && startMs < windowStartMs) {
+      stillActive.push(ev);
+    } else {
+      opened.push(ev);
+    }
+  }
+  return { stillActive, opened, closed };
+}
+
+function formatSummaryPeakRainText(windowSummary) {
+  if (windowSummary) {
+    if (windowSummary.valid_gauge_count === 0 || windowSummary.peak_24h_catchment_rain_mm === null) {
+      return 'N/A (gauges offline)';
+    }
+    if (typeof windowSummary.peak_24h_catchment_rain_mm === 'number' && Number.isFinite(windowSummary.peak_24h_catchment_rain_mm)) {
+      const zKey = windowSummary.peak_24h_catchment_zone;
+      const zLabel = (zKey && RAINFALL_CATCHMENT_ZONES[zKey]?.pill_label) || zKey || 'Somerset';
+      return `${windowSummary.peak_24h_catchment_rain_mm.toFixed(1)} mm (${zLabel})`;
+    }
+  }
+  const catchments = latestRainfallData?.catchments || {};
+  const profile = activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
+    ? PATCH_PROFILES[activePatchId]
+    : null;
+  const zoneKeys = profile ? profile.driving_rainfall_zones : Object.keys(catchments);
+  let bestVal = null;
+  let bestLabel = null;
+  for (const zk of zoneKeys) {
+    const z = catchments[zk];
+    const activeCount = Number(z?.active_gauges ?? z?.valid_gauge_count ?? 0);
+    if (activeCount <= 0) continue;
+    const v = z?.mean_24h_mm;
+    if (typeof v === 'number' && Number.isFinite(v) && (bestVal === null || v > bestVal)) {
+      bestVal = v;
+      bestLabel = RAINFALL_CATCHMENT_ZONES[zk]?.pill_label || zk;
+    }
+  }
+  if (bestVal !== null) return `${bestVal.toFixed(1)} mm (${bestLabel})`;
+  return 'N/A';
+}
+
+function formatSummaryGaugeCountText(windowSummary) {
+  if (windowSummary && Number.isFinite(Number(windowSummary.valid_gauge_count)) && Number.isFinite(Number(windowSummary.total_gauge_count))) {
+    return `${Number(windowSummary.valid_gauge_count)}/${Number(windowSummary.total_gauge_count)} rain gauges`;
+  }
+  const badgeMeta = latestRainfallData ? getRainfallBadgeMeta(latestRainfallData) : null;
+  if (badgeMeta && Number.isFinite(badgeMeta.activeStations) && Number.isFinite(badgeMeta.totalStations)) {
+    return `${badgeMeta.activeStations}/${badgeMeta.totalStations} rain gauges`;
+  }
+  return '--/14 rain gauges';
+}
+
+/**
+ * Renders the Unified Chronological Timeline & Visual Evidence Ledger [Issue #24 / Issue #91 / Issue #101]
+ * @param {Array<object>|object} eventsOrPayload
+ * @param {object|null} [payloadArg=null]
+ * @returns {HTMLElement}
+ */
+export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
+  const payload = (eventsOrPayload && !Array.isArray(eventsOrPayload) && typeof eventsOrPayload === 'object')
+    ? eventsOrPayload
+    : (payloadArg && typeof payloadArg === 'object' ? payloadArg : null);
+  const rawEvents = Array.isArray(eventsOrPayload)
+    ? eventsOrPayload
+    : (Array.isArray(payload?.timeline) ? payload.timeline : (Array.isArray(payload?.events) ? payload.events : []));
+
   const section = document.createElement('section');
   section.className = 'moor-card events-timeline-section';
   section.id = 'events-timeline-section';
   section.setAttribute('aria-label', 'Chronological Flood Alerts, Telemetry State Transitions & Visual Evidence Ledger');
 
-  const validEvents = Array.isArray(events) ? events.filter(ev => ev && typeof ev === 'object') : [];
+  const validEvents = rawEvents.filter(ev => ev && typeof ev === 'object');
+  const winSummary = payload?.window_summary || null;
+  const winKey = ['24h', '7d', 'all'].includes(winSummary?.window) ? winSummary.window : activeTimelineWindow;
+  const hasServerGroups = Boolean(
+    payload &&
+    Array.isArray(payload.still_active_carryover) &&
+    Array.isArray(payload.opened_in_window) &&
+    Array.isArray(payload.closed_in_window)
+  );
+  const baseGroups = hasServerGroups
+    ? {
+        stillActive: payload.still_active_carryover.filter(ev => ev && typeof ev === 'object'),
+        opened: payload.opened_in_window.filter(ev => ev && typeof ev === 'object'),
+        closed: payload.closed_in_window.filter(ev => ev && typeof ev === 'object')
+      }
+    : partitionLegacyEventsIntoGroups(validEvents, winKey);
 
-  const renderFilteredRows = (filterKey) => {
-    const filtered = validEvents.filter((item) => {
-      if (filterKey === 'all') return true;
-      return getTimelineItemCategory(item) === filterKey;
-    });
-    const listHtml = filtered.length === 0 ? `
-      <div class="events-timeline-empty">
-        <span>📡 No ${filterKey === 'ea' ? 'official EA alert/warning lifecycle updates' : (filterKey === 'physical' ? 'physical asset transitions or observed hydrograph precursors' : 'active or recent events')} recorded in the current timeline window.</span>
-      </div>
-    ` : filtered.slice(0, 16).map(buildTimelineRowHtml).join('');
-    return { filtered, listHtml };
+  const isStale = Boolean(winSummary?.is_telemetry_stale ?? latestTelemetryStale);
+  const isPartial = Boolean(
+    isStale ||
+    (winSummary && Number.isFinite(Number(winSummary.valid_gauge_count)) && Number.isFinite(Number(winSummary.total_gauge_count)) && Number(winSummary.valid_gauge_count) < Number(winSummary.total_gauge_count))
+  );
+
+  const buildSummaryStripHtml = (aCount, bCount, cCount) => {
+    const winPrefix = winKey === '7d' ? '7D SUMMARY' : (winKey === 'all' ? 'ARCHIVE SUMMARY' : '24H SUMMARY');
+    const kicker = `${winPrefix}${isPartial ? ' (PARTIAL)' : ''}:`;
+    const peakRain = formatSummaryPeakRainText(winSummary);
+    const gaugeText = formatSummaryGaugeCountText(winSummary);
+    return `
+      <span class="timeline-summary-kicker">${escapeHTML(kicker)}</span>
+      <span>${aCount} still active</span>
+      <span aria-hidden="true">•</span>
+      <span>${bCount} opened</span>
+      <span aria-hidden="true">•</span>
+      <span>${cCount} closed</span>
+      <span aria-hidden="true">•</span>
+      <span>Peak 24h rain: ${escapeHTML(peakRain)}</span>
+      <span aria-hidden="true">•</span>
+      <span>${escapeHTML(gaugeText)}</span>
+    `;
   };
 
-  const { filtered: initialFiltered, listHtml: initialListHtml } = renderFilteredRows(activeTimelineFilter);
+  const renderFilteredRows = (filterKey) => {
+    const stillActive = baseGroups.stillActive.filter(item => isRowIncludedByFilter(item, filterKey));
+    const opened = baseGroups.opened.filter(item => isRowIncludedByFilter(item, filterKey));
+    const closed = baseGroups.closed.filter(item => isRowIncludedByFilter(item, filterKey));
+    const totalCount = stillActive.length + opened.length + closed.length;
+
+    const openedLabel = winKey === '7d'
+      ? `OPENED IN LAST 7 DAYS (${opened.length})`
+      : (winKey === 'all' ? `OPENED (${opened.length})` : `OPENED IN LAST 24 HOURS (${opened.length})`);
+    const closedLabel = winKey === '7d'
+      ? `CLOSED IN LAST 7 DAYS (${closed.length})`
+      : (winKey === 'all' ? `CLOSED (${closed.length})` : `CLOSED IN LAST 24 HOURS (${closed.length})`);
+
+    const listParts = [];
+    if (stillActive.length > 0) {
+      listParts.push(`<div class="timeline-group-heading" id="timeline-still-active-heading">STILL ACTIVE (${stillActive.length})</div>`);
+      listParts.push(stillActive.slice(0, 12).map(buildTimelineRowHtml).join(''));
+    }
+    if (opened.length > 0) {
+      listParts.push(`<div class="timeline-group-heading" id="timeline-opened-heading">${escapeHTML(openedLabel)}</div>`);
+      listParts.push(opened.slice(0, 16).map(buildTimelineRowHtml).join(''));
+    }
+    if (closed.length > 0) {
+      listParts.push(`<div class="timeline-group-heading" id="timeline-closed-heading">${escapeHTML(closedLabel)}</div>`);
+      listParts.push(closed.slice(0, 16).map(buildTimelineRowHtml).join(''));
+    }
+
+    const windowText = winKey === '7d' ? 'last 7 days' : (winKey === 'all' ? 'archived window' : 'last 24 hours');
+    if (isStale && opened.length === 0 && closed.length === 0) {
+      listParts.push(`
+        <div class="events-timeline-empty is-stale-notice" role="status">
+          <span>⚠️ EA telemetry currently stale or degraded — recent transitions may be incomplete. Check GOV.UK Flood Service (0345 988 1188) and Travel Somerset.</span>
+        </div>
+      `);
+    } else if (stillActive.length > 0 && opened.length === 0 && closed.length === 0) {
+      listParts.push(`
+        <div class="events-timeline-empty">
+          <span>No new threshold crossings or EA flood warning changes in the ${escapeHTML(windowText)} — ongoing roads, spillways, moors, or warnings remain listed above.</span>
+        </div>
+      `);
+    } else if (totalCount === 0) {
+      const quickBtnHtml = winKey === '24h'
+        ? '<button type="button" class="timeline-empty-quick-btn" data-timeline-window="7d">View Last 7d</button>'
+        : '';
+      listParts.push(`
+        <div class="events-timeline-empty">
+          <span>No monitored threshold crossings or EA flood warning changes in the ${escapeHTML(windowText)}.</span>
+          <span class="events-timeline-empty-sub">Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings). Earlier resolved events remain under Last 7d or Archive.</span>
+          ${quickBtnHtml}
+        </div>
+      `);
+    }
+
+    return {
+      stillActiveCount: stillActive.length,
+      openedCount: opened.length,
+      closedCount: closed.length,
+      totalCount,
+      listHtml: listParts.join('')
+    };
+  };
+
+  const initial = renderFilteredRows(activeTimelineFilter);
+  const windowBtnsHtml = TIMELINE_WINDOW_BUTTONS.map(b => `
+    <button type="button" class="timeline-window-btn${winKey === b.key ? ' active' : ''}" data-timeline-window="${b.key}" aria-pressed="${winKey === b.key ? 'true' : 'false'}">${escapeHTML(b.label)}</button>
+  `).join('');
+  const filterBtnsHtml = TIMELINE_FILTER_PILLS.map(p => `
+    <button type="button" class="timeline-filter-btn${activeTimelineFilter === p.key ? ' active' : ''}" data-timeline-filter="${p.key}" aria-pressed="${activeTimelineFilter === p.key ? 'true' : 'false'}">${escapeHTML(p.label)}</button>
+  `).join('');
 
   section.innerHTML = `
     <div class="card-header events-timeline-header">
@@ -715,25 +1325,40 @@ export function renderEventsTimeline(events = []) {
       </div>
       <div class="status-badge badge-secure" id="timeline-count-badge">
         <span aria-hidden="true">🗂️</span>
-        <span>${initialFiltered.length} EVENT${initialFiltered.length === 1 ? '' : 'S'}</span>
+        <span>${initial.totalCount} EVENT${initial.totalCount === 1 ? '' : 'S'}</span>
       </div>
     </div>
+    <div class="timeline-window-bar" role="group" aria-label="Select timeline time window">
+      ${windowBtnsHtml}
+    </div>
+    <div class="timeline-summary-strip${isPartial ? ' is-partial' : ''}" id="timeline-summary-strip" role="status" aria-live="polite">
+      ${buildSummaryStripHtml(initial.stillActiveCount, initial.openedCount, initial.closedCount)}
+    </div>
     <div class="timeline-filter-bar" role="toolbar" aria-label="Filter chronological activity timeline">
-      <button type="button" class="timeline-filter-btn${activeTimelineFilter === 'all' ? ' active' : ''}" data-timeline-filter="all" aria-pressed="${activeTimelineFilter === 'all' ? 'true' : 'false'}">All Activity</button>
-      <button type="button" class="timeline-filter-btn${activeTimelineFilter === 'ea' ? ' active' : ''}" data-timeline-filter="ea" aria-pressed="${activeTimelineFilter === 'ea' ? 'true' : 'false'}">EA Alerts &amp; Warnings</button>
-      <button type="button" class="timeline-filter-btn${activeTimelineFilter === 'physical' ? ' active' : ''}" data-timeline-filter="physical" aria-pressed="${activeTimelineFilter === 'physical' ? 'true' : 'false'}">Physical Assets</button>
+      ${filterBtnsHtml}
     </div>
     <div class="events-timeline-list" role="list">
-      ${initialListHtml}
+      ${initial.listHtml}
     </div>
   `;
 
   if (typeof section.addEventListener === 'function') {
     section.addEventListener('click', (e) => {
+      const winBtn = e.target?.closest?.('[data-timeline-window]');
+      if (winBtn) {
+        const nextWin = winBtn.getAttribute('data-timeline-window') || '24h';
+        if (!['24h', '7d', 'all'].includes(nextWin)) return;
+        activeTimelineWindow = nextWin;
+        reloadTimelineSectionInPlace();
+        return;
+      }
+
       const filterBtn = e.target?.closest?.('[data-timeline-filter]');
       if (!filterBtn) return;
       const nextFilter = filterBtn.getAttribute('data-timeline-filter') || 'all';
-      if (!['all', 'ea', 'physical'].includes(nextFilter)) return;
+      const validFilters = new Set(TIMELINE_FILTER_PILLS.map(p => p.key));
+      if (!validFilters.has(nextFilter)) return;
+      const prevFilter = activeTimelineFilter;
       activeTimelineFilter = nextFilter;
 
       section.querySelectorAll?.('[data-timeline-filter]')?.forEach((btn) => {
@@ -742,11 +1367,18 @@ export function renderEventsTimeline(events = []) {
         btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       });
 
-      const { filtered, listHtml } = renderFilteredRows(activeTimelineFilter);
+      if ((prevFilter === 'context' || nextFilter === 'context') && typeof fetch === 'function' && payload) {
+        reloadTimelineSectionInPlace();
+        return;
+      }
+
+      const updated = renderFilteredRows(activeTimelineFilter);
       const listEl = section.querySelector?.('.events-timeline-list');
-      if (listEl) listEl.innerHTML = listHtml;
+      if (listEl) listEl.innerHTML = updated.listHtml;
       const badgeEl = section.querySelector?.('#timeline-count-badge span:last-child');
-      if (badgeEl) badgeEl.textContent = `${filtered.length} EVENT${filtered.length === 1 ? '' : 'S'}`;
+      if (badgeEl) badgeEl.textContent = `${updated.totalCount} EVENT${updated.totalCount === 1 ? '' : 'S'}`;
+      const stripEl = section.querySelector?.('#timeline-summary-strip');
+      if (stripEl) stripEl.innerHTML = buildSummaryStripHtml(updated.stillActiveCount, updated.openedCount, updated.closedCount);
     });
   }
 
@@ -808,6 +1440,8 @@ export async function refreshLiveDashboard() {
       let ageStr = `${diffMins} min ago`;
       if (diffMins < 1) ageStr = 'Just now';
       else if (diffMins >= 60) ageStr = `${(diffMins / 60).toFixed(1)} hrs ago`;
+      latestTelemetryStale = diffMins > 120;
+      latestSystemTimestamps = sysTimestamps;
 
       const eaPill = document.getElementById('ea-freshness-pill');
       if (eaPill) {
@@ -1113,7 +1747,12 @@ export async function refreshLiveDashboard() {
   let isTideLocked = dunballSea >= dunballInland;
 
   // Progressive Disclosure: Sourced active event sessions [RULE-ENT-01] & Visual Evidence Catalog [Issue #24]
-  const { events: recentEvents, timeline: serverTimeline } = await fetchUnifiedTimelineFromDB(25);
+  const { events: recentEvents, timeline: serverTimeline, payload: timelinePayload } = await fetchUnifiedTimelineFromDB({
+    window: activeTimelineWindow,
+    minSeverity: activeTimelineFilter === 'context' ? 1 : 2,
+    patch: activePatchId,
+    limit: 50
+  });
   const activeEventsMap = new Map();
   const evidenceByAsset = new Map();
 
@@ -1159,6 +1798,8 @@ export async function refreshLiveDashboard() {
 
   // Dedicated Community Roads & Access Summary Bridge Banner [Issue #12 / Roads Carve-Out]
   const roadData = dbData?.roads || evaluateRoadNetwork(dbMeasures || {}, activeEventsMap);
+  latestDbData = dbData;
+  latestRoadData = roadData;
   updateRoadStatusSummaryBanner(roadData);
 
   // Official EA Flood Warnings Header Banner & Per-Card Briefing Badges [Issue #55]
@@ -2104,10 +2745,8 @@ export async function refreshLiveDashboard() {
     }));
   }
 
-  // Render Chronological Activity, EA Alerts & Visual Evidence Ledger [Issue #24 / Issue #91]
-  if (unifiedTimelineItems.length > 0) {
-    nextCards.appendChild(renderEventsTimeline(unifiedTimelineItems));
-  }
+  // Render Chronological Activity, EA Alerts & Visual Evidence Ledger [Issue #24 / Issue #91 / Issue #101]
+  nextCards.appendChild(renderEventsTimeline(unifiedTimelineItems, timelinePayload));
 
   // Atomically swap rendered cards after all async fetches complete so #cards-container never collapses to 0px mid-scroll
   if (typeof container.replaceChildren === 'function') {
@@ -2116,6 +2755,8 @@ export async function refreshLiveDashboard() {
     container.innerHTML = '';
     container.appendChild(nextCards);
   }
+  applyPatchFilterToCards(container);
+  syncMyPatchUiState();
 
   // Restore any technical telemetry drawers that were open prior to the 60s re-render
   openDrawers.forEach((cardId) => {
@@ -2779,6 +3420,23 @@ export function createMoorCard(opts) {
   ` : '';
 
   const cardEaWarningStripHtml = buildCardEAWarningStripHtml(card.id, opts.eaWarnings || latestActiveEAWarnings);
+  const showCardUpstreamContext = Boolean(
+    opts.stationId && (
+      opts.showUpstreamContext ||
+      cardEaWarningStripHtml ||
+      opts.hasActiveEvent ||
+      opts.hasActivePrecursor ||
+      (typeof opts.eval?.severity === 'number' && opts.eval.severity < 5)
+    )
+  );
+  const cardUpstreamContextHtml = showCardUpstreamContext ? `
+    <details class="card-upstream-context" data-trail-station-id="${escapeAttr(opts.stationId)}">
+      <summary class="upstream-context-summary">Upstream Context (Prior 24–72h)</summary>
+      <div class="upstream-context-body">
+        <p class="upstream-context-status">Expand to load prior 24–72h upstream observations.</p>
+      </div>
+    </details>
+  ` : '';
 
   card.innerHTML = `
     <div>
@@ -2802,6 +3460,7 @@ export function createMoorCard(opts) {
       <div class="narrative-text">${opts.narrative}</div>
       ${opts.tidalOutlookHtml || ''}
       ${opts.waveTransitHtml || ''}
+      ${cardUpstreamContextHtml}
     </div>
     <div>
       <div class="infra-footer">
@@ -2867,6 +3526,17 @@ export function createMoorCard(opts) {
           syncDashboardStaffGaugeNotice(state.panel, entry, stationId);
           loadFrame(entry, state.body, { silent: true });
         }
+      }
+    });
+  }
+
+  const cardUpstreamEl = card.querySelector?.('.card-upstream-context[data-trail-station-id]');
+  if (cardUpstreamEl && typeof cardUpstreamEl.addEventListener === 'function') {
+    cardUpstreamEl.addEventListener('toggle', () => {
+      if (cardUpstreamEl.open) {
+        loadUpstreamContextIntoDetails(cardUpstreamEl, {
+          stationId: cardUpstreamEl.getAttribute('data-trail-station-id')
+        });
       }
     });
   }

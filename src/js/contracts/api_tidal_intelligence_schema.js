@@ -223,6 +223,8 @@ export const lockBudgetSchema = object({
     widened: boolean(),
     /** Extra ± hours added to the budget when a storm surge tail is in the forecast. */
     extra_uncertainty_h: number({ min: 0, max: 24 }),
+    /** Observed high-water skew surge (m) from coastal gauges, nullable when unavailable. */
+    observed_skew_m: optional(nullable(number({ min: -5, max: 5 }))),
     reason: nullable(string({ minLength: 1, maxLength: 200 }))
   })
 });

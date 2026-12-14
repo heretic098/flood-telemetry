@@ -125,8 +125,7 @@ test('Issue #61 & #64: PRECIPITATION_PALETTE and classifyRainfallIntensity enfor
   }
   assert.equal(RAINFALL_INTENSITY_TIERS.length, 5);
 
-  // Dark-mode luminance hierarchy: no inverted dim indigo (#6366f1); all wet tiers brighter than DRY,
-  // indigo step brightens (LIGHT -> MODERATE), violet/orchid step brightens (HEAVY -> TORRENTIAL), and TORRENTIAL is peak luminance.
+  // Unified 5-stop Indigo -> Violet -> Orchid -> White-Orchid ramp: strictly increasing dark-mode luminance across all 5 stops.
   const relLum = (hex) => {
     const [r, g, b] = [1, 3, 5].map(i => {
       const c = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -135,14 +134,10 @@ test('Issue #61 & #64: PRECIPITATION_PALETTE and classifyRainfallIntensity enfor
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const tierHexes = RAINFALL_INTENSITY_TIERS.map(t => t.color_hex);
-  assert.deepEqual(tierHexes, ['#64748b', '#818cf8', '#a5b4fc', '#c084fc', '#f0abfc']);
-  assert.ok(!tierHexes.includes('#6366f1'), 'Dim dark-mode-inverted #6366f1 must be removed from precipitation palette');
+  assert.deepEqual(tierHexes, ['#334155', '#6366f1', '#a78bfa', '#f0abfc', '#fdf4ff']);
   for (let i = 1; i < tierHexes.length; i++) {
-    assert.ok(relLum(tierHexes[i]) > relLum(tierHexes[0]), `Wet tier ${tierHexes[i]} must be brighter than DRY ${tierHexes[0]}`);
+    assert.ok(relLum(tierHexes[i]) > relLum(tierHexes[i - 1]), `Tier ${tierHexes[i]} must be brighter than ${tierHexes[i - 1]}`);
   }
-  assert.ok(relLum(tierHexes[2]) > relLum(tierHexes[1]), 'MODERATE (#a5b4fc) must be brighter than LIGHT (#818cf8)');
-  assert.ok(relLum(tierHexes[4]) > relLum(tierHexes[3]), 'TORRENTIAL (#f0abfc) must be brighter than HEAVY (#c084fc)');
-  assert.ok(relLum(tierHexes[4]) > relLum(tierHexes[2]), 'TORRENTIAL (#f0abfc) must be the brightest tier overall');
 
   assert.equal(classifyRainfallIntensity(0.0).code, 'DRY');
   assert.equal(classifyRainfallIntensity(null).code, 'DRY');
@@ -171,7 +166,7 @@ test('Issue #61 & #64: PRECIPITATION_PALETTE and classifyRainfallIntensity enfor
   assert.equal(classifyRainfallIntensity(10.0).label, 'Intense');
   assert.equal(classifyRainfallIntensity(12.4).rate_label, 'Intense (12.4 mm/h)');
   assert.equal(classifyRainfallIntensity(42.6).code, 'TORRENTIAL');
-  assert.equal(classifyRainfallIntensity(42.6).color_hex, '#f0abfc');
+  assert.equal(classifyRainfallIntensity(42.6).color_hex, '#fdf4ff');
 });
 
 test('Issue #64: sanitizeRainfallReadingValue rejects nulls, booleans, negatives, NaNs, and fault spikes > 100mm', () => {

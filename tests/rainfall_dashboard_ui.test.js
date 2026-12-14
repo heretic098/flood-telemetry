@@ -440,11 +440,11 @@ test('Issue #66 Governance: Jargon popovers, HTML, and CSS tokens satisfy domain
   assert.ok(rainfallHtml.includes('<noscript>'));
   assert.ok(topologyHtml.includes('href="rainfall.html"'), 'Topology node inspector must link to rainfall.html');
 
-  assert.ok(stylesCss.includes('--precip-0: #64748b'));
-  assert.ok(stylesCss.includes('--precip-1: #818cf8'));
-  assert.ok(stylesCss.includes('--precip-2: #a5b4fc'));
-  assert.ok(stylesCss.includes('--precip-3: #c084fc'));
-  assert.ok(stylesCss.includes('--precip-4: #f0abfc'));
+  assert.ok(stylesCss.includes('--precip-0: #334155'));
+  assert.ok(stylesCss.includes('--precip-1: #6366f1'));
+  assert.ok(stylesCss.includes('--precip-2: #a78bfa'));
+  assert.ok(stylesCss.includes('--precip-3: #f0abfc'));
+  assert.ok(stylesCss.includes('--precip-4: #fdf4ff'));
   assert.ok(stylesCss.includes('--precip-sum: #e0e7ff'));
   assert.match(stylesCss, /\.rainfall-period-btn\s*\{[\s\S]*?min-height:\s*44px/);
   assert.match(stylesCss, /\.rainfall-inspector-stations-grid\s*\{[\s\S]*?minmax\(min\(260px,\s*100%\),\s*1fr\)/);

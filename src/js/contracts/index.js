@@ -17,3 +17,4 @@ export * from './cosmos_borehole_schema.js';
 export * from './catchment_saturation_schema.js';
 export * from './api_trajectory_schema.js';
 export * from './api_wave_lag_schema.js';
+export * from './api_events_schema.js';

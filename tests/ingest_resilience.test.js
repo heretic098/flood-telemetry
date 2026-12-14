@@ -45,10 +45,12 @@ function assertIntegrity(d) {
   assert.equal(d.pragma('integrity_check', { simple: true }), 'ok', 'SQLite integrity_check must pass');
 }
 
+const HEALTHY_SYNC_TIMEOUT_MS = 2000;
+
 /** Runs one full sync against the mock; fails the test if it rejects or wedges. */
-async function runSync(d) {
+async function runSync(d, timeoutMs = SYNC_TIMEOUT_MS) {
   const started = Date.now();
-  await assert.doesNotReject(() => syncAllTelemetry(null, ea.fetch, d, { timeoutMs: SYNC_TIMEOUT_MS }));
+  await assert.doesNotReject(() => syncAllTelemetry(null, ea.fetch, d, { timeoutMs }));
   const elapsed = Date.now() - started;
   assert.ok(elapsed < MAX_SYNC_WALL_MS, `sync took ${elapsed}ms; a hung upstream must not stall ingestion`);
 }
@@ -57,7 +59,7 @@ async function runSync(d) {
 async function seededDb() {
   ea.reset();
   const d = freshDb();
-  await runSync(d);
+  await runSync(d, HEALTHY_SYNC_TIMEOUT_MS);
   const snap = snapshot(d);
   assert.ok(snap.telemetry.length > 0, 'baseline sync must persist telemetry');
   assert.ok(snap.historical.length > 0, 'baseline sync must persist historical telemetry');
@@ -84,7 +86,7 @@ test.after(async () => {
 
 test('baseline: healthy EA feed is ingested into telemetry and historical_telemetry', async () => {
   const d = freshDb();
-  await runSync(d);
+  await runSync(d, HEALTHY_SYNC_TIMEOUT_MS);
   const snap = snapshot(d);
   assert.ok(snap.telemetry.length >= 15, `expected stage measures stored, got ${snap.telemetry.length}`);
   for (const row of snap.telemetry) {
@@ -124,7 +126,7 @@ for (const scenario of OUTAGE_SCENARIOS) {
 
     // Recovery: the in-progress lock was released and the next healthy poll succeeds.
     ea.reset();
-    await runSync(d);
+    await runSync(d, HEALTHY_SYNC_TIMEOUT_MS);
     assert.ok(ea.requests.length > 0, 'a follow-up sync must run (isSyncRunning must have been released)');
     assert.ok(snapshot(d).telemetry.length >= before.telemetry.length, 'healthy poll after outage must repopulate telemetry');
     d.close();
@@ -221,7 +223,7 @@ test('a hung upstream releases the sync lock so overlapping runs are skipped, th
   await assert.doesNotReject(first);
 
   ea.reset();
-  await runSync(d);
+  await runSync(d, HEALTHY_SYNC_TIMEOUT_MS);
   assert.ok(ea.requests.length > 0, 'sync after a timed-out run must proceed');
   assert.ok(snapshot(d).telemetry.length > 0);
   d.close();
