@@ -189,8 +189,12 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
     const statusLower = (corridor.status || 'passable').toLowerCase();
   const isClearing = corridor.phase === 'CLEARING_INSPECTION_PENDING';
 
-  const provClass = (corridor.survey_tier === 'TIER_1_SURVEYED' || corridor.survey_tier === 'TIER_1_WEIR_PENDING_SURVEY_CROWN')
-    ? 'prov-high' : 'prov-medium';
+  const isPassable = statusLower === 'passable';
+  const isTier1Survey = corridor.survey_tier === 'TIER_1_SURVEYED' || corridor.survey_tier === 'TIER_1_WEIR_PENDING_SURVEY_CROWN';
+  const provClass = isTier1Survey ? 'prov-high' : (isPassable ? 'prov-info' : 'prov-medium');
+  const displaySurveyLabel = (isPassable && !isTier1Survey)
+    ? 'ℹ️ EA trigger threshold (road survey pending)'
+    : (corridor.survey_label || '');
 
   const momentumClass = (typeof corridor.rate_of_rise_mh === 'number' && corridor.rate_of_rise_mh >= 0.02)
     ? 'trending-rising'
@@ -201,9 +205,15 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
   else if (corridor.asset_id === 'beer_wall_a372') crownLabel = 'Culvert Relief:';
   else if (corridor.asset_id === 'muchelney_access') crownLabel = 'EA Road Trigger:';
 
-  let eaStateText = 'Inactive';
-  if (corridor.ea_warning_state === 'RED_WARNING') eaStateText = '⚠️ Active Warning';
-  else if (corridor.ea_warning_state === 'AMBER_ALERT') eaStateText = '⚠️ Active Alert';
+  let eaStateText = 'None active';
+  let isEaWarningActive = false;
+  if (corridor.ea_warning_state === 'RED_WARNING') {
+    eaStateText = '⚠️ Active Warning';
+    isEaWarningActive = true;
+  } else if (corridor.ea_warning_state === 'AMBER_ALERT') {
+    eaStateText = '⚠️ Active Alert';
+    isEaWarningActive = true;
+  }
 
   let lifecycleHtml = '';
   if (isClearing) {
@@ -297,7 +307,7 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
             <span class="corridor-type-badge">${escapeHTML(corridor.corridor_type)}</span>
           </div>
           <div class="corridor-provenance-wrap">
-            <span class="provenance-tag ${provClass}" title="${escapeAttr(corridor.survey_tooltip || '')}">${escapeHTML(corridor.survey_label || '')}</span>
+            <span class="provenance-tag ${provClass}" title="${escapeAttr(corridor.survey_tooltip || '')}">${escapeHTML(displaySurveyLabel)}</span>
             <span class="corridor-station-label">Driving Station: ${escapeHTML(corridor.driving_station_label)}</span>
           </div>
         </div>
@@ -326,7 +336,7 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
         </div>
         <div class="corridor-metric-item">
           <span class="metric-label">EA Warning Area:</span>
-          <span class="metric-val">${escapeHTML(corridor.ea_warning_target_area || 'None')} <small>(${eaStateText})</small></span>
+          <span class="metric-val" title="EA Flood Area: ${escapeAttr(corridor.ea_target_area_name || corridor.ea_warning_target_area || 'None')}${corridor.ea_warning_target_area ? ` (${escapeAttr(corridor.ea_warning_target_area)})` : ''}">${isEaWarningActive ? `${escapeHTML(corridor.ea_target_area_name || corridor.ea_warning_target_area || '')} <small>(${eaStateText})</small>` : escapeHTML(eaStateText)}</span>
         </div>
       </div>
 

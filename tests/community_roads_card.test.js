@@ -420,3 +420,34 @@ test('Methodology: Section 6 and Section 7 contain authoritative passability and
   assert.ok(methodologyHtml.includes('7. Public Safety, Highways &amp; Open Source Licensing'), 'Section 7 heading must be present');
   assert.ok(methodologyHtml.includes('Apache License<br>Version 2.0, January 2004') || methodologyHtml.includes('Apache License\nVersion 2.0, January 2004') || methodologyHtml.includes('Apache License'), 'Verbatim Apache 2.0 text must be present');
 });
+
+test('Issue #103: PASSABLE road corridors use calm info provenance styling and hide inactive raw EA codes', async () => {
+  const { renderCorridorRow } = await import('../src/js/roads.js');
+
+  const passableHtml = renderCorridorRow({
+    asset_id: 'cuts_road',
+    name: 'Cuts Road (Athelney)',
+    corridor_type: 'Moor Overflow Link',
+    status: 'PASSABLE',
+    badge_class: 'badge-secure',
+    badge_symbol: '✓',
+    badge_label: 'PASSABLE',
+    stage_mAOD: 4.47,
+    crown_elevation_mAOD: 7.35,
+    clearance_text: '+2.88m safe',
+    momentum_text: 'Steady',
+    driving_station_label: 'Curry Moor (52127)',
+    ea_warning_target_area: '112FWFCUR10A',
+    ea_target_area_name: 'Curry Moor and Hay Moor',
+    ea_warning_state: 'NONE',
+    survey_tier: 'TIER_2_TRIGGER_PLAN',
+    survey_label: '⚠️ TRIGGER PROTOCOL (PENDING SURVEY)',
+    survey_tooltip: 'Survey pending.'
+  });
+
+  assert.ok(passableHtml.includes('prov-info'), 'PASSABLE Tier-2 corridor should use calm .prov-info badge styling');
+  assert.ok(!passableHtml.includes('prov-medium'), 'PASSABLE corridor must not render amber .prov-medium warning styling');
+  assert.ok(!passableHtml.includes('TRIGGER PROTOCOL'), 'PASSABLE corridor must not display TRIGGER PROTOCOL jargon');
+  assert.ok(passableHtml.includes('None active'), 'Inactive EA warning state should read None active');
+  assert.ok(!passableHtml.includes('112FWFCUR10A <small>'), 'Inactive raw EA area code must not print in primary line');
+});

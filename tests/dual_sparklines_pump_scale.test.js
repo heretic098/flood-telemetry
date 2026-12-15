@@ -229,3 +229,19 @@ test('Issue #41: British English spelling pass enforces zero Americanized defenc
 
   assert.equal(violations.length, 0, `Found Americanized spelling violations: ${JSON.stringify(violations)}`);
 });
+
+test('Issue #104: Flat Steady badge clears centerY line and mobile My Patch resets flex-basis', async () => {
+  const { renderYAxisLabels, getSparklineDimensions } = await import('../src/js/sparkline.js');
+  const dims = getSparklineDimensions();
+  const centerY = dims.marginTop + dims.drawHeight / 2;
+  const labelSvg = renderYAxisLabels(dims, { rawMin: 6.73, rawMax: 6.73 }, true);
+  const match = labelSvg.match(/translate\(\d+,\s*([\d.]+)\)/);
+  assert.ok(match, 'Steady label group must emit translate coordinates');
+  const labelY = Number(match[1]);
+  assert.ok(labelY <= centerY - 4, `Steady labelY (${labelY}) must sit cleanly above telemetry centerY (${centerY})`);
+
+  const stylesCss = readFileSync('src/css/styles.css', 'utf8');
+  assert.match(stylesCss, /@media \(max-width: 640px\)[\s\S]*?\.my-patch-controls[\s\S]*?flex:\s*0 1 auto;/);
+  assert.match(stylesCss, /\.gauge-pin[\s\S]*?top:\s*-54px;/);
+  assert.match(stylesCss, /\.jargon-term[\s\S]*?white-space:\s*nowrap;/);
+});

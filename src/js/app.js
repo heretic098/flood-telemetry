@@ -267,7 +267,14 @@ function syncMyPatchUiState() {
 }
 
 export function setActivePatchId(rawPatchId, { persist = true, updateUrl = true } = {}) {
+  const prevPatchId = activePatchId;
   activePatchId = normalizePatchId(rawPatchId);
+  if (activePatchId !== prevPatchId && typeof document !== 'undefined') {
+    const copyStatusEl = document.getElementById('copy-update-status');
+    if (copyStatusEl) copyStatusEl.textContent = '';
+    const copyBtn = document.getElementById('btn-copy-update');
+    copyBtn?.classList?.remove('is-copied');
+  }
   if (persist && typeof window !== 'undefined' && window.localStorage) {
     try {
       if (activePatchId === 'all') {
@@ -315,7 +322,7 @@ function buildFallbackPatchUpdateText() {
   const affectedRoads = scopedRoads.filter(r => r.status === 'IMPASSABLE' || r.status === 'ENCROACHING');
   const roadSummary = affectedRoads.length > 0
     ? affectedRoads.map(r => `${r.name} ${r.status}`).join('; ')
-    : `All ${scopedRoads.length || 8} monitored corridors PASSABLE (stage-inferred)`;
+    : `All ${scopedRoads.length || 8} monitored routes passable (stage vs road levels)`;
   const moreUrl = profile
     ? `https://floodtelemetry.uk/?patch=${encodeURIComponent(profile.id)}`
     : 'https://floodtelemetry.uk/';
@@ -323,7 +330,7 @@ function buildFallbackPatchUpdateText() {
     `${staleLine}Somerset Flood Update — ${label}`,
     `Generated: ${formatEventUtcTimestamp(nowIso) || nowIso} (Latest EA reading: ${latestEa ? (formatEventUtcTimestamp(latestEa) || latestEa) : 'N/A'}, ${ageStr})`,
     `• EA Warnings: ${warnSummary}`,
-    `• Roads (stage-inferred vs crown): ${roadSummary}`,
+    `• Roads: ${roadSummary}`,
     'Note: Stage-inferred statuses & third-party telemetry; informational only — no legal responsibility or duty of care is assumed. Not a flood forecast, weather warning, or official road closure. Never drive through floodwater.',
     'Official info: check-for-flooding.service.gov.uk | Floodline 0345 988 1188 | Road closures: travelsomerset.co.uk',
     'Attribution: Contains Environment Agency data © Crown copyright and database right 2026 (Open Government Licence v3.0).',
@@ -536,6 +543,13 @@ function setupModalListeners() {
       }
     });
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && backdrop && backdrop.classList.contains('open')) {
+      backdrop.classList.remove('open');
+      toggleBtn?.focus();
+    }
+  });
 }
 
 let lastSuccessfulSyncTime = null;
@@ -1293,10 +1307,13 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
       const quickBtnHtml = winKey === '24h'
         ? '<button type="button" class="timeline-empty-quick-btn" data-timeline-window="7d">View Last 7d</button>'
         : '';
+      const earlierHint = winKey === '24h'
+        ? ' Earlier resolved events remain under Last 7d or Archive.'
+        : (winKey === '7d' ? ' Earlier resolved events remain under Archive.' : '');
       listParts.push(`
         <div class="events-timeline-empty">
           <span>No monitored threshold crossings or EA flood warning changes in the ${escapeHTML(windowText)}.</span>
-          <span class="events-timeline-empty-sub">Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings). Earlier resolved events remain under Last 7d or Archive.</span>
+          <span class="events-timeline-empty-sub">Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).${earlierHint}</span>
           ${quickBtnHtml}
         </div>
       `);
@@ -1583,35 +1600,35 @@ export async function refreshLiveDashboard() {
     const westSedgemoorSumpLevel = getValidStageOrFallback(westSedgemoorSumpReadings, STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64);
 
     // Station Freshness Evaluations [Issue #14: Ban Zombie Gauges]
-    const cmRiverFreshness = evaluateStationFreshness(cmRiverReadings, { fallbackLabel: 'River Tone 52118 Baseline' });
-    const cmMoorFreshness = evaluateStationFreshness(cmMoorReadings, { fallbackLabel: 'Curry Moor 52127 Baseline' });
+    const cmRiverFreshness = evaluateStationFreshness(cmRiverReadings, { fallbackLabel: 'River Tone 52118 Baseline', stationId: '52118' });
+    const cmMoorFreshness = evaluateStationFreshness(cmMoorReadings, { fallbackLabel: 'Curry Moor 52127 Baseline', stationId: '52127' });
     const cmIsStale = cmRiverFreshness.isStale || cmMoorFreshness.isStale;
     const cmStaleInfo = cmRiverFreshness.isStale ? cmRiverFreshness : (cmMoorFreshness.isStale ? cmMoorFreshness : null);
 
-    const nmRiverFreshness = evaluateStationFreshness(nmRiverReadings, { fallbackLabel: 'Baltmoor Wall 52158 Baseline' });
-    const nmMoorFreshness = evaluateStationFreshness(nmMoorReadings, { fallbackLabel: 'Northmoor 52159 Baseline' });
+    const nmRiverFreshness = evaluateStationFreshness(nmRiverReadings, { fallbackLabel: 'Baltmoor Wall 52158 Baseline', stationId: '52158' });
+    const nmMoorFreshness = evaluateStationFreshness(nmMoorReadings, { fallbackLabel: 'Northmoor 52159 Baseline', stationId: '52159' });
     const nmIsStale = nmRiverFreshness.isStale || nmMoorFreshness.isStale;
     const nmStaleInfo = nmRiverFreshness.isStale ? nmRiverFreshness : (nmMoorFreshness.isStale ? nmMoorFreshness : null);
 
     const athelneyIsStale = cmMoorFreshness.isStale || nmMoorFreshness.isStale;
     const athelneyStaleInfo = cmMoorFreshness.isStale ? cmMoorFreshness : (nmMoorFreshness.isStale ? nmMoorFreshness : null);
 
-    const monksUpFreshness = evaluateStationFreshness(monksUpReadings, { fallbackLabel: 'Monk\'s Leaze 52233 Baseline' });
-    const monksDownFreshness = evaluateStationFreshness(monksDownReadings, { fallbackLabel: 'Monk\'s Leaze 52234 Baseline' });
-    const beerWallFreshness = evaluateStationFreshness(beerWallReadings, { fallbackLabel: 'Beer Wall 52157 Baseline' });
+    const monksUpFreshness = evaluateStationFreshness(monksUpReadings, { fallbackLabel: 'Monk\'s Leaze 52233 Baseline', stationId: '52233' });
+    const monksDownFreshness = evaluateStationFreshness(monksDownReadings, { fallbackLabel: 'Monk\'s Leaze 52234 Baseline', stationId: '52234' });
+    const beerWallFreshness = evaluateStationFreshness(beerWallReadings, { fallbackLabel: 'Beer Wall 52157 Baseline', stationId: '52157' });
     const beerWallRates = computeStageRates(beerWallReadings);
     const sowyIsStale = monksUpFreshness.isStale || monksDownFreshness.isStale;
     const sowyStaleInfo = monksUpFreshness.isStale ? monksUpFreshness : (monksDownFreshness.isStale ? monksDownFreshness : null);
 
-    const dunballInlandFreshness = evaluateStationFreshness(dunballInlandReadings, { fallbackLabel: 'Dunball Inland E9094 Baseline' });
+    const dunballInlandFreshness = evaluateStationFreshness(dunballInlandReadings, { fallbackLabel: 'Dunball Inland E9094 Baseline', stationId: 'E9094' });
     const dunballSeaFreshness = evaluateStationFreshness(seaReadings, { fallbackLabel: 'Dunball Sea 52163 Baseline', stationId: '52163' });
     const dunballIsStale = dunballInlandFreshness.isStale || dunballSeaFreshness.isStale;
     const dunballStaleInfo = dunballInlandFreshness.isStale ? dunballInlandFreshness : (dunballSeaFreshness.isStale ? dunballSeaFreshness : null);
 
-    const huishFreshness = evaluateStationFreshness(huishReadings, { fallbackLabel: 'Huish 52120 Baseline' });
-    const huishDrainFreshness = evaluateStationFreshness(huishDrainReadings, { fallbackLabel: 'Longload Drain 52152 Baseline' });
-    const midelneyFreshness = evaluateStationFreshness(midelneyReadings, { fallbackLabel: 'Midelney 52153 Baseline' });
-    const westSedgemoorSumpFreshness = evaluateStationFreshness(westSedgemoorSumpReadings, { fallbackLabel: 'West Sedgemoor Sump 52155 Baseline' });
+    const huishFreshness = evaluateStationFreshness(huishReadings, { fallbackLabel: 'Huish 52120 Baseline', stationId: '52120' });
+    const huishDrainFreshness = evaluateStationFreshness(huishDrainReadings, { fallbackLabel: 'Longload Drain 52152 Baseline', stationId: '52152' });
+    const midelneyFreshness = evaluateStationFreshness(midelneyReadings, { fallbackLabel: 'Midelney 52153 Baseline', stationId: '52153' });
+    const westSedgemoorSumpFreshness = evaluateStationFreshness(westSedgemoorSumpReadings, { fallbackLabel: 'West Sedgemoor Sump 52155 Baseline', stationId: '52155' });
     const confluenceIsStale = huishFreshness.isStale || midelneyFreshness.isStale;
     const confluenceStaleInfo = huishFreshness.isStale ? huishFreshness : (midelneyFreshness.isStale ? midelneyFreshness : null);
 
@@ -1905,11 +1922,11 @@ export async function refreshLiveDashboard() {
     riverTag: `Catchment: River Tone (${regime.label})`,
     eval: cmEval,
     staleInfo: cmStaleInfo,
-    provenanceTag: "⚡ LEVEL SOP MODEL",
+    provenanceTag: "📋 EA TRIGGER PLAN",
     provenanceClass: "prov-medium",
     metricText: `${cmRiverLevel.toFixed(2)}m AOD`,
     clearanceText: cmClearanceWithTrend,
-    narrative: `Curry Moor Basin level is ${cmMoorLevel.toFixed(2)}m AOD (${isSummerRegime ? 'normal summer target 4.30-4.45m' : 'winter target 3.40-4.50m'}). ${cmEval.narrative}`,
+    narrative: `Curry Moor drain sits at ${cmMoorLevel.toFixed(2)}m AOD (${isSummerRegime ? 'normal summer target 4.30–4.45m' : 'winter target 3.40–4.50m'}). ${cmEval.narrative}`,
     pills: [
       {
         html: `<strong>Hookbridge Spillway:</strong> ${cmEval.symbol} ${cmEval.label} (${cmClearanceWithTrend})`,
@@ -1943,7 +1960,7 @@ export async function refreshLiveDashboard() {
       primaryColor: cmMoorColor,
       showTideLock: false,
       statusPill: `Moor ${cmMoorLevel.toFixed(2)}m • ${cmTriggerDelta.statusText}`,
-      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${cmRiverColor}; color:${cmRiverColor}"></span><span class="sparkline-title">River Tone (52118) [Receiving River]</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Moor Drain (52127) [🎯 Drives Pumps]</span></span>`
+      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${cmRiverColor}; color:${cmRiverColor}"></span><span class="sparkline-title">River Tone (52118) <span class="nowrap-tag">[Receiving River]</span></span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Moor Drain (52127) <span class="nowrap-tag">[🎯 Drives Pumps]</span></span></span>`
     }),
     pumpGauge: renderPumpTriggerGauge(currymoorPump, {
       stationId: '52127',
@@ -2040,11 +2057,11 @@ export async function refreshLiveDashboard() {
     riverTag: `Inter-Moor Cascade: Curry Moor ➔ Northmoor`,
     eval: athelneyEval,
     staleInfo: athelneyStaleInfo,
-    provenanceTag: "⚡ LEVEL SOP MODEL",
+    provenanceTag: "📋 EA TRIGGER PLAN",
     provenanceClass: "prov-medium",
     metricText: `${cmMoorLevel.toFixed(2)}m AOD`,
     clearanceText: `Athelney Crest: ${athelneyClearanceWithTrend}`,
-    narrative: `Curry Moor storage is ${athelneyClearanceDelta.toFixed(2)}m below Athelney Spillway crest (7.35m AOD). Provides overspill relief from Curry Moor into Northmoor retention storage when Curry Moor reaches capacity.`,
+    narrative: `Curry Moor sits ${athelneyClearanceDelta.toFixed(2)}m below Athelney Spillway crest (7.35m). Excess water only spills across Athelney toward Northmoor when Curry Moor reaches 7.35m.`,
     pills: [
       {
         html: `<strong>Athelney Spillway:</strong> ${athelneyEval.symbol} ${athelneyEval.label} (${athelneyClearanceWithTrend})`,
@@ -2157,12 +2174,12 @@ export async function refreshLiveDashboard() {
     title: 'Baltmoor Wall Overtopping Status',
     statusBadge: nmEval,
     mainMetricValue: nmRiverLevel.toFixed(2),
-    mainMetricUnit: 'm AOD (River Stage at Wall)',
+    mainMetricUnit: 'm AOD (Saltmoor Barrier Drain)',
     clearanceText: nmClearanceWithTrend,
-    minLevel: 5.50,
+    minLevel: STATION_REGISTRY['52158'].baseline_invert_mAOD ?? 3.50,
     maxLevel: baltmoorCrest,
     currentLevel: nmRiverLevel,
-    minLabel: 'Normal Stage: 5.50m',
+    minLabel: 'Typical Drain: 3.55–3.97m',
     maxLabel: `Defence Crest: ${baltmoorCrest.toFixed(2)}m AOD`,
     isAlert: nmEval.code === 'OVERTOPPING' || nmEval.code === 'NEAR_CREST',
     staleInfo: nmStaleInfo,
@@ -2183,11 +2200,15 @@ export async function refreshLiveDashboard() {
     riverTag: `Catchment: River Parrett (${regime.label})`,
     eval: nmEval,
     staleInfo: nmStaleInfo,
-    provenanceTag: "⚡ LEVEL SOP MODEL",
+    provenanceTag: "📋 EA TRIGGER PLAN",
     provenanceClass: "prov-medium",
     metricText: `${nmRiverLevel.toFixed(2)}m AOD`,
     clearanceText: `Baltmoor Wall: ${nmClearanceWithTrend}`,
-    narrative: `Baltmoor Wall Saltmoor Barrier sensor live. River levels monitored relative to 7.80m defence overtopping crest.`,
+    narrative: nmRiverFreshness.isOffline || nmRiverFreshness.isStale
+      ? `Saltmoor Barrier gauge (52158) telemetry is currently stale or interrupted; Baltmoor Wall defence crest is ${baltmoorCrest.toFixed(2)}m AOD.`
+      : (nmRiverFreshness.isSteadyQuietWater
+        ? `Saltmoor Main Drain is resting steadily at ${nmRiverLevel.toFixed(2)}m AOD (within typical 3.55–3.97m penned water), well below the ${baltmoorCrest.toFixed(2)}m Baltmoor Wall defence crest.`
+        : `Saltmoor Main Drain at Baltmoor Barrier is ${nmRiverLevel.toFixed(2)}m AOD, monitored against the ${baltmoorCrest.toFixed(2)}m Baltmoor Wall defence crest.`),
     pills: [
       {
         html: `<strong>Baltmoor Wall Overtopping:</strong> ${nmEval.symbol} ${nmEval.label} (${nmClearanceWithTrend})`,
@@ -2213,20 +2234,20 @@ export async function refreshLiveDashboard() {
       buildOverviewTrajectoryPill('Northmoor 6h Trajectory (52159)', traj52159)
     ],
     camLinks: [
-      { label: "Athelney Spillway", url: "https://thecfh.org/parretttonewsom.php#athelneyspillway", title: "View 3-min EA Snapshot Camera at Athelney" },
-      { label: "Beer Wall", url: "https://thecfh.org/parretttonewsom.php#Beerwall", title: "View 3-min EA Snapshot Camera at Beer Wall" },
-      { label: "Saltmoor PS", url: "https://thecfh.org/parretttonewsom.php#saltmoor", title: "View 3-min EA Snapshot Camera at Saltmoor PS" },
-      { label: "Northmoor PS", url: "https://thecfh.org/parretttonewsom.php#northmoor", title: "View 3-min EA Snapshot Camera at Northmoor PS" }
+      { label: "Saltmoor PS", url: "https://thecfh.org/parretttonewsom.php#saltmoor", title: "Permanent cameras framing Saltmoor PS intake drain & River Parrett outfall (Baltmoor Wall temporary camera only deploys during floods)" },
+      { label: "Northmoor PS", url: "https://thecfh.org/parretttonewsom.php#northmoor", title: "Frames Northmoor PS intake screen & moor drainage channel" },
+      { label: "Athelney Spillway", url: "https://thecfh.org/parretttonewsom.php#athelneyspillway", title: "Grassed Athelney Spillway meadow & dry-grass staff post (inter-moor relief, not 52158 drain)" },
+      { label: "Beer Wall", url: "https://thecfh.org/parretttonewsom.php#Beerwall", title: "Frames Beer Wall culverts & Beazeley Spillway along Sowy Relief Channel" }
     ],
     spillwayMeta: { crest: baltmoorCrest.toFixed(2), scheme: baltmoorScheme },
     sparkline: renderDualSparkline(nmRiverHistory, nmMoorHistory, false, {
-      secondaryName: 'Parrett',
+      secondaryName: 'Saltmoor Barrier',
       primaryName: 'Northmoor',
       secondaryColor: nmRiverColor,
       primaryColor: nmMoorColor,
       showTideLock: false,
       statusPill: `Moor ${nmMoorLevel.toFixed(2)}m • ${nmTriggerDelta.statusText}`,
-      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${nmRiverColor}; color:${nmRiverColor}"></span><span class="sparkline-title">Parrett @ Baltmoor (52158) [Barrier]</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Northmoor Drain (52159) [🎯 Drives Pumps]</span></span>`
+      streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${nmRiverColor}; color:${nmRiverColor}"></span><span class="sparkline-title">Saltmoor Barrier (52158) <span class="nowrap-tag">[Drain]</span></span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#38bdf8; color:#38bdf8"></span><span class="sparkline-title">Northmoor Drain (52159) <span class="nowrap-tag">[🎯 Drives Pumps]</span></span></span>`
     }),
     pumpGauge: renderPumpTriggerGauge(saltmoorPump, {
       stationId: '52159',
@@ -2245,7 +2266,7 @@ export async function refreshLiveDashboard() {
         history: nmRiverHistory,
         color: nmRiverFreshness.isStale ? "#f59e0b" : "#4ade80",
         link: "https://check-for-flooding.service.gov.uk/station/3400",
-        staleTag: nmRiverFreshness.isStale ? (nmRiverFreshness.isOffline ? '⚠️ OFFLINE' : `⚠️ STALE (${nmRiverFreshness.ageHours}h)`) : null
+        staleTag: nmRiverFreshness.isStale ? (nmRiverFreshness.isOffline ? '⚠️ OFFLINE' : (nmRiverFreshness.isFlatlined ? '⚠️ READING STATIC' : `⚠️ STALE (${nmRiverFreshness.ageHours}h)`)) : null
       },
       {
         name: "Northmoor Main Drain",
@@ -2299,7 +2320,7 @@ export async function refreshLiveDashboard() {
     : (monksDownFreshness.isFlatlined ? 'Unavailable (52234 reading static)' : 'Unavailable');
   const oathLock = hasHealthyDownstream
     ? evaluateOathLock(monksUpLevel, monksDownLevel)
-    : { statusText: '⚪ UNCONFIRMED (52234 Degraded)', narrative: 'Downstream Sowy sensor (52234) is reading static, stale or offline; Oath Lock differential head cannot be verified.' };
+    : { statusText: '⚪ UNCONFIRMED (52234 Static)', narrative: 'Downstream Sowy sensor (52234) is static, stale, or offline; Oath Lock water level difference cannot be verified.' };
   const beerWallSowyEval = evaluateBeerWall(beerWallLevel, HYDRO_THRESHOLDS.BEERWALL.CREST_MAOD);
   // [RULE-THRESH-01] Allermoor's own crest is unsurveyed: the ~7.50m figure is Beasley's Spillway
   // guidance used as a proxy only, so no OVERTOPPING / NEAR CREST / SECURE status is declared.
@@ -2354,7 +2375,7 @@ export async function refreshLiveDashboard() {
     heroBanner: sowyHeroBanner,
     waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52233'),
     pumpGauge: sowyPumpGauge,
-    riverTag: `Diverts: Parrett ➔ Sedgemoor Drain (${renderJargonTerm('KSD')}) (${regime.label})`,
+    riverTag: `Diverts: Parrett ➔ Sedgemoor Drain <span class="nowrap-tag">(${renderJargonTerm('KSD')})</span> (${regime.label})`,
     eval: sowyEval,
     staleInfo: sowyStaleInfo,
     provenanceTag: hasHealthyDownstream ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED",
@@ -2374,8 +2395,8 @@ export async function refreshLiveDashboard() {
         tooltip: `📍 The ~7.50m AOD figure is Beasley's Spillway guidance, used only as a proxy and not to declare overtopping. Allermoor's own crest level is not published (pending EA Asset Survey). Under EA protocol, when running, EA protocol closes Monk's Leaze Clyse and curtails upstream tributary pumping at Huish Episcopi, Midelney & Long Load.`
       },
       {
-        html: `<strong>Oath Lock ${renderJargonTerm('Penning')} Sluice:</strong> ${oathLock.statusText} (Inferred from Δh ${headDropFormatted})`,
-        tooltip: `📍 Oath Lock Twin Radial Gates: Inferred from Monk's Leaze differential head (${oathLock.narrative})`
+        html: `<strong>Oath Lock ${renderJargonTerm('Penning')} Sluice:</strong> ${oathLock.statusText} (Water drop ${headDropFormatted})`,
+        tooltip: `📍 Oath Lock Twin Radial Gates: Inferred from the water level difference across Monk's Leaze (${oathLock.narrative})`
       },
       {
         html: `<strong>Sowy Spur &amp; Lang Acre Tilting Weirs (52157):</strong> ${beerWallLevel >= HYDRO_THRESHOLDS.BEERWALL.KSD_CONVEYANCE_MAOD ? '🔵 ACTIVE CONVEYANCE TO ' + renderJargonTerm('KSD') : '⚪ ' + renderJargonTerm('Penning') + ' LEVEL'} (Greylake ${beerWallLevel.toFixed(2)}m / ${HYDRO_THRESHOLDS.BEERWALL.KSD_CONVEYANCE_MAOD.toFixed(2)}m Trigger)`,
@@ -2634,7 +2655,7 @@ export async function refreshLiveDashboard() {
     stats: [
       { label: 'Cut-off Clearance', value: huishClearanceWithTrend },
       { label: 'Huish PS Status', htmlValue: huishEval.isPumpsCutoff ? '🔒 PUMPS LOCKED OUT (≥8.20m)' : (huishEval.code === 'ALERT' ? '▲ FLOOD ALERT (≥8.48m)' : '⚪ STANDBY (<8.20m Cut-off)') },
-      { label: 'River Isle (Midelney)', htmlValue: `${midelneyLevel.toFixed(2)}m AOD (${midelneyEval.isHeadLocked ? '🕒 HEAD-LOCKED' : '🟢 GRAVITY'})` }
+      { label: 'River Isle (Midelney)', htmlValue: `${midelneyLevel.toFixed(2)}m AOD <span class="nowrap-tag">(${midelneyEval.isHeadLocked ? '🕒 HEAD-LOCKED' : '🟢 GRAVITY'})</span>` }
     ],
     camLink: {
       url: 'https://thecfh.org/parretttonewsom.php#huish',
@@ -2654,11 +2675,11 @@ export async function refreshLiveDashboard() {
     riverTag: `Catchment: River Yeo & Isle Confluence (${regime.label})`,
     eval: confluenceBadge,
     staleInfo: confluenceStaleInfo,
-    provenanceTag: "⚡ LEVEL SOP MODEL",
+    provenanceTag: "📋 EA TRIGGER PLAN",
     provenanceClass: "prov-medium",
     metricText: `Yeo: ${huishLevel.toFixed(2)}m | Isle: ${midelneyLevel.toFixed(2)}m AOD`,
     clearanceText: `Cut-off Margin: ${huishEval.clearanceText}`,
-    narrative: `${huishEval.narrative} Midelney (River Isle at ${midelneyLevel.toFixed(2)}m AOD): ${midelneyEval.isHeadLocked ? 'Head-locked by high Parrett stage.' : 'Free gravity discharge to Parrett.'}`,
+    narrative: `Huish Episcopi PS (River Yeo ${huishLevel.toFixed(2)}m AOD): ${huishEval.isPumpsCutoff ? 'Pumps lock out above 8.20m river height.' : `${huishEval.clearanceText} below 8.20m pump cut-off.`} Midelney (River Isle ${midelneyLevel.toFixed(2)}m AOD): ${midelneyEval.isHeadLocked ? 'Outflow held back by higher Parrett water.' : 'Draining freely by gravity to Parrett.'}`,
     pills: [
       {
         html: `<strong>Huish Episcopi Pumping Station:</strong> ${huishEval.isPumpsCutoff ? '🔒 LOCKED OUT (Yeo ≥ 8.20m AOD)' : '⚪ GRAVITY DISCHARGE / STANDBY (< 8.20m Cut-off)'}`,
@@ -2936,7 +2957,7 @@ export function buildMonksHeadroomPill(clyseHeadroom, downFreshness = null) {
     return {
       className: 'trajectory-pill trajectory-pill--slate',
       html: `<strong>Monk's Leaze Headroom (52233–52234):</strong> ${escapeHTML(isFrozen ? staticText : clyseHeadroom.status_label)}`,
-      tooltip: '📍 Rate, runway & 52233−52234 differential head shrinkage alerts are paused while 52234 is frozen, stale, or offline.'
+      tooltip: '📍 Rate, runway & water level difference alerts (52233−52234) are paused while 52234 is static, stale, or offline.'
     };
   }
   const tone = clyseHeadroom.shrinkage_warning ? 'amber' : 'sky';

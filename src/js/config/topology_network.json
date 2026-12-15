@@ -400,17 +400,14 @@
     {
       "id": "52158",
       "name": "Baltmoor Wall (Burrowbridge Confluence)",
-      "river": "River Parrett",
+      "river": "Saltmoor Main Drain",
       "catchment": "parrett",
       "node_type": "spillway",
       "default_status": "SECURE",
       "downstream_node_id": "52124",
       "diverts_to_node_id": "52159",
       "has_sparkline": true,
-      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3065",
-      "overrides": {
-        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3400"
-      },
+      "govuk_link": "https://check-for-flooding.service.gov.uk/station/3400",
       "status_rule": {
         "type": "spillway_overtopping",
         "crest_threshold_ref": "BALTMOOR.CREST_MAOD",

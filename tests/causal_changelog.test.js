@@ -575,6 +575,48 @@ test('7. Pure update_formatter.js: formatPatchUpdateText (active, quiet, stale, 
     emptyMd.includes(`| Curry Moor Basin (52127) | **STANDBY** | ${STATION_REGISTRY['52127'].fallback_stage_mAOD.toFixed(2)} mAOD | ${ASSET_DEFINITIONS.curry_moor.floor_elevation_mAOD.toFixed(2)} mAOD | ${ASSET_DEFINITIONS.curry_moor.critical_mAOD.toFixed(2)} mAOD |`),
     'buildMarkdownSummary must use ASSET_DEFINITIONS/STATION_REGISTRY SSOT values cleanly'
   );
+
+  // Calm-patch Copy Update without explicit keyAssets ([BLOCKER-1] / Issue #103):
+  // - Non-Dunball patches (e.g. taunton) never emit Dunball/spillway/pump fabrications
+  // - Patches with UNSURVEYED assets (e.g. muchelney) preserve UNSURVEYED disclosures
+  // - Calm All-Somerset summary retains `(inferred from water stage vs EA trigger plan)`
+  const calmMeasures = {};
+  for (const st of Object.values(STATION_REGISTRY)) {
+    const base = st.fallback_stage_mAOD ?? st.fallback_stage_local_m;
+    const raw = (st.datum_offset_mAOD !== null && !st.is_relative_datum) ? base - (st.datum_offset_mAOD ?? 0) : base;
+    calmMeasures[st.measure_id] = Array.from({ length: 96 }, (_, i) => ({
+      value: Number((raw + 0.02 * Math.sin(i)).toFixed(3)),
+      dateTime: new Date(nowMs - i * 900000).toISOString()
+    }));
+  }
+  const calmTaunton = formatPatchUpdateText({
+    nowMs,
+    generatedAt: nowMs,
+    latestEaReadingAt: new Date(nowMs).toISOString(),
+    patchId: 'taunton',
+    measures: calmMeasures
+  });
+  assert.ok(!calmTaunton.includes('Dunball'), 'Taunton calm update must never claim Dunball status');
+  assert.ok(!calmTaunton.includes('spillways'), 'Taunton calm update must not fabricate spillways');
+  assert.ok(calmTaunton.includes('all monitored river gauges below alert'));
+
+  const calmMuchelney = formatPatchUpdateText({
+    nowMs,
+    generatedAt: nowMs,
+    latestEaReadingAt: new Date(nowMs).toISOString(),
+    patchId: 'muchelney',
+    measures: calmMeasures
+  });
+  assert.ok(calmMuchelney.includes('UNSURVEYED'), 'Muchelney calm update must preserve UNSURVEYED asset disclosure');
+
+  const calmAll = formatPatchUpdateText({
+    nowMs,
+    generatedAt: nowMs,
+    latestEaReadingAt: new Date(nowMs).toISOString(),
+    patchId: 'all',
+    measures: calmMeasures
+  });
+  assert.ok(calmAll.includes('(inferred from water stage vs EA trigger plan)'));
 });
 
 test('8. HTTP /api/events, /api/events/trail, /api/summary.md, /api/rainfall, and /api/status contracts', async () => {

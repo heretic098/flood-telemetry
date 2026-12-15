@@ -1988,13 +1988,13 @@ function inspectNode(nodeId, restoreFocus = false) {
             <strong class="stat-val" id="node-duration-val">${durText}</strong>
           </div>
           <div class="stat-card">
-            <span class="stat-title">Confluence Location</span>
-            <strong class="stat-val" style="font-size:0.8rem; color:#38bdf8;">Tone + Parrett at Burrowbridge</strong>
+            <span class="stat-title">Measured Channel</span>
+            <strong class="stat-val" style="font-size:0.8rem; color:#38bdf8;">Saltmoor Main Drain (3.55–3.97m typical)</strong>
           </div>
           <div class="stat-card" style="grid-column: span 2;">
             <span class="stat-title">Levee Defence Function</span>
             <strong class="stat-val" style="font-size:0.8rem; font-weight:normal; color:#cbd5e1;">
-              Protects Northmoor against river overtopping up to 7.80mAOD. Inter-moor floodwaters from Curry Moor enter Northmoor via Athelney Spillway (7.35m).
+              EA gauge 52158 monitors Saltmoor Main Drain at Baltmoor Wall Saltmoor Barrier behind the 7.80m AOD flood bank at the Tone/Parrett confluence. Inter-moor floodwaters from Curry Moor enter Northmoor via Athelney Spillway (7.35m).
             </strong>
           </div>
         `;
@@ -2006,7 +2006,7 @@ function inspectNode(nodeId, restoreFocus = false) {
         // when either reading is a cached fallback or the downstream sensor is offline / stale.
         const downMeasureKey = Object.keys(statusData?.measures || {}).find(k => k.startsWith('52234-'));
         const downReadings = (downMeasureKey && (statusData?.measures?.[downMeasureKey] || historyData?.measures?.[downMeasureKey])) || [];
-        const downFreshness = evaluateStationFreshness(downReadings);
+        const downFreshness = evaluateStationFreshness(downReadings, { stationId: '52234' });
         const oathDegraded = node.telemetry_source === 'cached_fallback' ||
           downNode?.telemetry_source === 'cached_fallback' ||
           !Number.isFinite(downStage) || !Number.isFinite(upStageForOath) ||
@@ -2449,7 +2449,13 @@ function inspectNode(nodeId, restoreFocus = false) {
       }
       narrative.innerHTML = summaryText;
     } else {
-      narrative.innerHTML = getInspectorNarrative(node, stage, crest);
+      const nodeFreshness = Array.isArray(readings) && readings.length > 0
+        ? evaluateStationFreshness(readings, { stationId: node.id })
+        : (node.telemetry_source === 'cached_fallback' ? { isOffline: true, isStale: true, isFlatlined: false } : null);
+      narrative.innerHTML = getInspectorNarrative(node, stage, crest, {
+        freshness: nodeFreshness,
+        trajectory: nodeTrajectory
+      });
     }
     narrative.className = `inspector-narrative status-border-${node.status.toLowerCase().replace('_', '-')}`;
   }
@@ -2707,7 +2713,28 @@ function getCatchmentLabel(c) {
 }
 
 export function getInspectorNarrative(node, stage, crest, options = {}) {
+  const freshness = options.freshness || null;
   const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
+  const stageStrPreview = typeof stage === 'number' && Number.isFinite(stage) ? `${stage.toFixed(2)} ${renderJargonTerm('mAOD', 'm AOD')}` : '--';
+  const crestStrPreview = typeof crest === 'number' && Number.isFinite(crest) ? `${crest.toFixed(2)} ${renderJargonTerm('mAOD', 'm AOD')}` : 'threshold';
+  const safeNodeId = escapeHTML(String(node.id || ''));
+
+  if (freshness?.isOffline) {
+    return `TELEMETRY OFFLINE: Live gauge readings are temporarily unavailable; showing the cached calm baseline (${stageStrPreview}).`;
+  }
+  if (freshness?.isFlatlined && node.status !== 'OVERSPILLING' && node.status !== 'ALERT') {
+    if (freshness.isExpectedQuietPonding) {
+      return `PONDED STILLING WELL (STATIC): Downstream Sowy intake (${safeNodeId}) is holding static at ${stageStrPreview} while Monk's Leaze ${renderJargonTerm('Clyse')} is closed. Differential head and rate estimates are paused until levels vary.`;
+    }
+    return `SENSOR READING STATIC (${freshness.flatlineHours || 12}h+): Readings (${stageStrPreview}) have not varied; rate and margin runway estimates are paused until levels vary or the gauge updates.`;
+  }
+  if (freshness?.isStale && node.status !== 'OVERSPILLING' && node.status !== 'ALERT') {
+    return `TELEMETRY STALE: Latest gauge reading (${stageStrPreview}) is ${freshness.ageHours ?? '--'}h old; rate and margin runway estimates are paused.`;
+  }
+  if (freshness?.isSteadyQuietWater && node.id === '52158') {
+    return `SECURE (QUIET PENNED DRAIN): Telemetry is live &amp; active. Saltmoor Main Drain at Baltmoor Barrier (${stageStrPreview}) sits calmly within its typical penned range (3.55–3.97 m AOD), securely below the Baltmoor Wall flood defence crest (${crestStrPreview}).`;
+  }
+
   if (isUncalibratedRel) {
     const unit = node.unit || STATION_REGISTRY[node.id]?.stage_unit || 'm';
     const localVal = typeof node.stage_local === 'number' ? `${node.stage_local.toFixed(2)} ${unit}` : '--';
@@ -2753,7 +2780,7 @@ export function getInspectorNarrative(node, stage, crest, options = {}) {
   }
   const regime = options.seasonalRegime || getSeasonalRegime();
   const baseflowPhrase = regime.isSummer ? 'steady summer baseflow' : 'steady winter baseflow';
-  return `NOMINAL / SECURE: Telemetry is live & active (96 readings synced today). River stage (${stageStr}) is in ${baseflowPhrase}, securely below the alert threshold (${crestStr}).`;
+  return `NOMINAL / SECURE: Telemetry is live & active. River stage (${stageStr}) is in ${baseflowPhrase}, well below the warning threshold (${crestStr}).`;
 }
 
 function formatPolderPumpSummary(stage, def, stationName, pumpCount, isSummer) {

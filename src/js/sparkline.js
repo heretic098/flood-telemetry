@@ -421,10 +421,13 @@ export function renderYAxisLabels(dimensions, bounds, isFlatStage, options = {})
   const botLabel = `Min ${bounds.rawMin.toFixed(2)}m`;
 
   if (isFlatStage) {
+    // Position the Steady pill cleanly above the center guide line so it never collides
+    // with flat orange/amber telemetry lines at centerY while maintaining Cartesian truth.
+    const labelY = Math.max(12, centerY - 6);
     return `
-      <g class="y-label-group" transform="translate(${dimensions.width - 4}, ${centerY + 3})">
-        <rect x="-64" y="-10" width="64" height="13" rx="2" fill="rgba(15, 23, 42, 0.85)" stroke="rgba(56, 189, 248, 0.3)" stroke-width="0.5" />
-        <text x="-2" y="0" text-anchor="end" class="sparkline-y-label sparkline-y-steady" fill="#38bdf8" font-weight="600">Steady ${bounds.rawMax.toFixed(2)}m</text>
+      <g class="y-label-group" transform="translate(${dimensions.width - 4}, ${labelY})">
+        <rect x="-72" y="-11" width="72" height="13" rx="2" fill="rgba(15, 23, 42, 0.94)" stroke="rgba(56, 189, 248, 0.35)" stroke-width="0.5" />
+        <text x="-3" y="-1" text-anchor="end" class="sparkline-y-label sparkline-y-steady" fill="#38bdf8" font-weight="600">Steady ${bounds.rawMax.toFixed(2)}m</text>
       </g>
     `;
   }
@@ -1048,7 +1051,7 @@ export function bindSparklineEvents(container = document, options = {}) {
       if (badge) badge.innerText = '📡 REAL-TIME STREAM';
       if (timeDisplay) timeDisplay.innerText = 'Showing latest live telemetry across all catchments';
       if (ageDisplay) ageDisplay.textContent = '';
-      if (syncStatus) syncStatus.innerText = '💡 Hover over or scrub any sparkline to inspect synchronized crosshair';
+      if (syncStatus) syncStatus.innerText = '💡 Hover or drag across any chart to inspect readings together';
       return;
     }
 

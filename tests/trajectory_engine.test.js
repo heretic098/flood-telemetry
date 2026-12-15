@@ -287,7 +287,7 @@ test('Overview trajectory pill builders triple-encode active states and suppress
   }, { nowMs: Date.parse(frozen52234[0].dateTime) });
   const headroomPill = buildMonksHeadroomPill(headroom, { isFlatlined: true, flatlineHours: 12 });
   assert.match(headroomPill.html, /SENSOR FROZEN/);
-  assert.match(headroomPill.tooltip, /paused while 52234 is frozen/);
+  assert.match(headroomPill.tooltip, /paused while 52234 is static, stale, or offline/);
 
   const cutoff = evaluateHuishCutoffMargin(
     make15MinSeries('2026-12-03T00:00:00Z', Array.from({ length: 49 }, (_, i) => 7.50 + i * 0.01), STATION_REGISTRY['52120'].datum_offset_mAOD),

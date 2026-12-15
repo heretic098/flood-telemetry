@@ -193,7 +193,7 @@ export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false, eaW
   }
 
   if (isTideLocked) {
-    bannerText += " | DUNBALL CLOSED BY TIDE";
+    bannerText += " | Dunball sea gates shut by high tide (normal)";
   } else {
     bannerText += " | GRAVITY DISCHARGE ACTIVE";
   }
@@ -1022,12 +1022,16 @@ export const STATION_REGISTRY = {
   '52158': {
     id: '52158',
     name: 'Baltmoor Wall (Burrowbridge Confluence)',
-    river: 'River Parrett',
+    river: 'Saltmoor Main Drain',
     catchment: 'parrett',
     node_type: 'spillway',
     measure_id: '52158-level-stage-i-15_min-mAOD',
     datum_offset_mAOD: 0.00,
     baseline_invert_mAOD: 3.50,
+    typical_range_low_mAOD: 3.55,
+    typical_range_high_mAOD: 3.97,
+    quiet_water_min_mAOD: 3.30,
+    quiet_water_max_mAOD: 4.30,
     alert_level_mAOD: 7.50,
     crest_elevation_mAOD: 7.80,
     sill_elevation_mAOD: undefined,
@@ -1035,7 +1039,7 @@ export const STATION_REGISTRY = {
     downstream_node_id: '52124',
     diverts_to_node_id: '52159',
     has_sparkline: true,
-    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3065',
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3400',
     provenance: {
       crest: { tier: 1, label: 'Surveyed Levee Defence', authority: 'EA Surveyed Armoured Clay Embankment (7.80m ODN)' },
       alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale typical envelope' },
@@ -1120,6 +1124,10 @@ export const STATION_REGISTRY = {
     measure_id: '52234-level-downstage-i-15_min-mAOD',
     datum_offset_mAOD: 0.00,
     baseline_invert_mAOD: 4.20,
+    typical_range_low_mAOD: 6.01,
+    typical_range_high_mAOD: 7.41,
+    expected_quiet_ponding_min_mAOD: 5.50,
+    expected_quiet_ponding_max_mAOD: 7.41,
     alert_level_mAOD: 7.60,
     crest_elevation_mAOD: undefined,
     sill_elevation_mAOD: undefined,
@@ -1713,16 +1721,65 @@ export function evaluateStationFreshness(readings, options = {}) {
       const flatlineLabel = is24h
         ? '24h+'
         : (is12h ? '12h+' : `${Number.isInteger(flatlineHours) ? flatlineHours : flatlineHours.toFixed(1)}h+`);
+
+      const resolvedStationId = options.stationId
+        ? String(options.stationId)
+        : (latestMetaId ? String(latestMetaId).split('-')[0] : null);
+      const stationMeta = resolvedStationId ? STATION_REGISTRY?.[resolvedStationId] : null;
+      const latestVal = validValues[0];
+      const isAgeFresh = ageHours <= maxAgeHours;
+
+      // Penned drainage gauges (e.g. 52158 Saltmoor Main Drain) normally sit within a tight
+      // quiet-water band when telemetry is actively updating every 15 minutes. Do not mark
+      // fresh in-range penned water as a broken flood sensor; still catch mid-flood freezes
+      // or genuinely stale feeds.
+      if (
+        isAgeFresh &&
+        stationMeta?.quiet_water_max_mAOD != null &&
+        latestVal <= stationMeta.quiet_water_max_mAOD &&
+        latestVal >= (stationMeta.quiet_water_min_mAOD ?? -Infinity)
+      ) {
+        return {
+          isFresh: true,
+          isStale: false,
+          isOffline: false,
+          isFlatlined: false,
+          isSteadyQuietWater: true,
+          isExpectedQuietPonding: false,
+          steadyHours: flatlineHours,
+          flatlineHours: null,
+          ageHours,
+          ageMinutes,
+          latestTimestamp: dateStr,
+          badgeText: null,
+          badgeClass: 'badge-fresh'
+        };
+      }
+
+      // Ponded downstream stilling wells (e.g. 52234 Sowy intake while clyse is shut)
+      // still pause differential-head & rate inferences [RULE-PROV-01], but flag
+      // `isExpectedQuietPonding` so UI copy does not describe it as a sensor fault.
+      const isExpectedQuietPonding = Boolean(
+        isAgeFresh &&
+        stationMeta?.expected_quiet_ponding_max_mAOD != null &&
+        latestVal <= stationMeta.expected_quiet_ponding_max_mAOD &&
+        latestVal >= (stationMeta.expected_quiet_ponding_min_mAOD ?? -Infinity)
+      );
+
       return {
         isFresh: false,
         isStale: true,
         isOffline: false,
         isFlatlined: true,
+        isSteadyQuietWater: false,
+        isExpectedQuietPonding,
         flatlineHours,
         ageHours,
         ageMinutes,
         latestTimestamp: dateStr,
-        badgeText: `⚠️ SENSOR FLATLINED (Static reading for ${flatlineLabel})`,
+        badgeText: isExpectedQuietPonding
+          ? `💧 STATIC PONDED WATER (${flatlineLabel} — gate closed)`
+          : `⚠️ SENSOR FLATLINED (Static reading for ${flatlineLabel})`,
         badgeClass: 'badge-flatlined'
       };
     }
@@ -2308,17 +2365,14 @@ export const TOPOLOGY_NETWORK_CONFIG = {
     {
       id: "52158",
       name: "Baltmoor Wall (Burrowbridge Confluence)",
-      river: "River Parrett",
+      river: "Saltmoor Main Drain",
       catchment: "parrett",
       node_type: "spillway",
       default_status: "SECURE",
       downstream_node_id: "52124",
       diverts_to_node_id: "52159",
       has_sparkline: true,
-      govuk_link: "https://check-for-flooding.service.gov.uk/station/3065",
-      overrides: {
-        govuk_link: "https://check-for-flooding.service.gov.uk/station/3400"
-      },
+      govuk_link: "https://check-for-flooding.service.gov.uk/station/3400",
       status_rule: {
         type: "spillway_overtopping",
         crest_threshold_ref: "BALTMOOR.CREST_MAOD",
@@ -3729,7 +3783,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
     survey_tier: 'TIER_2_TRIGGER_PLAN',
     survey_label: '⚠️ TRIGGER PROTOCOL (PENDING SURVEY)',
     survey_tooltip: 'Correlated to Baltmoor levee and Curry Moor cascade triggers. As-built highways survey pending.',
-    station_url: 'https://check-for-flooding.service.gov.uk/station/3065'
+    station_url: 'https://check-for-flooding.service.gov.uk/station/3400'
   }),
   bicknells_bridge_access: Object.freeze({
     asset_type: 'road',
@@ -6044,7 +6098,7 @@ export function computeTrajectoryMetrics(readings, options = {}) {
           shortLabel = isSawtooth ? 'Normal pump cycling' : 'Steady';
           label = `→ ${rateStr} cm/h (6h avg) • ${shortLabel}`;
           detail = isSawtooth
-            ? 'Normal pump sawtooth cycling (6h OLS smoothed)'
+            ? 'Normal pump on/off cycling (smoothed over 6h)'
             : 'Level steady within 6h cycle-matched deadband';
           badgeTone = 'slate';
         }
@@ -6105,9 +6159,15 @@ export function computeTrajectoryMetrics(readings, options = {}) {
         detail = inflectionCmPerHr !== null ? `1h rate (${formatSignedCmHr(inflectionCmPerHr)} cm/h vs 3h)` : '1h rate';
       } else {
         regime = 'STEADY';
-        shortLabel = 'Steady';
-        label = `→ ${rateStr} cm/h (1h) • Steady`;
-        detail = 'Within ±1.0 cm/h fluvial deadband';
+        if (freshness.isSteadyQuietWater) {
+          shortLabel = 'Steady penned water';
+          label = `→ ${rateStr} cm/h • Steady penned water`;
+          detail = 'Quiet penned drain within typical EA range';
+        } else {
+          shortLabel = 'Steady';
+          label = `→ ${rateStr} cm/h (1h) • Steady`;
+          detail = 'Within ±1.0 cm/h fluvial deadband';
+        }
         badgeTone = 'slate';
       }
     } else {

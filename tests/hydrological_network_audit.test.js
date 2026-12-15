@@ -1470,5 +1470,55 @@ test('HYDRO-29 (Issue #90): Relative-datum honesty (52117/52113), West Sedgemoor
   assert.equal(STATION_REGISTRY['52118'].downstream_node_id, '52158');
 });
 
+test('HYDRO-30 (Issue #102): Penned quiet drain 52158 stays fresh in normal band while mid-flood freeze & stale feed still alert', async () => {
+  const {
+    STATION_REGISTRY,
+    ASSET_DEFINITIONS,
+    evaluateStationFreshness,
+    computeTrajectoryMetrics
+  } = await import('../src/js/hydro_engine.js');
+
+  assert.equal(STATION_REGISTRY['52158'].river, 'Saltmoor Main Drain');
+  assert.equal(STATION_REGISTRY['52158'].govuk_link, 'https://check-for-flooding.service.gov.uk/station/3400');
+  assert.equal(ASSET_DEFINITIONS.a361_burrowbridge.station_url, 'https://check-for-flooding.service.gov.uk/station/3400');
+
+  const nowMs = Date.parse('2026-12-15T12:00:00Z');
+  const makeFlat = (val, latestIsoMs = nowMs) => Array.from({ length: 96 }, (_, i) => ({
+    value: val,
+    dateTime: new Date(latestIsoMs - i * 15 * 60 * 1000).toISOString()
+  }));
+
+  // 1. Fresh 52158 at 3.76 mAOD (inside EA typical range 3.55–3.97 mAOD) -> steady quiet water, NOT flatlined/stale
+  const calmDrain = evaluateStationFreshness(makeFlat(3.76), { stationId: '52158', nowMs });
+  assert.equal(calmDrain.isFresh, true);
+  assert.equal(calmDrain.isStale, false);
+  assert.equal(calmDrain.isFlatlined, false);
+  assert.equal(calmDrain.isSteadyQuietWater, true);
+  assert.equal(calmDrain.badgeText, null);
+
+  const calmTraj = computeTrajectoryMetrics(makeFlat(3.76), { stationId: '52158', nowMs });
+  assert.equal(calmTraj.suppressed, false);
+  assert.match(calmTraj.label, /Steady penned water/);
+
+  // 2. Mid-flood flatline at 52158 (e.g. 7.40 mAOD outside quiet drain band) -> MUST flag flatlined
+  const floodFreeze = evaluateStationFreshness(makeFlat(7.40), { stationId: '52158', nowMs });
+  assert.equal(floodFreeze.isFlatlined, true);
+  assert.equal(floodFreeze.isStale, true);
+  assert.equal(floodFreeze.isSteadyQuietWater, false);
+
+  // 3. Stale timestamps on 52158 even at 3.76 mAOD (e.g. 6h old) -> MUST NOT claim steady quiet fresh water
+  const staleDrain = evaluateStationFreshness(makeFlat(3.76, nowMs - 6 * 3600000), { stationId: '52158', nowMs });
+  assert.equal(staleDrain.isFresh, false);
+  assert.equal(staleDrain.isStale, true);
+  assert.equal(staleDrain.isSteadyQuietWater, false);
+
+  // 4. 52234 at 6.729m fresh retains differential-head suppression (`isFlatlined: true`) while marking expected ponding
+  const ponded52234 = evaluateStationFreshness(makeFlat(6.729), { stationId: '52234', nowMs });
+  assert.equal(ponded52234.isFlatlined, true);
+  assert.equal(ponded52234.isStale, true);
+  assert.equal(ponded52234.isExpectedQuietPonding, true);
+});
+
+
 
 

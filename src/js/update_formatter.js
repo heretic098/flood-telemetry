@@ -502,6 +502,95 @@ function buildCarryoverBulletLine(item) {
 }
 
 /**
+ * Compresses key-asset status entries into scannable plain English for Copy Update (SMS/WhatsApp).
+ * Preserves `(inferred from water stage vs EA trigger plan)` once when any inferred polder/sluice
+ * state is active/included so epistemic provenance remains visible without repeating 4-5 times.
+ */
+function formatKeyAssetsForUpdate(rawAssets = [], scope = null) {
+  if (!Array.isArray(rawAssets) || rawAssets.length === 0) {
+    return 'All normal — awaiting live readings';
+  }
+
+  let hasInferredPlan = false;
+  let elevatedCount = 0;
+  let staleCount = 0;
+  let tideLockedCount = 0;
+  let unsurveyedCount = 0;
+  let hasSpillway = false;
+  let hasPump = false;
+  let hasSluice = false;
+  let hasDunball = false;
+  let hasGauge = false;
+  const compactItems = [];
+
+  for (const raw of rawAssets) {
+    let text = String(raw || '').trim();
+    if (!text) continue;
+    if (text.includes('inferred from water stage vs EA trigger plan')) {
+      hasInferredPlan = true;
+    }
+    if (/(OVERTOPPING|NEAR_CREST|DIVERTING|THROTTLED|REVERSE_LOCK|MOBILE_|DUTY|HIGH-VOLUME|ALERT|CUTOFF|LOCKED OUT)/i.test(text)) {
+      elevatedCount++;
+    }
+    if (/(offline|stale|flatlined)/i.test(text)) staleCount++;
+    if (/TIDE_LOCKED/i.test(text)) tideLockedCount++;
+    if (/UNSURVEYED|pending survey/i.test(text)) unsurveyedCount++;
+
+    if (/Spillway|Culverts/i.test(text)) hasSpillway = true;
+    if (/Polder Basin|STANDBY|DUTY|MOBILE_|PUMPS/i.test(text)) hasPump = true;
+    if (/Clyse|Sluice/i.test(text)) hasSluice = true;
+    if (/Dunball/i.test(text)) hasDunball = true;
+    if (!/Spillway|Culverts|Polder Basin|Clyse|Sluice|Dunball/i.test(text)) hasGauge = true;
+
+    text = text
+      .replace(/\s*\(\d{5}(?:\/\d{5})?\)/g, '')
+      .replace(/\s*\(E\d{4}(?:\/\d{5})?\)/g, '')
+      .replace(/\bPolder Basin\b/g, '')
+      .replace(/\bSpillway & Box Culverts\b/g, 'Culverts')
+      .replace(/\bSea Outfall\b/g, '')
+      .replace(/\bmAOD\b/g, 'm')
+      .replace(/;\s*inferred from water stage vs EA trigger plan/gi, '')
+      .replace(/\s*\(inferred from water stage vs EA trigger plan(?:;\s*([^)]+))?\)/gi, (_, extra) => (extra ? ` (${extra})` : ''))
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    compactItems.push(text);
+  }
+
+  // Only collapse into a concise calm summary when every item in scope is surveyed, fresh,
+  // nominal, and not tide-locked — building phrases strictly from asset types present in `scope`.
+  if (
+    compactItems.length > 3 &&
+    elevatedCount === 0 &&
+    staleCount === 0 &&
+    tideLockedCount === 0 &&
+    unsurveyedCount === 0
+  ) {
+    const calmParts = [];
+    if (hasSpillway) calmParts.push('spillways well below crest');
+    if (hasPump) calmParts.push('pumps on standby');
+    if (hasSluice) calmParts.push('sluices normal');
+    if (hasDunball && (!scope || scope.isAllSomerset || scope.patchId === 'bridgwater_ksd')) {
+      calmParts.push('Dunball draining');
+    }
+    if (hasGauge) {
+      calmParts.push(
+        !hasSpillway && !hasPump && !hasSluice && !hasDunball
+          ? 'all monitored river gauges below alert'
+          : 'gauges normal'
+      );
+    }
+    const baseCalm = calmParts.length > 0 ? `All normal (${calmParts.join('; ')})` : 'All monitored stations normal';
+    return hasInferredPlan ? `${baseCalm} (inferred from water stage vs EA trigger plan)` : baseCalm;
+  }
+
+  const joined = compactItems.join('; ');
+  if (hasInferredPlan) {
+    return `${joined} (inferred from water stage vs EA trigger plan)`;
+  }
+  return joined;
+}
+
+/**
  * Formats WhatsApp / SMS-ready "Copy Update" text for a patch or All Somerset (§4.3).
  * Strictly pure, OGL v3.0 only (100% Met Office radar free), named transitions only.
  *
@@ -597,7 +686,7 @@ export function formatPatchUpdateText(options = {}) {
   if (scopedRoads.length === 0) {
     roadsLine = `No monitored lowland road corridors in ${scope.label}`;
   } else if (disrupted.length === 0) {
-    roadsLine = `All ${scopedRoads.length} monitored corridors PASSABLE (stage-inferred)`;
+    roadsLine = `All ${scopedRoads.length} monitored routes passable (stage vs road levels)`;
   } else {
     roadsLine = disrupted.map(r => {
       const shortName = (r.name || r.asset_id).split('(')[0].trim();
@@ -627,6 +716,11 @@ export function formatPatchUpdateText(options = {}) {
     }
   }
 
+  const hasExplicitKeyAssets = Array.isArray(options.keyAssets) && options.keyAssets.length > 0;
+  const keyAssetsSummary = hasExplicitKeyAssets
+    ? keyAssets.join('; ')
+    : formatKeyAssetsForUpdate(keyAssets, scope);
+
   lines.push(`Somerset Flood Update — ${scope.label}`);
   lines.push(
     `Generated: ${formatUkDateTime(nowMs)} (Latest EA reading: ${
@@ -634,8 +728,8 @@ export function formatPatchUpdateText(options = {}) {
     })`
   );
   lines.push(`• EA Warnings: ${warningsLine}`);
-  lines.push(`• Roads (stage-inferred vs crown): ${roadsLine}`);
-  lines.push(`• Key Gauges, Spillways & Pumps: ${keyAssets.length > 0 ? keyAssets.join('; ') : 'Nominal / awaiting live readings'}`);
+  lines.push(`• Roads: ${roadsLine}`);
+  lines.push(`• Key Gauges, Spillways & Pumps: ${keyAssets.length > 0 ? keyAssetsSummary : 'All normal / awaiting live readings'}`);
   lines.push(`• Last ${windowLabel} Changes:`);
 
   if (isTelemetryStale && dedupedChanges.length === 0) {

@@ -74,7 +74,7 @@ test('aggregateGlobalStatus: preserves 2-arg backwards compatibility and escalat
     has_flood_alert: false
   });
   assert.equal(zeroEA.topSeverity, 5);
-  assert.equal(zeroEA.bannerText, 'SYSTEM SECURE — ALL MOORS NORMAL | DUNBALL CLOSED BY TIDE');
+  assert.equal(zeroEA.bannerText, 'SYSTEM SECURE — ALL MOORS NORMAL | Dunball sea gates shut by high tide (normal)');
   assert.equal(zeroEA.counterPill, baseline.counterPill);
 
   // 3-arg with active Flood Alert (Severity 3) while moors normal -> never SYSTEM SECURE, amber tier 3
