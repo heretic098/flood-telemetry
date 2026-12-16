@@ -9,13 +9,11 @@ import { STATION_REGISTRY, ASSET_DEFINITIONS } from '../src/js/hydro_engine.js';
 const ROOT_DIR = path.resolve('.');
 
 let testPort;
-let baseUrl;
 
 test.before(async () => {
   await new Promise((resolve) => {
     server.listen(0, () => {
       testPort = server.address().port;
-      baseUrl = `http://localhost:${testPort}`;
       resolve();
     });
   });
@@ -27,13 +25,21 @@ test.after(async () => {
   });
 });
 
-function httpGet(pathname) {
+function httpGet(pathname, headers = {}, method = 'GET') {
   return new Promise((resolve, reject) => {
-    http.get(`${baseUrl}${pathname}`, (res) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: testPort,
+      path: pathname,
+      method,
+      headers
+    }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
-    }).on('error', reject);
+    });
+    req.on('error', reject);
+    req.end();
   });
 }
 
@@ -285,4 +291,91 @@ test('Live Briefing Null-Safety: renderSummaryMarkdown handles null, empty, or t
   const lockedDb = { prepare: () => { throw new Error('database is locked (SQLITE_BUSY)'); } };
   const mdFromLockedDb = renderSummaryMarkdown(undefined, lockedDb);
   assert.ok(typeof mdFromLockedDb === 'string' && mdFromLockedDb.length > 500, 'Must handle locked database without throwing');
+});
+
+test('Canonical 301 Redirect: www.floodtelemetry.uk redirects 301 to apex preserving path, query, and single-hop normalization', async () => {
+  const rootRes = await httpGet('/', { Host: 'www.floodtelemetry.uk' });
+  assert.equal(rootRes.status, 301);
+  assert.equal(rootRes.headers.location, 'https://floodtelemetry.uk/');
+
+  const roadsQueryRes = await httpGet('/roads.html?patch=muchelney&window=7d', { Host: 'www.floodtelemetry.uk:443' });
+  assert.equal(roadsQueryRes.status, 301);
+  assert.equal(roadsQueryRes.headers.location, 'https://floodtelemetry.uk/roads.html?patch=muchelney&window=7d');
+
+  // Single-hop canonicalization from www + extensionless path directly to apex .html
+  const singleHopRes = await httpGet('/roads?patch=curry_moor_lyng', { Host: 'WWW.FLOODTELEMETRY.UK.' });
+  assert.equal(singleHopRes.status, 301);
+  assert.equal(singleHopRes.headers.location, 'https://floodtelemetry.uk/roads.html?patch=curry_moor_lyng');
+
+  const headRes = await httpGet('/topology.html', { Host: 'www.floodtelemetry.uk' }, 'HEAD');
+  assert.equal(headRes.status, 301);
+  assert.equal(headRes.headers.location, 'https://floodtelemetry.uk/topology.html');
+  assert.equal(headRes.body, '');
+
+  // Open-redirect guard: protocol-relative path must remain strictly on floodtelemetry.uk
+  const openRedirectGuard = await httpGet('//evil.com/phish?x=1', { Host: 'www.floodtelemetry.uk' });
+  assert.equal(openRedirectGuard.status, 301);
+  assert.equal(openRedirectGuard.headers.location, 'https://floodtelemetry.uk/evil.com/phish?x=1');
+  assert.equal(openRedirectGuard.headers.vary, 'Host');
+
+  // Backslash & malformed authority-relative request targets must return 400 without crashing server
+  const backslashRes = await httpGet('/\\evil.com/roads', { Host: 'www.floodtelemetry.uk' });
+  assert.equal(backslashRes.status, 400);
+
+  const malformedIpv6Res = await httpGet('/\\[::1', { Host: 'www.floodtelemetry.uk' });
+  assert.equal(malformedIpv6Res.status, 400);
+
+  // Confirm server stays healthy after malformed requests
+  const healthCheckAfter = await httpGet('/');
+  assert.equal(healthCheckAfter.status, 200);
+});
+
+test('Canonical 301 Redirect: extensionless HTML routes redirect cleanly while /somerset remains 200', async () => {
+  const cases = [
+    ['/index', '/'],
+    ['/index/', '/'],
+    ['/roads?patch=taunton', '/roads.html?patch=taunton'],
+    ['/roads/', '/roads.html'],
+    ['/topology', '/topology.html'],
+    ['/rainfall', '/rainfall.html'],
+    ['/methodology', '/methodology.html']
+  ];
+
+  for (const [reqPath, expectedRelative] of cases) {
+    const localRes = await httpGet(reqPath, { Host: 'localhost' });
+    assert.equal(localRes.status, 301, `${reqPath} must 301 redirect`);
+    assert.equal(localRes.headers.location, expectedRelative);
+
+    const apexRes = await httpGet(reqPath, { Host: 'floodtelemetry.uk' });
+    assert.equal(apexRes.status, 301, `${reqPath} on apex host must 301 redirect`);
+    assert.equal(apexRes.headers.location, `https://floodtelemetry.uk${expectedRelative}`);
+  }
+
+  const somersetRes = await httpGet('/somerset');
+  assert.equal(somersetRes.status, 200, '/somerset catchment prefix must remain 200 OK');
+  assert.ok(somersetRes.body.includes('<link rel="canonical" href="https://floodtelemetry.uk/">'));
+});
+
+test('Canonical Meta Tags: all primary HTML routes emit matching <link rel="canonical"> and og:url', async () => {
+  const pageCases = [
+    ['/', 'https://floodtelemetry.uk/'],
+    ['/index.html', 'https://floodtelemetry.uk/'],
+    ['/roads.html', 'https://floodtelemetry.uk/roads.html'],
+    ['/topology.html', 'https://floodtelemetry.uk/topology.html'],
+    ['/rainfall.html', 'https://floodtelemetry.uk/rainfall.html'],
+    ['/methodology.html', 'https://floodtelemetry.uk/methodology.html']
+  ];
+
+  for (const [route, expectedCanonical] of pageCases) {
+    const res = await httpGet(route);
+    assert.equal(res.status, 200, `${route} must return 200 OK`);
+    assert.ok(
+      res.body.includes(`<link rel="canonical" href="${expectedCanonical}">`),
+      `${route} must include canonical link ${expectedCanonical}`
+    );
+    assert.ok(
+      res.body.includes(`<meta property="og:url" content="${expectedCanonical}">`),
+      `${route} must include og:url ${expectedCanonical}`
+    );
+  }
 });

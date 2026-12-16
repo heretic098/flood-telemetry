@@ -242,36 +242,83 @@ function getFooterPartial() {
   return footer;
 }
 
+const CANONICAL_ORIGIN = 'https://floodtelemetry.uk';
+const CANONICAL_APEX_HOST = 'floodtelemetry.uk';
+const WWW_REDIRECT_HOST = 'www.floodtelemetry.uk';
+const EXTENSIONLESS_PAGE_REDIRECTS = Object.freeze({
+  '/index': '/',
+  '/index/': '/',
+  '/roads': '/roads.html',
+  '/roads/': '/roads.html',
+  '/topology': '/topology.html',
+  '/topology/': '/topology.html',
+  '/rainfall': '/rainfall.html',
+  '/rainfall/': '/rainfall.html',
+  '/methodology': '/methodology.html',
+  '/methodology/': '/methodology.html'
+});
+
+function resolveCanonicalRedirect(req, urlObj) {
+  const rawHost = String(req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const requestHostname = rawHost.replace(/:\d+$/, '').replace(/\.+$/, '');
+  const isWwwHost = requestHostname === WWW_REDIRECT_HOST;
+
+  // Normalize leading slashes/backslashes so authority-relative paths (e.g. //evil.com) never leave origin
+  const safePath = '/' + String(urlObj.pathname || '/').replace(/^[/\\]+/, '');
+  const mappedPath = Object.hasOwn(EXTENSIONLESS_PAGE_REDIRECTS, safePath.toLowerCase())
+    ? EXTENSIONLESS_PAGE_REDIRECTS[safePath.toLowerCase()]
+    : null;
+
+  if (!isWwwHost && !mappedPath) {
+    return null;
+  }
+
+  const targetPath = mappedPath || safePath;
+  const search = urlObj.search || '';
+  if (isWwwHost || requestHostname === CANONICAL_APEX_HOST) {
+    return `${CANONICAL_ORIGIN}${targetPath}${search}`;
+  }
+  return `${targetPath}${search}`;
+}
+
 const PAGE_META_MAP = {
   'index.html': {
     title: 'Somerset Levels Flood &amp; Infrastructure Status',
     description: 'Real-time river levels, emergency highway passability, spillways, pumping stations &amp; lowland moors telemetry for the Somerset Levels.',
     ogTitle: 'Somerset Levels Flood &amp; Infrastructure Status',
-    ogDescription: 'Real-time river levels, highway passability, spillways, pumping stations &amp; lowland moors telemetry for the Somerset Levels.'
+    ogDescription: 'Real-time river levels, highway passability, spillways, pumping stations &amp; lowland moors telemetry for the Somerset Levels.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/`
   },
   'roads.html': {
     title: 'Somerset Levels Road Network &amp; Access Status | Flood Telemetry',
     description: 'Real-time highway passability, flood gate statuses, and road clearance estimates for monitored Somerset Levels road corridors.',
     ogTitle: 'Somerset Levels Road Network &amp; Access Status | Flood Telemetry',
-    ogDescription: 'Real-time highway passability, flood gate statuses, and road clearance estimates for monitored Somerset Levels road corridors.'
+    ogDescription: 'Real-time highway passability, flood gate statuses, and road clearance estimates for monitored Somerset Levels road corridors.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/roads.html`
   },
   'topology.html': {
     title: 'River Network Topology Map | Somerset Levels Flood Status',
     description: 'Interactive topological schematic of the River Tone, River Parrett, and connected lowland moor basins across Somerset.',
     ogTitle: 'River Network Topology Map | Somerset Levels Flood Status',
-    ogDescription: 'Interactive topological schematic of the River Tone, River Parrett, and connected lowland moor basins across Somerset.'
+    ogDescription: 'Interactive topological schematic of the River Tone, River Parrett, and connected lowland moor basins across Somerset.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/topology.html`
   },
   'rainfall.html': {
     title: 'Somerset Levels Catchment Rainfall &amp; Raingauges | Flood Telemetry',
     description: 'Live 15-minute tipping-bucket raingauge telemetry across 14 UK Environment Agency stations covering Somerset Levels upland headwaters and lowland moors.',
     ogTitle: 'Somerset Levels Catchment Rainfall &amp; Raingauges | Flood Telemetry',
-    ogDescription: 'Live 15-minute tipping-bucket raingauge telemetry across 14 UK Environment Agency stations covering Somerset Levels upland headwaters and lowland moors.'
+    ogDescription: 'Live 15-minute tipping-bucket raingauge telemetry across 14 UK Environment Agency stations covering Somerset Levels upland headwaters and lowland moors.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/rainfall.html`
   },
   'methodology.html': {
     title: 'Methodology & Telemetry Provenance | Somerset Levels Flood Status',
     description: 'Hydrological methodology, hydraulic calculations, physical benchmarks and open data provenance for the Somerset Levels flood telemetry dashboard.',
     ogTitle: 'Methodology &amp; Telemetry Provenance | Somerset Levels Flood Status',
-    ogDescription: 'Hydrological methodology, hydraulic calculations, physical benchmarks and open data provenance for the Somerset Levels flood telemetry dashboard.'
+    ogDescription: 'Hydrological methodology, hydraulic calculations, physical benchmarks and open data provenance for the Somerset Levels flood telemetry dashboard.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/methodology.html`
   }
 };
 
@@ -293,7 +340,8 @@ function renderHead(targetPage = 'index.html') {
     .replaceAll('{{PAGE_TITLE}}', meta.title)
     .replaceAll('{{PAGE_DESCRIPTION}}', meta.description)
     .replaceAll('{{OG_TITLE}}', meta.ogTitle)
-    .replaceAll('{{OG_DESCRIPTION}}', meta.ogDescription);
+    .replaceAll('{{OG_DESCRIPTION}}', meta.ogDescription)
+    .replaceAll('{{CANONICAL_URL}}', meta.canonicalUrl);
 }
 
 function renderHtmlWithPartials(htmlContent, targetPage = 'index.html') {
@@ -2117,8 +2165,39 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const rawReqUrl = typeof req.url === 'string' ? req.url : '';
+  if (!rawReqUrl.startsWith('/') || rawReqUrl.includes('\\')) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(req.method === 'HEAD' ? undefined : '400 Bad Request');
+    return;
+  }
+
+  const sanitizedReqUrl = '/' + rawReqUrl.replace(/^[/\\]+/, '');
+  let urlObj;
+  try {
+    urlObj = new URL(sanitizedReqUrl, 'http://localhost');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(req.method === 'HEAD' ? undefined : '400 Bad Request');
+    return;
+  }
   let pathname = urlObj.pathname;
+
+  const redirectLocation = resolveCanonicalRedirect(req, urlObj);
+  if (redirectLocation) {
+    res.writeHead(301, {
+      'Location': redirectLocation,
+      'Cache-Control': 'public, max-age=3600',
+      'Vary': 'Host',
+      'Content-Type': 'text/plain; charset=utf-8'
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+    } else {
+      res.end(`Moved Permanently. Redirecting to ${redirectLocation}`);
+    }
+    return;
+  }
 
   if ((pathname.startsWith('/api/') || pathname === '/status.txt') && !checkRateLimit(req, res)) {
     return;
