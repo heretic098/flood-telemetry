@@ -11,6 +11,8 @@ import {
 import {
   renderCatchmentRainfallOverview,
   renderAllRaingaugesInline,
+  buildRaingaugesDrawerSummary,
+  updateRaingaugesDrawerSummary,
   updateRainfallPageBanner,
   updateArchiveCoverageNotice,
   setRainfallPeriod,
@@ -280,9 +282,11 @@ test('Dedicated Rainfall Tab (rainfall.html): renderCatchmentRainfallOverview re
   assert.ok(xssHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
 });
 
-test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 14 stations inline, supports zone filtering, and rejects unsafe URLs', () => {
+test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 14 stations inline, updates drawer summary, supports zone filtering, and rejects unsafe URLs', () => {
   const { MockEl } = setupMinimalDom();
   const pageBanner = new MockEl('div', 'rainfall-status-banner');
+  const summaryTitle = new MockEl('span', 'rainfall-gauges-summary-title');
+  const summaryMeta = new MockEl('span', 'rainfall-gauges-summary-meta');
 
   const payload = makeSampleRainfallPayload();
   updateRainfallPageBanner(payload);
@@ -290,19 +294,28 @@ test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 14 stations 
   assert.match(pageBanner.textContent, /4\/14 EA RAINGAUGES LIVE/);
 
   const allHtml = renderAllRaingaugesInline(payload, 'all');
-  const cardMatches = allHtml.match(/class="rainfall-station-inspector-card"/g) || [];
+  const cardMatches = allHtml.match(/class="rainfall-station-inspector-card\b/g) || [];
   assert.equal(cardMatches.length, 14, 'All 14 EA tipping-bucket raingauges must render inline');
+  assert.match(summaryTitle.textContent, /All 14 EA Tipping-Bucket Raingauges/);
+  assert.match(summaryMeta.textContent, /4\/14 live/);
+  assert.match(summaryMeta.textContent, /10 stale/);
+  assert.match(summaryMeta.textContent, /Peak:/);
+  assert.match(summaryMeta.textContent, /Maundown/);
   assert.match(allHtml, /Maundown \(Clatworthy \/ Brendon Hills\)/);
   assert.match(allHtml, /Quantock Farm \(Quantock Hills Ridge\)/);
   assert.match(allHtml, /Sherborne \(Upper River Yeo East\)/);
   assert.match(allHtml, /Collector elevation pending EA survey/);
   assert.match(allHtml, /FREEZING RISK/);
+  assert.match(allHtml, /EA Station 52100 ↗/);
+  assert.match(allHtml, /precip-(dry|light|moderate|heavy|torrential|stale)/);
   assert.ok(!allHtml.includes('check-for-flooding.service.gov.uk/station/52100'));
 
-  // Zone filtering
+  // Zone filtering updates both cards and drawer summary
   const toneOnlyHtml = renderAllRaingaugesInline(payload, 'tone_upland');
-  const toneCardMatches = toneOnlyHtml.match(/class="rainfall-station-inspector-card"/g) || [];
+  const toneCardMatches = toneOnlyHtml.match(/class="rainfall-station-inspector-card\b/g) || [];
   assert.equal(toneCardMatches.length, 6, 'tone_upland filter must show all 6 Tone upland stations');
+  assert.match(summaryTitle.textContent, /Blackdowns Raingauges \(6\)/);
+  assert.match(summaryMeta.textContent, /2\/6 live/);
 
   // Non-HTTP(S) station_url provenance must be rejected and fall back safely
   const xssUrlPayload = makeSampleRainfallPayload();
@@ -313,6 +326,77 @@ test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 14 stations 
 
   // Empty DB fallback
   assert.match(renderAllRaingaugesInline(null), /No raingauge telemetry is currently cached/);
+});
+
+test('Issue #108: buildRaingaugesDrawerSummary handles wet, dry, stale, null-numeric guard, and zone filter scoping', () => {
+  // 1. Active rain + stale + freezing risk
+  const wetPayload = makeSampleRainfallPayload();
+  const wetSummary = buildRaingaugesDrawerSummary(wetPayload, 'all');
+  assert.equal(wetSummary.titleText, 'All 14 EA Tipping-Bucket Raingauges');
+  assert.equal(wetSummary.activeCount, 4);
+  assert.equal(wetSummary.totalCount, 14);
+  assert.equal(wetSummary.staleCount, 10);
+  assert.ok(wetSummary.freezingCount > 0);
+  assert.equal(wetSummary.hasNumericReading, true);
+  assert.match(wetSummary.metaText, /4\/14 live/);
+  assert.match(wetSummary.metaText, /10 stale/);
+  assert.match(wetSummary.metaText, /freezing risk/);
+  assert.match(wetSummary.metaText, /Peak: .* \(1h\) \/ .* \(24h\) at Maundown/);
+
+  // 2. Calm dry with real numeric 0.0 readings
+  const dryStations = wetPayload.stations.map(st => ({
+    ...st,
+    is_stale: false,
+    valid_reading_count: 96,
+    freezing_risk: false,
+    last_1h_mm: 0,
+    last_24h_mm: 0
+  }));
+  const drySummary = buildRaingaugesDrawerSummary({ stations: dryStations }, 'all');
+  assert.equal(drySummary.activeCount, 14);
+  assert.equal(drySummary.staleCount, 0);
+  assert.equal(drySummary.freezingCount, 0);
+  assert.equal(drySummary.hasNumericReading, true);
+  assert.equal(drySummary.metaText, '14/14 live • Dry across catchment (0.0 mm / 24h)');
+
+  // 3. 0 live / all stale -> NULL != 0.0 mm
+  const staleAgg = aggregateCatchmentRainfall({}, { nowMs: Date.parse('2026-11-19T22:00:00Z') });
+  const staleSummary = buildRaingaugesDrawerSummary({ stations: staleAgg.stations }, 'all');
+  assert.equal(staleSummary.activeCount, 0);
+  assert.equal(staleSummary.totalCount, 14);
+  assert.equal(staleSummary.hasNumericReading, false);
+  assert.equal(staleSummary.metaText, '0/14 live • Awaiting EA gauge sync');
+  assert.ok(!staleSummary.metaText.includes('0.0'), 'Stale summary must never display 0.0 mm');
+  assert.ok(!/dry/i.test(staleSummary.metaText), 'Stale summary must never claim dry');
+
+  // 4. Null numeric guard: stations marked non-stale but with null depth fields must NOT coerce to 0.0 mm
+  const nullDepthSummary = buildRaingaugesDrawerSummary({
+    stations: [
+      { id: '52100', name: 'Maundown', catchment: 'tone_upland', is_stale: false, valid_reading_count: 1, last_1h_mm: null, last_24h_mm: null },
+      { id: '45168', name: 'Hockworthy', catchment: 'tone_upland', is_stale: false, valid_reading_count: 1, last_1h_mm: undefined, last_24h_mm: NaN }
+    ]
+  }, 'tone_upland');
+  assert.equal(nullDepthSummary.activeCount, 2);
+  assert.equal(nullDepthSummary.hasNumericReading, false);
+  assert.match(nullDepthSummary.metaText, /2\/2 live • Awaiting EA gauge readings/);
+  assert.ok(!nullDepthSummary.metaText.includes('0.0'), 'Null depth readings must never coerce to 0.0 mm');
+  assert.ok(!/dry/i.test(nullDepthSummary.metaText), 'Null depth readings must never be reported as dry');
+
+  // 5. Zone filter scoping
+  const toneSummary = buildRaingaugesDrawerSummary(wetPayload, 'tone_upland');
+  assert.equal(toneSummary.titleText, 'Blackdowns Raingauges (6)');
+  assert.equal(toneSummary.totalCount, 6);
+  assert.equal(toneSummary.activeCount, 2);
+  assert.equal(toneSummary.staleCount, 4);
+  assert.match(toneSummary.metaText, /2\/6 live • 4 stale/);
+
+  // 6. DOM helper updates summary elements cleanly
+  const { MockEl } = setupMinimalDom();
+  const titleEl = new MockEl('span', 'rainfall-gauges-summary-title');
+  const metaEl = new MockEl('span', 'rainfall-gauges-summary-meta');
+  updateRaingaugesDrawerSummary({ stations: dryStations }, 'all');
+  assert.equal(titleEl.textContent, '📡 All 14 EA Tipping-Bucket Raingauges');
+  assert.equal(metaEl.textContent, '14/14 live • Dry across catchment (0.0 mm / 24h)');
 });
 
 test('Issue #66 Hyetograph Scrubbing: bindHyetographEvents supports keyboard ArrowLeft/ArrowRight/Escape scrubbing', () => {
@@ -422,13 +506,15 @@ test('Issue #66 Governance: Jargon popovers, HTML, and CSS tokens satisfy domain
     assert.ok(!/6-to-14\s*hour/i.test(def.definition));
   }
 
-  // Overview has clickable #basin-rain-pill + compact #rainfall-summary-banner linking to rainfall.html, and no modal dialog
-  assert.ok(indexHtml.includes('href="rainfall.html" class="basin-rain-pill precip-dry" id="basin-rain-pill"'));
+  // Overview has single compact #rainfall-summary-banner linking to rainfall.html (#105 retired duplicate #basin-rain-pill), and no modal dialog
+  assert.ok(!indexHtml.includes('id="basin-rain-pill"'), 'Duplicate #basin-rain-pill must be removed from index.html in favour of #rainfall-summary-banner');
   assert.ok(indexHtml.includes('id="rainfall-summary-banner"'));
   assert.ok(!indexHtml.includes('id="rainfall-inspector-dialog"'), 'Cramped rainfall modal dialog must be retired from index.html');
 
-  // Dedicated rainfall.html structure & Topology deep link
+  // Dedicated rainfall.html structure, #108 closed-by-default drawer below explainer, v2.12.0 slot, & Topology deep link
   assert.ok(rainfallHtml.includes('id="rainfall-status-banner"'));
+  assert.ok(rainfallHtml.includes('id="met-office-warnings-slot"'), 'rainfall.html must include reserved #met-office-warnings-slot');
+  assert.match(rainfallHtml, /<div[^>]*id="met-office-warnings-slot"[^>]*\bhidden\b/, '#met-office-warnings-slot must be hidden by default in v2.11.2');
   assert.ok(rainfallHtml.includes('id="rainfall-overview-container"'));
   assert.ok(rainfallHtml.includes('id="rainfall-stations-container"'));
   assert.ok(rainfallHtml.includes('id="rainfall-archive-notice"'));
@@ -438,6 +524,17 @@ test('Issue #66 Governance: Jargon popovers, HTML, and CSS tokens satisfy domain
   assert.ok(rainfallHtml.includes('data-period="30d"'));
   assert.ok(rainfallHtml.includes('class="rainfall-filter-bar"'));
   assert.ok(rainfallHtml.includes('<noscript>'));
+  assert.match(rainfallHtml, /<details\s+id="rainfall-gauges-drawer"\s+class="rainfall-gauges-drawer">/, '#rainfall-gauges-drawer must be a closed-by-default <details> element without open attribute');
+  assert.ok(rainfallHtml.includes('id="rainfall-gauges-summary"'));
+  assert.ok(rainfallHtml.includes('id="rainfall-gauges-summary-meta"'));
+  const explainerIdx = rainfallHtml.indexOf('class="rainfall-explainer-section"');
+  const drawerIdx = rainfallHtml.indexOf('id="rainfall-gauges-drawer"');
+  const stationsIdx = rainfallHtml.indexOf('id="rainfall-stations-container"');
+  assert.ok(explainerIdx > 0 && drawerIdx > explainerIdx, '<details id="rainfall-gauges-drawer"> must be placed below .rainfall-explainer-section');
+  assert.ok(stationsIdx > drawerIdx, '#rainfall-stations-container must be nested inside #rainfall-gauges-drawer');
+  assert.ok(rainfallHtml.includes('Open Government Licence v3.0'), 'OGL v3.0 attribution must remain intact');
+  assert.ok(rainfallHtml.includes('UKCEH COSMOS-UK'), 'UKCEH attribution must remain intact');
+  assert.ok(rainfallHtml.includes('CC BY-SA 4.0'), 'Met Office CC BY-SA 4.0 attribution must remain intact');
   assert.ok(topologyHtml.includes('href="rainfall.html"'), 'Topology node inspector must link to rainfall.html');
 
   assert.ok(stylesCss.includes('--precip-0: #334155'));

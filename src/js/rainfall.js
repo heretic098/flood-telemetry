@@ -562,14 +562,165 @@ export function renderCatchmentRainfallOverview(rainfallData) {
 }
 
 /**
- * Renders all 14 EA tipping-bucket raingauge stations directly inline, grouped by catchment zone.
- * Supports optional catchment zone filtering ('all' or a specific zone ID).
+ * Builds the plain-English summary metadata for #rainfall-gauges-drawer.
+ * Enforces NULL != 0.0 mm when 0 gauges are live or depth fields are null
+ * ([RULE-HUM-01], [ARCH-RESI-01]).
+ *
+ * @param {object|null|undefined} rainfallData
+ * @param {string} [zoneFilter='all']
+ * @returns {{
+ *   titleText: string,
+ *   metaText: string,
+ *   activeCount: number,
+ *   totalCount: number,
+ *   staleCount: number,
+ *   freezingCount: number,
+ *   hasNumericReading: boolean
+ * }}
+ */
+export function buildRaingaugesDrawerSummary(rainfallData, zoneFilter = 'all') {
+  const validZones = ['all', ...RAINFALL_ZONE_ORDER];
+  const normalizedZone = validZones.includes(zoneFilter) ? zoneFilter : 'all';
+  const stations = Array.isArray(rainfallData?.stations) ? rainfallData.stations : [];
+
+  const registryEntries = Object.values(RAINGAUGE_REGISTRY);
+  const fallbackTotal = normalizedZone === 'all'
+    ? registryEntries.length
+    : registryEntries.filter(r => r && r.catchment === normalizedZone).length;
+
+  const filtered = normalizedZone === 'all'
+    ? stations.filter(Boolean)
+    : stations.filter(s => s && s.catchment === normalizedZone);
+
+  const totalCount = filtered.length > 0 ? filtered.length : fallbackTotal;
+  const zoneMeta = normalizedZone !== 'all' ? (RAINFALL_CATCHMENT_ZONES[normalizedZone] || {}) : null;
+  const zoneLabel = zoneMeta ? (zoneMeta.short_label || zoneMeta.label || normalizedZone) : 'All Somerset';
+  const titleText = normalizedZone === 'all'
+    ? `All ${totalCount} EA Tipping-Bucket Raingauges`
+    : `${zoneLabel} Raingauges (${totalCount})`;
+
+  const activeStations = filtered.filter(s => !s.is_stale && (s.valid_reading_count ?? 1) > 0);
+  const activeCount = activeStations.length;
+  const staleCount = Math.max(0, totalCount - activeCount);
+  const freezingCount = filtered.filter(s => Boolean(s.freezing_risk)).length;
+
+  if (activeCount === 0) {
+    return {
+      titleText,
+      metaText: `0/${totalCount} live • Awaiting EA gauge sync`,
+      activeCount: 0,
+      totalCount,
+      staleCount,
+      freezingCount,
+      hasNumericReading: false
+    };
+  }
+
+  let hasNumericReading = false;
+  let peak1h = 0;
+  let peak24h = 0;
+  let peak24hStation = null;
+  let peak1hStation = null;
+
+  for (const st of activeStations) {
+    const v1h = (typeof st.last_1h_mm === 'number' && Number.isFinite(st.last_1h_mm) && st.last_1h_mm >= 0)
+      ? st.last_1h_mm
+      : null;
+    const v24h = (typeof st.last_24h_mm === 'number' && Number.isFinite(st.last_24h_mm) && st.last_24h_mm >= 0)
+      ? st.last_24h_mm
+      : null;
+
+    if (v1h !== null || v24h !== null) {
+      hasNumericReading = true;
+    }
+
+    const stationName = (typeof st.name === 'string' && st.name.trim()) ? st.name.trim() : (st.id || 'Unknown');
+    if (v1h !== null && v1h > peak1h) {
+      peak1h = v1h;
+      peak1hStation = stationName;
+    }
+    if (v24h !== null && v24h > peak24h) {
+      peak24h = v24h;
+      peak24hStation = stationName;
+    }
+  }
+
+  const parts = [`${activeCount}/${totalCount} live`];
+  if (staleCount > 0) parts.push(`${staleCount} stale`);
+  if (freezingCount > 0) parts.push(`${freezingCount} freezing risk`);
+
+  if (!hasNumericReading) {
+    parts.push('Awaiting EA gauge readings');
+    return {
+      titleText,
+      metaText: parts.join(' • '),
+      activeCount,
+      totalCount,
+      staleCount,
+      freezingCount,
+      hasNumericReading: false
+    };
+  }
+
+  if (peak1h > 0 || peak24h > 0) {
+    const peakStationName = peak24h > 0 ? peak24hStation : peak1hStation;
+    const peakReading = peak1h > 0
+      ? `${peak1h.toFixed(1)} mm (1h) / ${peak24h.toFixed(1)} mm (24h)`
+      : `${peak24h.toFixed(1)} mm (24h)`;
+    parts.push(`Peak: ${peakReading}${peakStationName ? ` at ${peakStationName}` : ''}`);
+  } else {
+    parts.push('Dry across catchment (0.0 mm / 24h)');
+  }
+
+  return {
+    titleText,
+    metaText: parts.join(' • '),
+    activeCount,
+    totalCount,
+    staleCount,
+    freezingCount,
+    hasNumericReading: true
+  };
+}
+
+/**
+ * Updates #rainfall-gauges-summary and #rainfall-gauges-summary-meta in the DOM
+ * to reflect the active zone filter and live/stale/freezing raingauge state.
+ *
+ * @param {object|null|undefined} rainfallData
+ * @param {string} [zoneFilter='all']
+ */
+export function updateRaingaugesDrawerSummary(rainfallData, zoneFilter = 'all') {
+  const summary = buildRaingaugesDrawerSummary(rainfallData, zoneFilter);
+  if (typeof document === 'undefined') return summary;
+
+  const summaryEl = document.getElementById('rainfall-gauges-summary');
+  const titleEl = document.getElementById('rainfall-gauges-summary-title')
+    || (summaryEl && typeof summaryEl.querySelector === 'function' ? summaryEl.querySelector('.rainfall-drawer-title') : null);
+  const metaEl = document.getElementById('rainfall-gauges-summary-meta')
+    || (summaryEl && typeof summaryEl.querySelector === 'function' ? summaryEl.querySelector('.rainfall-drawer-meta') : null);
+
+  if (titleEl) {
+    titleEl.textContent = `📡 ${summary.titleText}`;
+  }
+  if (metaEl) {
+    metaEl.textContent = summary.metaText;
+  }
+  return summary;
+}
+
+/**
+ * Updates #rainfall-gauges-summary / #rainfall-gauges-summary-meta and renders
+ * all 14 EA tipping-bucket raingauge stations as compact scannable rows inside
+ * #rainfall-stations-container, grouped by catchment zone.
  *
  * @param {object|null|undefined} rainfallData
  * @param {string} [zoneFilter='all']
  * @returns {string}
  */
 export function renderAllRaingaugesInline(rainfallData, zoneFilter = 'all') {
+  updateRaingaugesDrawerSummary(rainfallData, zoneFilter);
+
   const stations = Array.isArray(rainfallData?.stations) ? rainfallData.stations : [];
   const catchments = (rainfallData && rainfallData.catchments) || {};
   const { period, periodUpper, bucketMinutes, bucketLabel, barDesc } = resolvePeriodDisplayMeta(rainfallData);
@@ -610,7 +761,16 @@ export function renderAllRaingaugesInline(rainfallData, zoneFilter = 'all') {
       const stationUrl = /^https?:\/\//i.test(rawStationUrl) ? rawStationUrl : fallbackStationUrl;
 
       const hasNoReadings = Boolean(st.is_stale && (st.valid_reading_count ?? 0) === 0);
-      const fmtStationMm = (val) => (hasNoReadings ? '—' : `${safeRainfallNumber(val).toFixed(1)}mm`);
+      const fmtStationMm = (val) => {
+        if (hasNoReadings || typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+          return '—';
+        }
+        return `${val.toFixed(1)}mm`;
+      };
+      const hasValid1h = !hasNoReadings && !st.is_stale && typeof st.last_1h_mm === 'number' && Number.isFinite(st.last_1h_mm) && st.last_1h_mm >= 0;
+      const precipClass = hasValid1h
+        ? `precip-${classifyRainfallIntensity(st.last_1h_mm).code.toLowerCase()}`
+        : 'precip-stale';
       const rateText = hasNoReadings ? 'Awaiting sync' : (st.rate_label || 'Dry (0.0 mm/h)');
       const stationSeries = Array.isArray(st.series) ? st.series : (st.series_15min || []);
       const periodTotalSpan = period !== '24h'
@@ -618,7 +778,7 @@ export function renderAllRaingaugesInline(rainfallData, zoneFilter = 'all') {
         : '';
 
       return `
-        <article class="rainfall-station-inspector-card" data-station-id="${escapeAttr(st.id)}" data-zone="${escapeAttr(zoneId)}">
+        <article class="rainfall-station-inspector-card is-compact" data-station-id="${escapeAttr(st.id)}" data-zone="${escapeAttr(zoneId)}" data-precip-tier="${escapeAttr(precipClass)}">
           <div class="rainfall-station-top">
             <div>
               <h4 class="rainfall-station-name">${escapeHTML(st.name || st.id)}</h4>
@@ -635,20 +795,23 @@ export function renderAllRaingaugesInline(rainfallData, zoneFilter = 'all') {
             <span>24h: <strong>${fmtStationMm(st.last_24h_mm)}</strong></span>
             <span>48h: <strong>${fmtStationMm(st.last_48h_mm)}</strong></span>
             ${periodTotalSpan}
-            <span>Rate: <strong>${escapeHTML(rateText)}</strong></span>
-          </div>
-          <div class="rainfall-station-sparkline">
-            ${renderHyetographSparkline(stationSeries, {
-              title: `${st.ea_label || st.name || st.id} ${periodUpper} Hyetograph (${barDesc})`,
-              emptyMessage: st.is_stale ? 'Gauge batch stale — awaiting EA readings' : `No rainfall tips in ${period} window`,
-              bucketMinutes,
-              bucketLabel,
-              periodLabel: period
-            })}
+            <span class="rainfall-station-rate-pill ${escapeAttr(precipClass)}">Rate: <strong>${escapeHTML(rateText)}</strong></span>
           </div>
           <div class="rainfall-station-links">
             <a href="${escapeAttr(stationUrl)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn">EA Station ${escapeHTML(st.id)} ↗</a>
           </div>
+          <details class="rainfall-station-hyetograph-details">
+            <summary class="rainfall-station-hyetograph-toggle">📈 ${escapeHTML(periodUpper)} Hyetograph (${escapeHTML(barDesc)})</summary>
+            <div class="rainfall-station-sparkline">
+              ${renderHyetographSparkline(stationSeries, {
+                title: `${st.ea_label || st.name || st.id} ${periodUpper} Hyetograph (${barDesc})`,
+                emptyMessage: st.is_stale ? 'Gauge batch stale — awaiting EA readings' : `No rainfall tips in ${period} window`,
+                bucketMinutes,
+                bucketLabel,
+                periodLabel: period
+              })}
+            </div>
+          </details>
         </article>
       `;
     }).join('');

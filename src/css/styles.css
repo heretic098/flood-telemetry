@@ -412,6 +412,7 @@ h1 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: 1.25rem;
+  align-items: start;
 }
 
 .moor-card {
@@ -421,7 +422,8 @@ h1 {
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 0.75rem;
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
@@ -3891,17 +3893,21 @@ svg.inspector-sparkline-svg {
 /* Tablet & Mobile Viewport Ergonomics (max-width: 640px) */
 @media (max-width: 640px) {
   .header-top {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.75rem;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
   }
 
   .title-group {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.4rem;
-    width: 100%;
+    gap: 0.25rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
   }
 
   h1 {
@@ -4035,17 +4041,21 @@ svg.inspector-sparkline-svg {
   }
 
   .header-top {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.75rem;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
   }
 
   .title-group {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.4rem;
-    width: 100%;
+    gap: 0.25rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
   }
 
   h1 {
@@ -6077,8 +6087,12 @@ svg.inspector-sparkline-svg {
   /* Hide non-essential interactive controls */
   header nav,
   .nav-links,
+  .nav-menu-toggle,
   .nav-btn,
   .nav-link,
+  .cards-toolbar,
+  .overview-utility-bar,
+  .met-office-warnings-slot,
   .time-preset-group,
   .auto-refresh-group,
   .sys-health-btn,
@@ -9827,5 +9841,336 @@ a.sponge-inline-pill:hover {
     flex: 1 1 calc(50% - 0.25rem);
     padding: 0.45rem 0.6rem;
     font-size: 0.78rem;
+  }
+}
+
+/* ============================================================================
+ * Milestone 16 (v2.11.2): #105 Header Consolidation & Mobile Nav,
+ * #106 Visual Evidence Archive & Photo Frame Bar, #108 Rainfall <details> Drawer
+ * ============================================================================ */
+
+/* #105: Reserved Met Office Warnings Mount Slot (hidden in v2.11.2) */
+.met-office-warnings-slot[hidden] {
+  display: none !important;
+}
+
+/* #105: Shared Navigation Shell & Mobile Hamburger Toggle */
+.nav-shell {
+  display: flex;
+  align-items: center;
+}
+
+.nav-menu-toggle {
+  display: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.nav-menu-toggle:hover {
+  background: #1e293b;
+  border-color: #38bdf8;
+}
+
+.nav-menu-toggle:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* #105: Relocated Cards Toolbar (Period + Synced Scrub Readout + Key Terms) */
+.cards-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  padding: 0.5rem 0.85rem;
+  margin-bottom: 1rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.cards-toolbar.active-inspection {
+  background: linear-gradient(90deg, rgba(6, 182, 212, 0.16), rgba(15, 23, 42, 0.94));
+  border-color: #06b6d4;
+  box-shadow: 0 0 14px rgba(6, 182, 212, 0.28);
+}
+
+.cards-toolbar.active-inspection .gt-sync-status {
+  color: #e0f2fe;
+  font-weight: 700;
+}
+
+.cards-toolbar-left,
+.cards-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+/* #105: Overview-Only Footer Utility Bar (#sys-health-toggle) */
+.overview-utility-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 1.25rem 0 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+}
+
+@media (max-width: 767px) {
+  .header-top {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .title-group {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
+
+  .nav-shell {
+    display: contents;
+  }
+
+  .nav-menu-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .nav-links {
+    display: none;
+    flex-basis: 100%;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.5rem;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+  }
+
+  .nav-links.is-open {
+    display: flex;
+  }
+
+  .nav-links .nav-btn,
+  .nav-links .nav-link {
+    width: 100%;
+    min-height: 44px;
+    justify-content: flex-start;
+    padding: 0.5rem 0.85rem;
+  }
+
+  .header-right-group {
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  .cards-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .cards-toolbar-left,
+  .cards-toolbar-right {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .overview-utility-bar .sys-health-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* #106: Muted Archive Visual Evidence Pill (APCA |Lc| >= 75, >= 44x44px) */
+.visual-evidence-btn.visual-evidence-archive {
+  min-height: 44px;
+  min-width: 44px;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.visual-evidence-btn.visual-evidence-archive:hover,
+.visual-evidence-btn.visual-evidence-archive:focus-visible {
+  background: rgba(51, 65, 85, 0.96);
+  border-color: #94a3b8;
+  color: #f8fafc;
+  box-shadow: none;
+}
+
+/* #106: Unobstructed Camera Frame Metadata Bar (Below <img>, Zero Overlay) */
+.evidence-frame-meta-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-top: none;
+  border-radius: 0 0 0.5rem 0.5rem;
+}
+
+.evidence-frame-meta-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.compare-pane-header {
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+/* #108: Collapsible 14-Raingauge <details> Drawer & Compact Station Rows */
+.rainfall-gauges-drawer {
+  background: rgba(15, 23, 42, 0.74);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+.rainfall-gauges-drawer[open] {
+  border-color: var(--precip-2);
+}
+
+.rainfall-gauges-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  min-height: 48px;
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  background: rgba(30, 41, 59, 0.82);
+  color: #f8fafc;
+  font-weight: 700;
+  transition: background 0.15s ease;
+}
+
+.rainfall-gauges-summary::-webkit-details-marker {
+  display: none;
+}
+
+.rainfall-gauges-summary:hover {
+  background: rgba(30, 41, 59, 0.96);
+}
+
+.rainfall-gauges-summary:focus-visible {
+  outline: 2px solid var(--precip-2);
+  outline-offset: -2px;
+}
+
+.rainfall-drawer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  color: #f8fafc;
+}
+
+.rainfall-drawer-title::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 0.95rem;
+  color: var(--precip-2);
+  transition: transform 0.15s ease;
+}
+
+.rainfall-gauges-drawer[open] .rainfall-drawer-title::before {
+  content: '▾';
+}
+
+.rainfall-drawer-meta {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.rainfall-drawer-body {
+  padding: 0.85rem 1rem 1rem 1rem;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.rainfall-inspector-stations-grid.is-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.rainfall-station-inspector-card.is-compact {
+  display: grid;
+  grid-template-columns: minmax(210px, 1.4fr) auto minmax(190px, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  padding: 0.65rem 0.85rem;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+}
+
+.rainfall-station-inspector-card.is-compact .rainfall-station-top {
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.rainfall-station-inspector-card.is-compact .rainfall-station-links a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 767px) {
+  .rainfall-gauges-summary {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.75rem 0.85rem;
+  }
+
+  .rainfall-station-inspector-card.is-compact {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+    gap: 0.45rem;
+    padding: 0.7rem 0.75rem;
+  }
+
+  .rainfall-station-inspector-card.is-compact .rainfall-station-links {
+    justify-content: flex-start;
   }
 }

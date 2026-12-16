@@ -17,6 +17,7 @@ import { getStaffGaugeCameraForStation } from './staff_gauge_cameras.js';
 import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode, createStaffGaugeSourceCaption } from './modules/staff_gauge_panel.js';
 import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog, loadUpstreamContextIntoDetails } from './modules/ea_warnings_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
+import { formatPlainEnglishTransition, classifyVisualEvidenceFreshness } from './modules/state_labels.js';
 
 export function renderHeroSpillwayBanner(opts) {
   const isAlert = opts.isAlert || opts.isOvertopping;
@@ -77,6 +78,12 @@ export function renderHeroSpillwayBanner(opts) {
     <a href="${escapeAttr(opts.camLink.url)}" target="_blank" rel="noopener noreferrer" class="cctv-badge-btn hero-cam-btn" title="${escapeAttr(opts.camLink.title || 'View Camera')}" aria-label="${escapeAttr(opts.camLink.ariaLabel || 'View Camera')}">📷 LIVE CAM ↗</a>
   ` : '';
 
+  const statsRowHtml = (statsHtml || camBtnHtml) ? `
+      <div class="hero-banner-stats-row">
+        ${statsHtml}
+        ${camBtnHtml}
+      </div>` : '';
+
   return `
     <section class="hero-spillway-banner${alertClass}" aria-label="${escapeAttr(opts.title || 'Hero Banner')} Top Hero Banner">
       <div class="hero-banner-header">
@@ -97,11 +104,7 @@ export function renderHeroSpillwayBanner(opts) {
       </div>
 
       ${trackHtml}
-
-      <div class="hero-banner-stats-row">
-        ${statsHtml}
-        ${camBtnHtml}
-      </div>
+      ${statsRowHtml}
     </section>
   `;
 }
@@ -852,9 +855,12 @@ function buildChangelogEventRowHtml(ev) {
   const fallbackFriendly = ev.asset_id && friendlyEpisodeNames[ev.asset_id];
   const titleText = ev.area_name || zoneTitle || fallbackFriendly || assetMeta.name || ev.station_id || ev.catchment_id || 'Somerset Telemetry';
   const summaryText = ev.summary_text || '';
-  const stateTransitionHtml = (ev.from_state || ev.to_state) ? `
-    <span class="event-transition-pill">
-      ${ev.from_state ? `${escapeHTML(ev.from_state)} <span aria-hidden="true">➔</span> ` : ''}<strong>${escapeHTML(ev.to_state || ev.transition_type || '')}</strong>
+  const changelogTransition = (ev.from_state || ev.to_state)
+    ? formatPlainEnglishTransition(ev.from_state || '', ev.to_state || ev.transition_type || '', ev.asset_type)
+    : null;
+  const stateTransitionHtml = changelogTransition ? `
+    <span class="event-transition-pill"${ev.from_state ? ` data-from-state="${escapeAttr(ev.from_state)}"` : ''}${ev.to_state ? ` data-to-state="${escapeAttr(ev.to_state)}"` : ''}>
+      ${changelogTransition.fromLabel ? `${escapeHTML(changelogTransition.fromLabel)} <span aria-hidden="true">➔</span> ` : ''}<strong>${escapeHTML(changelogTransition.toLabel)}</strong>
     </span>
   ` : '';
 
@@ -1017,6 +1023,7 @@ function buildTimelineRowHtml(ev) {
   const assetName = assetMeta.name;
   const fromState = ev.from_state || 'NORMAL';
   const toState = ev.to_state || 'ALERT';
+  const transition = formatPlainEnglishTransition(fromState, toState, ev.asset_type);
   const fromSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, fromState) ? EVENT_STATE_SYMBOLS[fromState] : '⚪');
   const toSym = escapeHTML(Object.hasOwn(EVENT_STATE_SYMBOLS, toState) ? EVENT_STATE_SYMBOLS[toState] : '🔴');
   const statusStr = ev.status ? String(ev.status).toUpperCase() : '';
@@ -1068,7 +1075,7 @@ function buildTimelineRowHtml(ev) {
               class="visual-evidence-btn visual-evidence-trigger"
               data-visual-evidence-event-id="${escapeAttr(String(ev.id))}"
               data-visual-evidence-asset="${escapeAttr(ev.asset_id)}"
-              aria-label="Inspect optical visual evidence for ${escapeAttr(assetName)} (${escapeAttr(fromState)} to ${escapeAttr(toState)})">
+              aria-label="Inspect optical visual evidence for ${escapeAttr(assetName)} (${escapeAttr(transition.fromLabel)} to ${escapeAttr(transition.toLabel)})">
         <span aria-hidden="true">📷</span> Visual Evidence${escapeHTML(countBadge)}
       </button>
     `;
@@ -1078,7 +1085,7 @@ function buildTimelineRowHtml(ev) {
               class="visual-evidence-btn visual-evidence-btn-night visual-evidence-trigger"
               data-visual-evidence-event-id="${escapeAttr(String(ev.id))}"
               data-visual-evidence-asset="${escapeAttr(ev.asset_id)}"
-              aria-label="Inspect night telemetry verification for ${escapeAttr(assetName)} (${escapeAttr(fromState)} to ${escapeAttr(toState)})">
+              aria-label="Inspect night telemetry verification for ${escapeAttr(assetName)} (${escapeAttr(transition.fromLabel)} to ${escapeAttr(transition.toLabel)})">
         <span aria-hidden="true">🌙</span> Night Telemetry
       </button>
     `;
@@ -1090,10 +1097,10 @@ function buildTimelineRowHtml(ev) {
         <div class="event-tripartite-group">
           <span class="event-asset-type-pill ${resolvedCat === 'pumps' ? 'event-pill-pumps' : ''}">${escapeHTML(assetTypeUpper)}</span>
           <strong class="event-asset-title">${escapeHTML(assetName)}</strong>
-          <span class="event-transition-pill">
-            <span aria-hidden="true">${fromSym}</span> ${escapeHTML(fromState)}
+          <span class="event-transition-pill" data-from-state="${escapeAttr(fromState)}" data-to-state="${escapeAttr(toState)}">
+            <span aria-hidden="true">${fromSym}</span> ${escapeHTML(transition.fromLabel)}
             <span aria-hidden="true">➔</span>
-            <span aria-hidden="true">${toSym}</span> <strong>${escapeHTML(toState)}</strong>
+            <span aria-hidden="true">${toSym}</span> <strong>${escapeHTML(transition.toLabel)}</strong>
           </span>
           ${isActive ? '<span class="event-live-tag">● ACTIVE</span>' : '<span class="event-resolved-tag">✓ ARCHIVED</span>'}
         </div>
@@ -1889,7 +1896,6 @@ export async function refreshLiveDashboard() {
     const cmHeroBanner = renderHeroSpillwayBanner({
     icon: '⚡',
     title: 'Hookbridge Spillway Status',
-    statusBadge: cmEval,
     mainMetricValue: cmRiverLevel.toFixed(2),
     mainMetricUnit: 'm AOD (Tone Stage)',
     clearanceText: cmClearanceWithTrend,
@@ -1901,14 +1907,8 @@ export async function refreshLiveDashboard() {
     isAlert: cmEval.code === 'OVERTOPPING' || cmEval.code === 'NEAR_CREST',
     staleInfo: cmStaleInfo,
     stats: [
-      { label: 'Surveyed Crest', value: `${hookbridgeCrest.toFixed(2)}m AOD` },
-      { label: 'Clearance to Crest', value: cmClearanceWithTrend }
-    ],
-    camLink: {
-      url: 'https://thecfh.org/parretttonewsom.php#hook',
-      title: 'View 3-min EA Snapshot Camera at thecfh.org#hook',
-      ariaLabel: 'View 3-min EA Snapshot Camera at thecfh.org for Hookbridge Spillway'
-    }
+      { label: 'Surveyed Crest', value: `${hookbridgeCrest.toFixed(2)}m AOD` }
+    ]
   });
 
   nextCards.appendChild(createMoorCard({
@@ -1928,10 +1928,6 @@ export async function refreshLiveDashboard() {
     clearanceText: cmClearanceWithTrend,
     narrative: `Curry Moor drain sits at ${cmMoorLevel.toFixed(2)}m AOD (${isSummerRegime ? 'normal summer target 4.30–4.45m' : 'winter target 3.40–4.50m'}). ${cmEval.narrative}`,
     pills: [
-      {
-        html: `<strong>Hookbridge Spillway:</strong> ${cmEval.symbol} ${cmEval.label} (${cmClearanceWithTrend})`,
-        tooltip: `📍 Hookbridge Crest: ${hookbridgeCrest.toFixed(2)}m AOD (${hookbridgeScheme})`
-      },
       {
         html: `<strong>Athelney Spillway (Outflow):</strong> ${athelneySpillway.statusText}`,
         tooltip: `📍 Athelney Crest: ${athelneyCrest.toFixed(2)}m AOD (Standard Profile) | Overflow out of Curry Moor (52127) across Cuts Road toward Northmoor when basin stage ≥ 7.35m AOD`
@@ -2024,7 +2020,6 @@ export async function refreshLiveDashboard() {
   const athelneyHeroBanner = renderHeroSpillwayBanner({
     icon: '🌊',
     title: 'Athelney Spillway (Inter-Moor Relief)',
-    statusBadge: athelneyEval,
     mainMetricValue: cmMoorLevel.toFixed(2),
     mainMetricUnit: 'm AOD (Curry Moor Level)',
     clearanceText: athelneyClearanceWithTrend,
@@ -2034,16 +2029,7 @@ export async function refreshLiveDashboard() {
     minLabel: 'Normal Moor: 3.80m',
     maxLabel: `Spillway Crest: ${athelneyCrest.toFixed(2)}m AOD`,
     isAlert: athelneyEval.code === 'OVERTOPPING' || athelneyEval.code === 'NEAR_CREST',
-    staleInfo: athelneyStaleInfo,
-    stats: [
-      { label: 'Clearance to Spillway', value: athelneyClearanceWithTrend },
-      { label: 'Spillway Status', value: athelneyEval.label }
-    ],
-    camLink: {
-      url: 'https://thecfh.org/parretttonewsom.php#athelneyspillway',
-      title: 'View 3-min EA Snapshot Camera at thecfh.org#athelneyspillway',
-      ariaLabel: 'View 3-min EA Snapshot Camera at thecfh.org for Athelney Spillway'
-    }
+    staleInfo: athelneyStaleInfo
   });
 
   nextCards.appendChild(createMoorCard({
@@ -2063,10 +2049,6 @@ export async function refreshLiveDashboard() {
     clearanceText: `Athelney Crest: ${athelneyClearanceWithTrend}`,
     narrative: `Curry Moor sits ${athelneyClearanceDelta.toFixed(2)}m below Athelney Spillway crest (7.35m). Excess water only spills across Athelney toward Northmoor when Curry Moor reaches 7.35m.`,
     pills: [
-      {
-        html: `<strong>Athelney Spillway:</strong> ${athelneyEval.symbol} ${athelneyEval.label} (${athelneyClearanceWithTrend})`,
-        tooltip: `📍 Athelney Spillway Crest: ${athelneyCrest.toFixed(2)}m AOD (${athelneyScheme}) | Overspill relief cascade from Curry Moor into Northmoor retention storage`
-      },
       `<strong>Overland Conduit:</strong> Curry Moor (52127) relieves into Northmoor (52159) retention storage`,
       `<strong>Hydraulic Threshold:</strong> Engineered broad-crested concrete spillway crest at 7.35m AOD`,
       buildOverviewTrajectoryPill('Curry Moor 6h Trajectory (52127)', traj52127),
@@ -2172,7 +2154,6 @@ export async function refreshLiveDashboard() {
   const nmHeroBanner = renderHeroSpillwayBanner({
     icon: '🌊',
     title: 'Baltmoor Wall Overtopping Status',
-    statusBadge: nmEval,
     mainMetricValue: nmRiverLevel.toFixed(2),
     mainMetricUnit: 'm AOD (Saltmoor Barrier Drain)',
     clearanceText: nmClearanceWithTrend,
@@ -2184,8 +2165,7 @@ export async function refreshLiveDashboard() {
     isAlert: nmEval.code === 'OVERTOPPING' || nmEval.code === 'NEAR_CREST',
     staleInfo: nmStaleInfo,
     stats: [
-      { label: 'Defence Crest', value: `${baltmoorCrest.toFixed(2)}m AOD` },
-      { label: 'Defence Clearance', value: nmClearanceWithTrend }
+      { label: 'Defence Crest', value: `${baltmoorCrest.toFixed(2)}m AOD` }
     ]
   });
 
@@ -2210,10 +2190,6 @@ export async function refreshLiveDashboard() {
         ? `Saltmoor Main Drain is resting steadily at ${nmRiverLevel.toFixed(2)}m AOD (within typical 3.55–3.97m penned water), well below the ${baltmoorCrest.toFixed(2)}m Baltmoor Wall defence crest.`
         : `Saltmoor Main Drain at Baltmoor Barrier is ${nmRiverLevel.toFixed(2)}m AOD, monitored against the ${baltmoorCrest.toFixed(2)}m Baltmoor Wall defence crest.`),
     pills: [
-      {
-        html: `<strong>Baltmoor Wall Overtopping:</strong> ${nmEval.symbol} ${nmEval.label} (${nmClearanceWithTrend})`,
-        tooltip: `📍 Baltmoor Wall Defence Crest: ${baltmoorCrest.toFixed(2)}m AOD (${baltmoorScheme})`
-      },
       {
         html: `<strong>Athelney Spillway Inflow:</strong> ${athelneySpillway.statusText}`,
         tooltip: `📍 Athelney Crest: ${athelneyCrest.toFixed(2)}m AOD | Overflow from Curry Moor (52127) across Cuts Road into Northmoor retention storage when Curry Moor ≥ 7.35m AOD`
@@ -2335,7 +2311,6 @@ export async function refreshLiveDashboard() {
   const sowyHeroBanner = renderHeroSpillwayBanner({
     icon: '🚰',
     title: "Monk's Leaze Clyse Intake Control",
-    statusBadge: sowyEval,
     mainMetricValue: hasHealthyDownstream ? headDropFormatted : `${monksUpLevel.toFixed(2)}m`,
     mainMetricUnit: hasHealthyDownstream ? 'Head Drop (Parrett ➔ Sowy)' : 'Parrett Stage (52234 Degraded)',
     clearanceText: `Intake Sill: ${monksSill.toFixed(2)}m AOD • Trigger: ${sowyTrigger.toFixed(2)}m AOD`,
@@ -2347,14 +2322,8 @@ export async function refreshLiveDashboard() {
     isAlert: false,
     staleInfo: sowyStaleInfo,
     stats: [
-      { label: 'Inferred Clyse State', htmlValue: getSluiceHeroStateText(sowyEval.status) },
-      { label: 'Intake Head Drop', value: hasHealthyDownstream ? `${headDropMeters >= 0 ? '+' : ''}${headDropMeters.toFixed(2)}m` : 'Unavailable' }
-    ],
-    camLink: {
-      url: 'https://thecfh.org/parretttonewsom.php#monksleaze',
-      title: 'View 3-min EA Snapshot Camera at thecfh.org#monksleaze',
-      ariaLabel: 'View 3-min EA Snapshot Camera at thecfh.org for Monk\'s Leaze Clyse'
-    }
+      { label: 'Inferred Clyse State', htmlValue: getSluiceHeroStateText(sowyEval.status) }
+    ]
   });
 
   const sowyPumpGauge = renderSluiceOperationalGauge(sowyEval, {
@@ -2507,20 +2476,11 @@ export async function refreshLiveDashboard() {
   const dunballHeroBanner = renderHeroSpillwayBanner({
     icon: '🚪',
     title: 'Dunball Sea Outfall Doors',
-    statusBadge: dunballStatusBadge,
     mainMetricValue: dunballSea.toFixed(2),
     mainMetricUnit: 'm AOD (Parrett Estuary)',
     clearanceText: `Inland ${renderJargonTerm('KSD')}: ${dunballInland.toFixed(2)}m AOD`,
     isAlert: dunballSea >= 6.50,
-    staleInfo: dunballStaleInfo,
-    stats: [
-      { label: 'Sea Door State', htmlValue: isTideLocked ? '🔒 CLOSED AGAINST HIGH TIDE' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 OPEN — DRAINING') }
-    ],
-    camLink: {
-      url: 'https://thecfh.org/parretttonewsom.php#dunball',
-      title: 'View 3-min EA Snapshot Camera at thecfh.org#dunball',
-      ariaLabel: 'View 3-min EA Snapshot Camera at thecfh.org for Dunball Outfall'
-    }
+    staleInfo: dunballStaleInfo
   });
 
   nextCards.appendChild(createMoorCard({
@@ -2544,10 +2504,9 @@ export async function refreshLiveDashboard() {
         `Sea level (${dunballSea.toFixed(2)}m) is lower than the inland drain (${dunballInland.toFixed(2)}m), so the drain can flow out to the estuary.`),
     pills: [
       {
-        html: `<strong>Dunball Flap Doors:</strong> ${isTideLocked ? '🕒 CLOSED BY TIDE' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 GRAVITY DISCHARGING')}`,
+        html: `<strong>Dunball Outfall &amp; ${renderJargonTerm('Penning')} Barrier:</strong> ${isTideLocked ? '🔒 CLOSED AGAINST HIGH TIDE' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 OPEN — DRAINING')}`,
         tooltip: `📍 Dunball Primary ${renderJargonTerm('Clyse')} Outfall`
       },
-      `<strong>Dunball ${renderJargonTerm('Penning')} Barrier:</strong> ${isTideLocked ? '🔒 CLOSED AGAINST HIGH TIDE' : '🟢 OPEN — DRAINING'}`,
       {
         html: `<strong>Emergency High-Volume Pumps:</strong> ${dunballPumpPillMode} (KSD ${dunballInland.toFixed(2)}m • ${dunballTriggerDelta.statusText})`,
         tooltip: `📍 Dunball Mobile Pumps: Driven by inland King's Sedgemoor Drain stage (E9094) when closed by tide.`
@@ -2641,7 +2600,6 @@ export async function refreshLiveDashboard() {
   const confluenceHeroBanner = renderHeroSpillwayBanner({
     icon: '🔀',
     title: 'Langport Confluence Gateways',
-    statusBadge: confluenceBadge,
     mainMetricValue: huishLevel.toFixed(2),
     mainMetricUnit: 'm AOD (River Yeo @ Huish)',
     clearanceText: huishClearanceWithTrend,
@@ -2653,15 +2611,8 @@ export async function refreshLiveDashboard() {
     isAlert: huishEval.isPumpsCutoff || huishEval.code === 'ALERT',
     staleInfo: confluenceStaleInfo,
     stats: [
-      { label: 'Cut-off Clearance', value: huishClearanceWithTrend },
-      { label: 'Huish PS Status', htmlValue: huishEval.isPumpsCutoff ? '🔒 PUMPS LOCKED OUT (≥8.20m)' : (huishEval.code === 'ALERT' ? '▲ FLOOD ALERT (≥8.48m)' : '⚪ STANDBY (<8.20m Cut-off)') },
       { label: 'River Isle (Midelney)', htmlValue: `${midelneyLevel.toFixed(2)}m AOD <span class="nowrap-tag">(${midelneyEval.isHeadLocked ? '🕒 HEAD-LOCKED' : '🟢 GRAVITY'})</span>` }
-    ],
-    camLink: {
-      url: 'https://thecfh.org/parretttonewsom.php#huish',
-      title: 'View EA Snapshot Camera at thecfh.org for Huish Episcopi',
-      ariaLabel: 'View EA Snapshot Camera at thecfh.org for Huish Episcopi'
-    }
+    ]
   });
 
   nextCards.appendChild(createMoorCard({
@@ -2684,10 +2635,6 @@ export async function refreshLiveDashboard() {
       {
         html: `<strong>Huish Episcopi Pumping Station:</strong> ${huishEval.isPumpsCutoff ? '🔒 LOCKED OUT (Yeo ≥ 8.20m AOD)' : '⚪ GRAVITY DISCHARGE / STANDBY (< 8.20m Cut-off)'}`,
         tooltip: `📍 Huish Episcopi PS: Receiving River Yeo cut-off interlock at 8.20m AOD (internal Wet Moor drain triggers pending EA survey)`
-      },
-      {
-        html: `<strong>Yeo Bankfull Cut-off:</strong> ${huishEval.clearanceText} (Limit: 8.20m AOD)`,
-        tooltip: `📍 8.20m AOD bankfull interlock: Huish permanent pumps lock out to protect Parrett defences`
       },
       buildHuishCutoffPill(huishCutoffMargin),
       buildOverviewTrajectoryPill('Longload Drain 6h (52152)', traj52152),
@@ -3417,13 +3364,16 @@ export function createMoorCard(opts) {
   const evCe = evObj?.camera_evidence || null;
   const evSeqCount = Array.isArray(evCe?.sequence_frames) ? evCe.sequence_frames.length : 0;
   const evIsNight = Boolean(evCe && evCe.fallback_mode === 'NIGHT_TELEMETRY' && evSeqCount === 0);
-  const visualEvidenceBtn = (evObj && evCe) ? `
+  const evFreshness = classifyVisualEvidenceFreshness(evObj, opts.activeRange || currentActiveRange);
+  const visualEvidenceBtn = (evObj && evCe && evFreshness.tier !== 'none') ? `
     <button type="button"
-            class="cam-bar-btn visual-evidence-btn ${evIsNight ? 'visual-evidence-btn-night' : ''} visual-evidence-trigger"
+            class="cam-bar-btn visual-evidence-btn ${evIsNight ? 'visual-evidence-btn-night' : ''} ${evFreshness.isArchive ? 'visual-evidence-archive' : ''} visual-evidence-trigger"
             data-visual-evidence-event-id="${escapeAttr(String(evObj.id || ''))}"
             data-visual-evidence-asset="${escapeAttr(evObj.asset_id || '')}"
-            title="${evIsNight ? 'Inspect Night Telemetry Verification' : 'Inspect Archived Event Keyframes & Transition Sequence'}">
-      <span aria-hidden="true">${evIsNight ? '🌙' : '📷'}</span> ${evIsNight ? 'Night Telemetry' : `Visual Evidence${evSeqCount > 1 ? ` (${evSeqCount})` : ''}`}
+            data-evidence-freshness="${escapeAttr(evFreshness.tier)}"
+            aria-label="${escapeAttr(evFreshness.ariaLabel)}"
+            title="${escapeAttr(evFreshness.isArchive ? `${evFreshness.buttonLabel} — open archived optical event inspector` : (evIsNight ? 'Inspect Night Telemetry Verification' : 'Inspect Archived Event Keyframes & Transition Sequence'))}">
+      <span aria-hidden="true">${evIsNight ? '🌙' : '📷'}</span> ${escapeHTML(evFreshness.buttonLabel)}
     </button>
   ` : '';
 

@@ -105,12 +105,6 @@
         </div>
       </div>
       <!-- INCLUDE: nav -->
-      <div class="time-preset-group" id="time-preset-group" title="Select historical lookback window for sparklines and status evaluation">
-        <span class="preset-label">Period:</span>
-        <button class="preset-btn active" data-range="24h" id="btn-preset-24h">24h</button>
-        <button class="preset-btn" data-range="7d" id="btn-preset-7d">7d</button>
-        <button class="preset-btn" data-range="30d" id="btn-preset-30d">30d Archive</button>
-      </div>
       <div class="header-right-group">
         <div class="counter-pill" id="counter-pill" role="status" aria-live="polite">[ Loading... ]</div>
         <div class="telemetry-freshness-pill prov-high" id="ea-freshness-pill" title="Timestamp of latest Environment Agency physical gauge reading" role="status" aria-live="polite">📡 Telemetry: Loading...</div>
@@ -118,7 +112,6 @@
           <div class="countdown-pill" id="countdown-pill" role="status" aria-live="polite" title="Auto-refresh countdown">⏱️ 60s</div>
           <button class="refresh-now-btn" id="btn-refresh-now" aria-label="Refresh live telemetry now" title="Refresh live telemetry now">🔄 Refresh</button>
         </div>
-        <button class="sys-health-btn" id="sys-health-toggle" title="Click to view Telemetry Health &amp; Database Sync details" aria-haspopup="dialog">🟢 DB Sync ⚙️</button>
       </div>
     </div>
     
@@ -173,25 +166,29 @@
       </div>
     </div>
 
-    <div class="global-timestamp-bar" id="global-timestamp-banner" role="region" aria-label="Telemetry Freshness Status">
-      <div class="gt-left-group">
-        <span class="gt-badge-pill" id="gt-mode-badge">📡 REAL-TIME STREAM</span>
-        <span class="gt-timestamp-display" id="gt-time-display">Showing latest live telemetry across all catchments</span>
-        <span class="gt-relative-age" id="gt-age-display"></span>
-        <a href="rainfall.html" class="basin-rain-pill precip-dry" id="basin-rain-pill" aria-live="polite" title="Basin-wide average rainfall across 14 Environment Agency Tipping-Bucket Raingauges (OGL v3.0) — open full Catchment Rainfall view">🌧️ Basin Rain: -- (1h) | -- (24h)</a>
+    <div id="met-office-warnings-slot" class="met-office-warnings-slot" role="region" aria-label="Met Office Weather Warnings" hidden></div>
+  </header>
+
+  <section class="cards-toolbar" id="cards-toolbar" aria-label="Chart timeframe, synchronized inspection, and terminology guide">
+    <div class="cards-toolbar-left">
+      <div class="time-preset-group" id="time-preset-group" title="Select historical lookback window for sparklines and status evaluation">
+        <span class="preset-label">Period:</span>
+        <button class="preset-btn active" data-range="24h" id="btn-preset-24h">24h</button>
+        <button class="preset-btn" data-range="7d" id="btn-preset-7d">7d</button>
+        <button class="preset-btn" data-range="30d" id="btn-preset-30d">30d Archive</button>
       </div>
-      <div class="gt-right-group">
-        <span class="gt-sync-status" id="gt-sync-status" aria-live="polite">💡 Hover or drag across any chart to inspect readings together</span>
-        <div class="jargon-guide-bar" aria-label="Somerset hydraulic terminology guide">
-          <span class="jargon-guide-title">Key Terms:</span>
-          <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="mAOD">mAOD <span class="jargon-help-icon" aria-hidden="true">?</span></span>
-          <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="KSD">KSD <span class="jargon-help-icon" aria-hidden="true">?</span></span>
-          <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Clyse">Clyse <span class="jargon-help-icon" aria-hidden="true">?</span></span>
-          <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Penning">Penning <span class="jargon-help-icon" aria-hidden="true">?</span></span>
-        </div>
+      <span class="gt-sync-status" id="gt-sync-status" aria-live="polite">💡 Hover or drag across any chart to inspect readings together</span>
+    </div>
+    <div class="cards-toolbar-right">
+      <div class="jargon-guide-bar" aria-label="Somerset hydraulic terminology guide">
+        <span class="jargon-guide-title">Key Terms:</span>
+        <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="mAOD">mAOD <span class="jargon-help-icon" aria-hidden="true">?</span></span>
+        <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="KSD">KSD <span class="jargon-help-icon" aria-hidden="true">?</span></span>
+        <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Clyse">Clyse <span class="jargon-help-icon" aria-hidden="true">?</span></span>
+        <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Penning">Penning <span class="jargon-help-icon" aria-hidden="true">?</span></span>
       </div>
     </div>
-  </header>
+  </section>
 
   <main class="grid-container" id="cards-container" role="main" aria-label="Flood Infrastructure Cards Grid" aria-live="polite">
     <!-- Rendered dynamically by app.js using <section> and <article> semantic containers -->
@@ -307,6 +304,10 @@
       </div>
     </div>
   </dialog>
+
+  <div class="overview-utility-bar" role="region" aria-label="Telemetry diagnostics and database sync status">
+    <button type="button" class="sys-health-btn" id="sys-health-toggle" title="Click to view Telemetry Health &amp; Database Sync details" aria-haspopup="dialog">🟢 DB Sync ⚙️</button>
+  </div>
 
   <!-- INCLUDE: footer -->
 

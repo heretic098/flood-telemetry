@@ -9,6 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CameraModalController, isValidEventImageUrl } from '../src/js/modules/camera_modal.js';
+import {
+  PLAIN_ENGLISH_STATE_LABELS,
+  formatPlainEnglishState,
+  formatPlainEnglishTransition,
+  classifyVisualEvidenceFreshness
+} from '../src/js/modules/state_labels.js';
 import { resolveEventAssetMeta, renderEventsTimeline } from '../src/js/app.js';
 import { renderCorridorRow } from '../src/js/roads.js';
 import { validateApiStatusPayload } from '../src/js/contracts/api_status_schema.js';
@@ -411,8 +417,196 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
       assert.match(section.innerHTML, /Sensor-Only Record/); // 52155 without dead topology link
       assert.match(section.innerHTML, /● ACTIVE/);
       assert.match(section.innerHTML, /✓ ARCHIVED/);
+      // Plain-English transitions rendered in timeline while preserving canonical data-* attributes
+      assert.match(section.innerHTML, /data-from-state="NORMAL"/);
+      assert.match(section.innerHTML, /data-to-state="ALERT"/);
+      assert.match(section.innerHTML, /Normal level/);
+      assert.match(section.innerHTML, /Flood alert level/);
     } finally {
       global.document = prevDocument;
     }
+  });
+
+  await t.test('12. state_labels.js maps all 19 canonical [RULE-ENT-01] enums + safe fallback (zero SCREAMING_SNAKE_CASE)', () => {
+    const expected19 = {
+      PASSABLE: 'Road passable',
+      ENCROACHING: 'Water at road edge',
+      IMPASSABLE: 'Road flooded',
+      SECURE: 'Below spillway crest',
+      NEAR_CREST: 'Near spillway crest',
+      OVERTOPPING: 'Spilling over crest',
+      STANDBY: 'Pumps on standby',
+      DUTY_PUMPING: 'Duty pumps running',
+      MOBILE_ORDERED: 'Mobile pumps ordered',
+      MOBILE_ACTIVE: 'Mobile pumps running',
+      CRITICAL: 'Critical basin level',
+      DISCHARGING: 'Outfall open',
+      TIDE_LOCKED: 'Held shut by high tide',
+      CLOSED: 'Sluice closed',
+      DIVERTING: 'Diverting to Sowy',
+      THROTTLED: 'Diversion throttled',
+      REVERSE_LOCK: 'Reverse-flow locked',
+      NORMAL: 'Normal level',
+      ALERT: 'Flood alert level'
+    };
+
+    assert.equal(Object.keys(PLAIN_ENGLISH_STATE_LABELS).length, 19);
+    for (const [enumKey, expectedCopy] of Object.entries(expected19)) {
+      assert.equal(formatPlainEnglishState(enumKey), expectedCopy, `${enumKey} must map to "${expectedCopy}"`);
+      assert.doesNotMatch(expectedCopy, /[A-Z]{2,}_[A-Z]{2,}/);
+    }
+
+    // Fallback converts unknown SCREAMING_SNAKE_CASE to sentence case & guards prototype keys
+    assert.equal(formatPlainEnglishState('CUSTOM_WATER_STATE'), 'Custom water state');
+    assert.equal(formatPlainEnglishState('constructor'), 'Constructor');
+    assert.equal(formatPlainEnglishState('__proto__'), 'Proto');
+    assert.equal(formatPlainEnglishState(''), '');
+    assert.equal(formatPlainEnglishState(null), '');
+
+    const tr = formatPlainEnglishTransition('DISCHARGING', 'TIDE_LOCKED', 'tidal_gate');
+    assert.equal(tr.fromLabel, 'Outfall open');
+    assert.equal(tr.toLabel, 'Held shut by high tide');
+    assert.equal(tr.text, 'Outfall open ➔ Held shut by high tide');
+  });
+
+  await t.test('13. classifyVisualEvidenceFreshness handles 24h/7d/30d windows, ACTIVE override, and night archive labels', () => {
+    const nowMs = Date.parse('2026-12-15T12:00:00Z');
+    const mkEv = (status, isoTime, extraCe = {}) => ({
+      id: 400,
+      asset_id: 'dunball_outfall',
+      status,
+      start_time: isoTime,
+      end_time: status === 'ACTIVE' ? null : isoTime,
+      camera_evidence: {
+        image_url: '/api/events/400/frames/cam/a.jpg',
+        fallback_mode: null,
+        sequence_frames: [{ image_url: '/a.jpg' }, { image_url: '/b.jpg' }],
+        ...extraCe
+      }
+    });
+
+    // Missing camera_evidence -> tier: 'none'
+    assert.equal(classifyVisualEvidenceFreshness(null, '24h', nowMs).tier, 'none');
+    assert.equal(classifyVisualEvidenceFreshness({ id: 1, camera_evidence: null }, '24h', nowMs).tier, 'none');
+
+    // ACTIVE event even 10 days old is ALWAYS prominent
+    const oldActive = mkEv('ACTIVE', '2026-12-05T12:00:00Z');
+    const activeRes = classifyVisualEvidenceFreshness(oldActive, '24h', nowMs);
+    assert.equal(activeRes.tier, 'prominent');
+    assert.equal(activeRes.isProminent, true);
+    assert.equal(activeRes.isArchive, false);
+    assert.equal(activeRes.buttonLabel, 'Visual Evidence (2)');
+
+    // Closed event 36h old under 24h -> prominent (48h grace window)
+    const recentClosed = mkEv('CLOSED', '2026-12-14T00:00:00Z');
+    const graceRes = classifyVisualEvidenceFreshness(recentClosed, '24h', nowMs);
+    assert.equal(graceRes.tier, 'prominent');
+    assert.equal(graceRes.buttonLabel, 'Visual Evidence (2)');
+
+    // Closed event 10 days old under 24h or 7d -> archive with DD Mon UTC label
+    const tenDayClosed = mkEv('CLOSED', '2026-12-05T08:00:00Z');
+    for (const range of ['24h', '7d']) {
+      const res = classifyVisualEvidenceFreshness(tenDayClosed, range, nowMs);
+      assert.equal(res.tier, 'archive', `10d closed event under ${range} must be archive`);
+      assert.equal(res.isArchive, true);
+      assert.equal(res.dateShort, '05 Dec');
+      assert.equal(res.buttonLabel, 'Archive photos (05 Dec)');
+    }
+
+    // Same 10-day-old event under 30d -> prominent
+    const thirtyRes = classifyVisualEvidenceFreshness(tenDayClosed, '30d', nowMs);
+    assert.equal(thirtyRes.tier, 'prominent');
+    assert.equal(thirtyRes.buttonLabel, 'Visual Evidence (2)');
+
+    // Night-only archive event -> Archive telemetry (DD Mon)
+    const tenDayNight = mkEv('CLOSED', '2026-12-05T02:00:00Z', {
+      fallback_mode: 'NIGHT_TELEMETRY',
+      sequence_frames: []
+    });
+    const nightArchiveRes = classifyVisualEvidenceFreshness(tenDayNight, '24h', nowMs);
+    assert.equal(nightArchiveRes.tier, 'archive');
+    assert.equal(nightArchiveRes.buttonLabel, 'Archive telemetry (05 Dec)');
+  });
+
+  await t.test('14. CameraModalController renders plain-English transitions and .evidence-frame-meta-bar outside <img>', () => {
+    const ev = {
+      id: 405,
+      asset_type: 'tidal_gate',
+      asset_id: 'dunball_outfall',
+      from_state: 'DISCHARGING',
+      to_state: 'TIDE_LOCKED',
+      status: 'CLOSED',
+      peak_stage_mAOD: 6.10,
+      start_time: '2026-12-05T10:00:00Z',
+      end_time: '2026-12-05T14:00:00Z',
+      camera_evidence: {
+        camera_id: 'dunball_outfall',
+        fallback_mode: null,
+        keyframes: {
+          start: { timestamp: '2026-12-05T10:00:00Z', image_url: U(405, 's'), is_daylight: true, is_night_vision: false },
+          end: { timestamp: '2026-12-05T14:00:00Z', image_url: U(405, 'e'), is_daylight: true, is_night_vision: false }
+        },
+        sequence_frames: [
+          { timestamp: '2026-12-05T10:00:00Z', image_url: U(405, 's'), is_daylight: true, is_night_vision: false },
+          { timestamp: '2026-12-05T14:00:00Z', image_url: U(405, 'e'), is_daylight: true, is_night_vision: false }
+        ]
+      }
+    };
+
+    const modalInstance = Object.assign(Object.create(CameraModalController.prototype), {
+      activeEvent: ev,
+      selectedPhase: 'start',
+      evidenceViewMode: 'sequence',
+      sequenceIndex: 0,
+      isPlaying: false,
+      playbackSpeed: 1,
+      compareSwapped: false,
+      useDawnFallbackInCompare: false,
+      fieldGuides: {},
+      defaultSiteKey: 'dunball',
+      activeSiteKey: 'dunball'
+    });
+
+    const containerEl = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
+    modalInstance.backdrop = { querySelector: (sel) => (sel === '#visual-evidence-container' ? containerEl : null) };
+    modalInstance.renderVisualEvidencePanel();
+
+    // Plain-English transition in summary strip; canonical enums preserved in data-*
+    assert.match(containerEl.innerHTML, /Outfall open/);
+    assert.match(containerEl.innerHTML, /Held shut by high tide/);
+    assert.match(containerEl.innerHTML, /data-from-state="DISCHARGING"/);
+    assert.match(containerEl.innerHTML, /data-to-state="TIDE_LOCKED"/);
+    assert.doesNotMatch(containerEl.innerHTML, />DISCHARGING</);
+    assert.doesNotMatch(containerEl.innerHTML, />TIDE_LOCKED</);
+
+    // Unobstructed photo frame: .evidence-frame-meta-bar rendered outside .evidence-viewport-stage
+    assert.doesNotMatch(containerEl.innerHTML, /evidence-frame-overlay-top/);
+    assert.match(containerEl.innerHTML, /<div class="evidence-viewport-stage">\s*<img[\s\S]*?<\/div>\s*<div class="evidence-frame-meta-bar">/);
+    assert.match(containerEl.innerHTML, /id="evidence-live-counter"/);
+    assert.match(containerEl.innerHTML, /id="evidence-live-badges"/);
+
+    // Single keyframe mode also places .evidence-frame-meta-bar outside .evidence-viewport-stage
+    const kf = ctl._normalizeKeyframes(ev);
+    const singleHtml = modalInstance._renderSingleKeyframeHtml(ev, kf);
+    assert.doesNotMatch(singleHtml, /evidence-frame-overlay-top/);
+    assert.match(singleHtml, /<div class="evidence-viewport-stage">\s*<img[\s\S]*?<\/div>\s*<div class="evidence-frame-meta-bar">/);
+
+    // Night & Unavailable fallback cards use plain-English transition copy
+    const nightHtml = modalInstance._renderNightTelemetryCard(ev, kf.start);
+    assert.match(nightHtml, /Outfall open ➔ Held shut by high tide/);
+    const unavailHtml = modalInstance._renderFrameUnavailableCard(ev, kf.start);
+    assert.match(unavailHtml, /Outfall open ➔ Held shut by high tide/);
+  });
+
+  await t.test('15. Overview cards omit duplicate statusBadge/camLink from renderHeroSpillwayBanner callers', () => {
+    const appSrc = read('src/js/app.js');
+    const heroCalls = [...appSrc.matchAll(/renderHeroSpillwayBanner\(\{[\s\S]*?\}\);/g)].map(m => m[0]);
+    assert.equal(heroCalls.length, 6, 'Expected 6 Overview card renderHeroSpillwayBanner calls');
+    for (const callSrc of heroCalls) {
+      assert.doesNotMatch(callSrc, /\bstatusBadge\s*:/, 'Overview hero banner must not duplicate card-header .status-badge');
+      assert.doesNotMatch(callSrc, /\bcamLink\s*:/, 'Overview hero banner must not duplicate .card-cam-bar LIVE CAM link');
+    }
+    assert.ok(appSrc.includes('classifyVisualEvidenceFreshness('), 'createMoorCard must classify visual evidence freshness');
+    assert.ok(appSrc.includes('visual-evidence-archive'), 'createMoorCard must apply .visual-evidence-archive modifier');
   });
 });

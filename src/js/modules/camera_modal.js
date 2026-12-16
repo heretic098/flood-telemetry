@@ -24,6 +24,7 @@
  */
 
 import { escapeHTML, escapeAttr } from './dom_utils.js';
+import { formatPlainEnglishTransition } from './state_labels.js';
 
 const ASSET_TO_GUIDE_SITE = Object.freeze({
   dunball_outfall: 'dunball',
@@ -696,6 +697,7 @@ export class CameraModalController {
     const assetName = ASSET_DISPLAY_NAMES[ev.asset_id] || ev.asset_id || 'Monitored Asset';
     const fromState = ev.from_state || 'NORMAL';
     const toState = ev.to_state || 'ALERT';
+    const transition = formatPlainEnglishTransition(fromState, toState, ev.asset_type);
     const fromSym = STATE_SYMBOLS[fromState] || '⚪';
     const toSym = STATE_SYMBOLS[toState] || '🔴';
 
@@ -759,10 +761,10 @@ export class CameraModalController {
         <div class="evidence-tripartite-row">
           <span class="evidence-asset-type-pill">${escapeHTML(assetTypeUpper)}</span>
           <strong class="evidence-asset-name">${escapeHTML(assetName)}</strong>
-          <span class="evidence-transition-badge">
-            <span aria-hidden="true">${fromSym}</span> ${escapeHTML(fromState)}
+          <span class="evidence-transition-badge" data-from-state="${escapeAttr(fromState)}" data-to-state="${escapeAttr(toState)}">
+            <span aria-hidden="true">${fromSym}</span> ${escapeHTML(transition.fromLabel)}
             <span aria-hidden="true">➔</span>
-            <span aria-hidden="true">${toSym}</span> <strong>${escapeHTML(toState)}</strong>
+            <span aria-hidden="true">${toSym}</span> <strong>${escapeHTML(transition.toLabel)}</strong>
           </span>
         </div>
         <div class="evidence-metrics-row">
@@ -833,6 +835,9 @@ export class CameraModalController {
   _renderFrameUnavailableCard(ev, phaseEntry = null) {
     const phaseTime = formatShortGmt(phaseEntry?.timestamp || ev.peak_time || ev.start_time);
     const peakStageStr = typeof ev.peak_stage_mAOD === 'number' ? `${ev.peak_stage_mAOD.toFixed(2)}m AOD` : 'Not recorded';
+    const fromState = ev.from_state || 'NORMAL';
+    const toState = ev.to_state || 'ALERT';
+    const transition = formatPlainEnglishTransition(fromState, toState, ev.asset_type);
     return `
       <div class="evidence-night-card evidence-unavailable-card" role="status" aria-live="polite">
         <div class="night-card-icon" aria-hidden="true">📷</div>
@@ -843,7 +848,7 @@ export class CameraModalController {
         <div class="night-sensor-box">
           <div class="night-sensor-heading">📡 ENVIRONMENT AGENCY STAGE TELEMETRY</div>
           <ul class="night-sensor-list">
-            <li><strong>State Transition:</strong> <code>${escapeHTML(ev.from_state || 'NORMAL')} ➔ ${escapeHTML(ev.to_state || 'ALERT')}</code></li>
+            <li><strong>State Transition:</strong> <span data-from-state="${escapeAttr(fromState)}" data-to-state="${escapeAttr(toState)}">${escapeHTML(transition.text)}</span></li>
             <li><strong>Peak Water Stage:</strong> <code>${escapeHTML(peakStageStr)}</code></li>
           </ul>
         </div>
@@ -856,6 +861,9 @@ export class CameraModalController {
     const phaseTime = formatShortGmt(phaseEntry?.timestamp || ev.peak_time || ev.start_time);
     const assetName = ASSET_DISPLAY_NAMES[ev.asset_id] || ev.asset_id || 'Monitored Asset';
     const phaseLabel = phaseEntry?.label ? ` (${phaseEntry.label} Phase @ ${phaseTime})` : '';
+    const fromState = ev.from_state || 'NORMAL';
+    const toState = ev.to_state || 'ALERT';
+    const transition = formatPlainEnglishTransition(fromState, toState, ev.asset_type);
 
     return `
       <div class="evidence-night-card" role="status" aria-live="polite">
@@ -868,7 +876,7 @@ export class CameraModalController {
           <div class="night-sensor-heading">📡 VERIFIED ENVIRONMENT AGENCY STAGE TELEMETRY</div>
           <ul class="night-sensor-list">
             <li><strong>Monitored Asset:</strong> ${escapeHTML(assetName)}</li>
-            <li><strong>State Transition:</strong> <code>${escapeHTML(ev.from_state || 'NORMAL')} ➔ ${escapeHTML(ev.to_state || 'ALERT')}</code></li>
+            <li><strong>State Transition:</strong> <span data-from-state="${escapeAttr(fromState)}" data-to-state="${escapeAttr(toState)}">${escapeHTML(transition.text)}</span></li>
             <li><strong>Peak Water Stage:</strong> <code>${escapeHTML(peakStageStr)}</code></li>
             <li><strong>Timestamp:</strong> <code>${escapeHTML(phaseTime)}</code></li>
           </ul>
@@ -948,17 +956,17 @@ export class CameraModalController {
 
     return `
       <div class="evidence-viewport-stage">
-        <div class="evidence-frame-overlay-top">
-          <span class="frame-counter-pill" id="evidence-live-counter" aria-live="polite">
-            Frame ${safeIdx + 1} / ${frames.length} • ${escapeHTML(frameTimeStr)}
-          </span>
-          <span id="evidence-live-badges" style="display: contents;">${topBadgesHtml}</span>
-        </div>
         <img src="${escapeAttr(currentFrame.image_url)}"
              alt="${escapeAttr(`${assetName} optical camera frame ${safeIdx + 1} of ${frames.length} captured at ${frameTimeStr}`)}"
              class="evidence-frame-img"
              id="evidence-sequence-img"
              loading="eager" />
+      </div>
+      <div class="evidence-frame-meta-bar">
+        <span class="frame-counter-pill" id="evidence-live-counter" aria-live="polite">
+          Frame ${safeIdx + 1} / ${frames.length} • ${escapeHTML(frameTimeStr)}
+        </span>
+        <span id="evidence-live-badges" style="display: contents;">${topBadgesHtml}</span>
       </div>
 
       <div class="evidence-scrubber-wrap">
@@ -1026,17 +1034,17 @@ export class CameraModalController {
 
     return `
       <div class="evidence-viewport-stage">
-        <div class="evidence-frame-overlay-top">
-          <span class="frame-counter-pill" aria-live="polite">
-            ${escapeHTML((selected.label || this.selectedPhase).toUpperCase())} KEYFRAME • ${escapeHTML(timeStr)}
-          </span>
-          ${nightVisionBadge}
-          <span class="frame-phase-badge badge-seq-peak">${escapeHTML(selected.phase || 'KEYFRAME')} • ${escapeHTML(deltaMins)}</span>
-        </div>
         <img src="${escapeAttr(selected.image_url)}"
              alt="${escapeAttr(`${assetName} ${selected.label || this.selectedPhase} keyframe captured at ${timeStr}`)}"
              class="evidence-frame-img"
              loading="eager" />
+      </div>
+      <div class="evidence-frame-meta-bar">
+        <span class="frame-counter-pill" aria-live="polite">
+          ${escapeHTML((selected.label || this.selectedPhase).toUpperCase())} KEYFRAME • ${escapeHTML(timeStr)}
+        </span>
+        ${nightVisionBadge}
+        <span class="frame-phase-badge badge-seq-peak">${escapeHTML(selected.phase || 'KEYFRAME')} • ${escapeHTML(deltaMins)}</span>
       </div>
     `;
   }
@@ -1318,9 +1326,9 @@ export class CameraModalController {
       if (badgesEl) {
         badgesEl.innerHTML = topBadgesHtml;
       } else {
-        const overlayTopEl = this.backdrop.querySelector('.evidence-frame-overlay-top');
-        if (overlayTopEl) {
-          overlayTopEl.innerHTML = `
+        const metaBarEl = this.backdrop.querySelector('.evidence-frame-meta-bar, .evidence-frame-overlay-top');
+        if (metaBarEl) {
+          metaBarEl.innerHTML = `
             <span class="frame-counter-pill" id="evidence-live-counter" aria-live="polite">
               Frame ${this.sequenceIndex + 1} / ${frames.length} • ${escapeHTML(frameTimeStr)}
             </span>

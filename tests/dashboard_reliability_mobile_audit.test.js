@@ -18,8 +18,12 @@ import {
   updateCountdownDisplay
 } from '../src/js/app.js';
 
+import { initNavMenu } from '../src/js/modules/nav_menu.js';
+
 // Load static assets for inspection
 const indexHtml = fs.readFileSync(path.resolve('src/index.html'), 'utf8');
+const navPartialHtml = fs.readFileSync(path.resolve('src/partials/nav.html'), 'utf8');
+const footerPartialHtml = fs.readFileSync(path.resolve('src/partials/footer.html'), 'utf8');
 const stylesCss = fs.readFileSync(path.resolve('src/css/styles.css'), 'utf8');
 const topologyJs = fs.readFileSync(path.resolve('src/js/topology.js'), 'utf8');
 const appJs = fs.readFileSync(path.resolve('src/js/app.js'), 'utf8');
@@ -227,4 +231,192 @@ test('Issue #15: styles.css contains modal backdrop and tooltip overflow constra
     stylesCss.includes('max-width: 260px;'),
     'styles.css must constrain max-width on tooltip pseudo elements to prevent horizontal blowout'
   );
+});
+
+// ---------------------------------------------------------------------------
+// 4. Issue #105: Header Consolidation, Mobile Hamburger Nav & Shared CSS
+// ---------------------------------------------------------------------------
+
+test('Issue #105: nav.html wraps 6 links in .nav-shell with #nav-menu-toggle and zero page-specific buttons', () => {
+  assert.ok(navPartialHtml.includes('class="nav-shell"'), 'nav.html must wrap nav in .nav-shell');
+  assert.ok(navPartialHtml.includes('id="nav-menu-toggle"'), 'nav.html must include #nav-menu-toggle');
+  assert.ok(navPartialHtml.includes('aria-expanded="false"'), 'toggle must default to aria-expanded="false"');
+  assert.ok(navPartialHtml.includes('aria-controls="primary-nav-links"'), 'toggle must reference #primary-nav-links');
+  assert.ok(navPartialHtml.includes('id="primary-nav-links"'), 'nav element must have id="primary-nav-links"');
+
+  const linkMatches = navPartialHtml.match(/<a\s+href=/g) || [];
+  assert.equal(linkMatches.length, 6, 'shared nav.html must contain exactly the 6 navigation links');
+  assert.ok(!navPartialHtml.includes('btn-refresh-now'), 'shared nav.html must NOT contain Refresh button');
+  assert.ok(!navPartialHtml.includes('sys-health-toggle'), 'shared nav.html must NOT contain DB Sync button');
+
+  assert.ok(
+    footerPartialHtml.includes('<script type="module" src="js/modules/nav_menu.js"></script>'),
+    'footer.html must load nav_menu.js so all 5 pages (including methodology.html) get mobile nav toggle'
+  );
+});
+
+test('Issue #105: index.html relocates toolbar & DB Sync, adds hidden #met-office-warnings-slot, and removes Row-6 duplicates', () => {
+  assert.ok(
+    indexHtml.includes('id="met-office-warnings-slot"'),
+    'index.html must include reserved #met-office-warnings-slot'
+  );
+  assert.ok(
+    /id="met-office-warnings-slot"[^>]*\bhidden\b/.test(indexHtml),
+    '#met-office-warnings-slot must be hidden in v2.11.2'
+  );
+
+  // Row-6 duplicates removed
+  assert.ok(!indexHtml.includes('id="global-timestamp-banner"'), 'Row-6 #global-timestamp-banner must be removed');
+  assert.ok(!indexHtml.includes('id="gt-mode-badge"'), 'duplicate #gt-mode-badge must be removed');
+  assert.ok(!indexHtml.includes('id="basin-rain-pill"'), 'duplicate #basin-rain-pill must be removed');
+
+  // Relocated #cards-toolbar above #cards-container
+  const toolbarIdx = indexHtml.indexOf('id="cards-toolbar"');
+  const cardsIdx = indexHtml.indexOf('id="cards-container"');
+  assert.ok(toolbarIdx > -1 && cardsIdx > -1 && toolbarIdx < cardsIdx, '#cards-toolbar must appear directly above #cards-container');
+
+  const toolbarSlice = indexHtml.slice(toolbarIdx, cardsIdx);
+  assert.ok(toolbarSlice.includes('id="time-preset-group"'), '#cards-toolbar must house #time-preset-group');
+  assert.ok(toolbarSlice.includes('id="gt-sync-status"'), '#cards-toolbar must house #gt-sync-status');
+  assert.ok(toolbarSlice.includes('class="jargon-guide-bar"'), '#cards-toolbar must house .jargon-guide-bar');
+
+  // Relocated #sys-health-toggle in .overview-utility-bar above footer
+  const utilIdx = indexHtml.indexOf('class="overview-utility-bar"');
+  const footerIdx = indexHtml.indexOf('<!-- INCLUDE: footer -->');
+  assert.ok(utilIdx > -1 && footerIdx > -1 && utilIdx < footerIdx, '.overview-utility-bar must appear above footer include');
+  const utilSlice = indexHtml.slice(utilIdx, footerIdx);
+  assert.ok(utilSlice.includes('id="sys-health-toggle"'), '.overview-utility-bar must house #sys-health-toggle');
+});
+
+test('Issue #105: initNavMenu() toggles aria-expanded, handles Escape, outside click, link click, and desktop resize', () => {
+  const createClassList = () => {
+    const set = new Set();
+    return {
+      toggle(cls, force) {
+        if (force === undefined) {
+          if (set.has(cls)) { set.delete(cls); return false; }
+          set.add(cls); return true;
+        }
+        if (force) set.add(cls); else set.delete(cls);
+        return Boolean(force);
+      },
+      contains(cls) { return set.has(cls); }
+    };
+  };
+
+  const createEmitter = () => {
+    const listeners = new Map();
+    return {
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        if (listeners.has(type)) listeners.get(type).delete(fn);
+      },
+      dispatch(type, event = {}) {
+        if (!listeners.has(type)) return;
+        for (const fn of listeners.get(type)) fn(event);
+      }
+    };
+  };
+
+  const iconEl = { textContent: '☰' };
+  let toggleFocused = false;
+  const attrs = { 'aria-expanded': 'false' };
+  const toggleEmitter = createEmitter();
+  const toggle = {
+    ...toggleEmitter,
+    getAttribute: (k) => attrs[k] ?? null,
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    querySelector: (sel) => (sel === '.nav-menu-icon' ? iconEl : null),
+    focus: () => { toggleFocused = true; },
+    contains: (node) => node === toggle
+  };
+
+  const navEmitter = createEmitter();
+  const navLinks = {
+    ...navEmitter,
+    classList: createClassList(),
+    contains: (node) => node === navLinks
+  };
+
+  const shell = {
+    classList: createClassList(),
+    contains: (node) => node === shell || node === toggle || node === navLinks
+  };
+
+  const mqlEmitter = createEmitter();
+  const mql = { ...mqlEmitter, matches: false };
+
+  const docEmitter = createEmitter();
+  const mockDoc = {
+    nodeType: 9,
+    ...docEmitter,
+    defaultView: {
+      matchMedia: () => mql
+    },
+    querySelector: (sel) => {
+      if (sel === '#nav-menu-toggle') return toggle;
+      if (sel === '#primary-nav-links') return navLinks;
+      if (sel === '[data-nav-shell]') return shell;
+      return null;
+    }
+  };
+
+  const ctrl = initNavMenu(mockDoc);
+  const ctrlAgain = initNavMenu(mockDoc);
+  assert.strictEqual(ctrl, ctrlAgain, 'initNavMenu must be idempotent for the same toggle');
+  assert.equal(ctrl.isOpen(), false);
+
+  // Open via click
+  toggle.dispatch('click');
+  assert.equal(ctrl.isOpen(), true);
+  assert.equal(attrs['aria-expanded'], 'true');
+  assert.equal(navLinks.classList.contains('is-open'), true);
+  assert.equal(shell.classList.contains('nav-open'), true);
+  assert.equal(iconEl.textContent, '✕');
+
+  // Escape closes and returns focus to toggle
+  mockDoc.dispatch('keydown', { key: 'Escape' });
+  assert.equal(ctrl.isOpen(), false);
+  assert.equal(attrs['aria-expanded'], 'false');
+  assert.equal(toggleFocused, true);
+  assert.equal(iconEl.textContent, '☰');
+
+  // Outside click closes
+  toggle.dispatch('click');
+  assert.equal(ctrl.isOpen(), true);
+  mockDoc.dispatch('click', { target: { id: 'outside-node' } });
+  assert.equal(ctrl.isOpen(), false);
+
+  // Link click closes
+  toggle.dispatch('click');
+  assert.equal(ctrl.isOpen(), true);
+  navLinks.dispatch('click', { target: { closest: () => ({ tagName: 'A' }) } });
+  assert.equal(ctrl.isOpen(), false);
+
+  // Desktop resize (>= 768px) resets open state
+  toggle.dispatch('click');
+  assert.equal(ctrl.isOpen(), true);
+  mql.dispatch('change', { matches: true });
+  assert.equal(ctrl.isOpen(), false);
+
+  ctrl.destroy();
+});
+
+test('Milestone 16 CSS: styles.css defines grid balance, mobile nav, archive evidence pill, unobstructed meta bar, and rainfall drawer', () => {
+  const gridMatch = stylesCss.match(/\.grid-container\s*\{[\s\S]*?\}/);
+  assert.ok(gridMatch && gridMatch[0].includes('align-items: start;'), '.grid-container must enforce align-items: start');
+
+  const cardMatch = stylesCss.match(/\.moor-card\s*\{[\s\S]*?\}/);
+  assert.ok(cardMatch && cardMatch[0].includes('justify-content: flex-start;'), '.moor-card must use justify-content: flex-start');
+
+  assert.ok(stylesCss.includes('.nav-menu-toggle'), 'styles.css must style .nav-menu-toggle');
+  assert.ok(stylesCss.includes('.cards-toolbar'), 'styles.css must style .cards-toolbar');
+  assert.ok(stylesCss.includes('.overview-utility-bar'), 'styles.css must style .overview-utility-bar');
+  assert.ok(stylesCss.includes('.visual-evidence-btn.visual-evidence-archive'), 'styles.css must style .visual-evidence-archive');
+  assert.ok(stylesCss.includes('.evidence-frame-meta-bar'), 'styles.css must style .evidence-frame-meta-bar');
+  assert.ok(stylesCss.includes('.rainfall-gauges-drawer'), 'styles.css must style .rainfall-gauges-drawer');
+  assert.ok(stylesCss.includes('.rainfall-gauges-summary'), 'styles.css must style .rainfall-gauges-summary');
 });

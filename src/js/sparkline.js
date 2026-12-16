@@ -1040,18 +1040,20 @@ export function bindSparklineEvents(container = document, options = {}) {
 
   const updateGlobalTimestampBanner = (ratio) => {
     const banner = document.getElementById('global-timestamp-banner');
+    const toolbar = document.getElementById('cards-toolbar');
     const badge = document.getElementById('gt-mode-badge');
     const timeDisplay = document.getElementById('gt-time-display');
     const ageDisplay = document.getElementById('gt-age-display');
     const syncStatus = document.getElementById('gt-sync-status');
-    if (!banner) return;
+    if (!banner && !toolbar && !syncStatus) return;
 
     if (ratio === null) {
-      banner.classList.remove('active-inspection');
-      if (badge) badge.innerText = '📡 REAL-TIME STREAM';
-      if (timeDisplay) timeDisplay.innerText = 'Showing latest live telemetry across all catchments';
+      if (banner) banner.classList.remove('active-inspection');
+      if (toolbar) toolbar.classList.remove('active-inspection');
+      if (badge) badge.textContent = '📡 REAL-TIME STREAM';
+      if (timeDisplay) timeDisplay.textContent = 'Showing latest live telemetry across all catchments';
       if (ageDisplay) ageDisplay.textContent = '';
-      if (syncStatus) syncStatus.innerText = '💡 Hover or drag across any chart to inspect readings together';
+      if (syncStatus) syncStatus.textContent = '💡 Hover or drag across any chart to inspect readings together';
       return;
     }
 
@@ -1059,16 +1061,22 @@ export function bindSparklineEvents(container = document, options = {}) {
     const timestamps = firstSvg ? JSON.parse(firstSvg.dataset.timestamps || '[]') : [];
     const index = calculateSparklineScrubIndex(ratio, timestamps.length);
     const formatted = formatTimestampTooltip(timestamps[index]);
+    const relativeAge = formatted.isValid ? formatRelativeAge(formatted.timeObj) : '';
 
-    banner.classList.add('active-inspection');
-    if (badge) badge.innerText = '🎯 SYNCHRONIZED INSPECTION';
+    if (banner) banner.classList.add('active-inspection');
+    if (toolbar) toolbar.classList.add('active-inspection');
+    if (badge) badge.textContent = '🎯 SYNCHRONIZED INSPECTION';
     if (timeDisplay && formatted.isValid) {
-      timeDisplay.innerText = `📅 ${formatted.dateFormatted}, ${formatted.timeStr} GMT`;
+      timeDisplay.textContent = `📅 ${formatted.dateFormatted}, ${formatted.timeStr} GMT`;
     }
     if (ageDisplay && formatted.isValid) {
-      ageDisplay.innerText = formatRelativeAge(formatted.timeObj);
+      ageDisplay.textContent = relativeAge;
     }
-    if (syncStatus) syncStatus.innerText = '[ 4/4 MOORS SYNCED ]';
+    if (syncStatus) {
+      syncStatus.textContent = formatted.isValid
+        ? `🎯 ${formatted.dateFormatted}, ${formatted.timeStr} GMT${relativeAge ? ` (${relativeAge})` : ''} • Synced`
+        : '🎯 Synchronized inspection active';
+    }
   };
 
   const setGlobalSparklineHover = (ratio) => {
