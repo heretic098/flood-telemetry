@@ -1596,18 +1596,22 @@ export function isTidalStationOrMeasure(stationOrMeasureId) {
   return false;
 }
 
+export const DEFAULT_STATION_STALE_HOURS = 3.0;
+export const DEFAULT_TIDAL_STALE_HOURS = 2.0;
+export const DEFAULT_TELEMETRY_OPS_STALE_MINUTES = 240;
+
 /**
  * Evaluates the freshness of station telemetry readings against latency and flatline thresholds.
- * Detects both latency staleness (>2h age) and zero-variance frozen sensor failure
+ * Detects both latency staleness (>3h inland / >2h macro-tidal age) and zero-variance frozen sensor failure
  * (>=12h static for inland gauges, >=3h static for macro-tidal gauges).
  * Prevents "zombie gauges" from silently presenting stale readings as fresh/nominal.
  *
  * @param {Array|null|undefined} readings - Array of reading items sorted descending by time (latest first)
  * @param {object} [options]
- * @param {number} [options.maxAgeHours=2.0] - Age in hours after which data is classified as STALE
+ * @param {number} [options.maxAgeHours] - Age in hours after which data is classified as STALE (defaults to 3.0h inland / 2.0h tidal)
  * @param {number} [options.nowMs=Date.now()] - Current epoch timestamp
  * @param {string} [options.fallbackLabel='Fallback Baseline'] - Label when no readings are available
- * @param {boolean} [options.isTidal] - Explicitly enable macro-tidal flatline threshold (12 readings = 3h)
+ * @param {boolean} [options.isTidal] - Explicitly enable macro-tidal flatline & latency threshold (2h stale / 3h flatline)
  * @param {string} [options.stationId] - Optional station ID to auto-detect tidal threshold from STATION_REGISTRY
  * @param {string} [options.measureId] - Optional EA measure ID to auto-detect tidal threshold
  * @param {number} [options.minFlatlineReadings] - Minimum consecutive latest readings to evaluate flatline (default 48 inland / 12 tidal)
@@ -1615,7 +1619,6 @@ export function isTidalStationOrMeasure(stationOrMeasureId) {
  * @returns {object} { isFresh: boolean, isStale: boolean, isOffline: boolean, isFlatlined: boolean, flatlineHours: number|null, ageHours: number|null, ageMinutes: number|null, latestTimestamp: string|null, badgeText: string|null, badgeClass: string }
  */
 export function evaluateStationFreshness(readings, options = {}) {
-  const maxAgeHours = options.maxAgeHours ?? 2.0;
   const nowMs = options.nowMs ?? Date.now();
   const fallbackLabel = options.fallbackLabel || 'Fallback Baseline';
   const latestMetaId = (Array.isArray(readings) && readings.length > 0 && typeof readings[0] === 'object' && readings[0] !== null)
@@ -1627,6 +1630,7 @@ export function evaluateStationFreshness(readings, options = {}) {
       || isTidalStationOrMeasure(options.measureId)
       || isTidalStationOrMeasure(latestMetaId)
     ));
+  const maxAgeHours = options.maxAgeHours ?? (isTidal ? DEFAULT_TIDAL_STALE_HOURS : DEFAULT_STATION_STALE_HOURS);
   const minFlatlineReadings = options.minFlatlineReadings
     ?? (isTidal ? TIDAL_MIN_FLATLINE_READINGS : DEFAULT_MIN_FLATLINE_READINGS);
   const flatlineThresholdM = options.flatlineThresholdM ?? 0.001;
@@ -7357,7 +7361,7 @@ export const FREEZING_RISK_TEMP_C = 1.0;
  * Default maximum expected transmission age (minutes) before a TBR outstation
  * is tagged with STALE_BATCH.
  */
-export const DEFAULT_RAINGAUGE_STALE_MINUTES = 120;
+export const DEFAULT_RAINGAUGE_STALE_MINUTES = 180;
 
 /**
  * Canonical period and adaptive hyetograph bucketing configurations for `/api/rainfall`.
@@ -7659,7 +7663,7 @@ export function buildRainfallSeries15Min(readings, options = {}) {
  * @param {number|string|Date} [options.nowMs] - Reference epoch ms or ISO timestamp
  * @param {number|string|Date} [options.referenceTime] - Alias for nowMs
  * @param {number|null} [options.ambientTempC] - Optional ambient air temperature (°C) for FREEZING_RISK
- * @param {number} [options.maxStaleMinutes=120] - Staleness threshold in minutes for STALE_BATCH
+ * @param {number} [options.maxStaleMinutes=180] - Staleness threshold in minutes for STALE_BATCH
  * @param {number} [options.futureDriftToleranceMs=120000] - Forward RTC drift tolerance (ms)
  * @returns {object}
  */
@@ -7886,7 +7890,7 @@ export function computeRainfallAccumulators(readings, options = {}) {
  * @param {number|string|Date} [options.nowMs]
  * @param {number|string|Date} [options.referenceTime]
  * @param {number|null} [options.ambientTempC]
- * @param {number} [options.maxStaleMinutes=120]
+ * @param {number} [options.maxStaleMinutes=180]
  * @returns {{ catchments: Record<string, object>, stations: Array<object>, stations_by_id: Record<string, object>, rainfall_summary: object }}
  */
 export function aggregateCatchmentRainfall(readingsByStationOrMeasure = {}, options = {}) {

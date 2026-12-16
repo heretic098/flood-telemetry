@@ -287,11 +287,11 @@ test('Issue #64: computeRainfallAccumulators handles BST/GMT DST transitions and
 
 test('Issue #64: FREEZING_RISK and STALE_BATCH anomaly detection flags trigger at boundaries', () => {
   assert.equal(FREEZING_RISK_TEMP_C, 1.0);
-  assert.equal(DEFAULT_RAINGAUGE_STALE_MINUTES, 120);
+  assert.equal(DEFAULT_RAINGAUGE_STALE_MINUTES, 180);
 
   const refMs = Date.parse('2026-11-19T18:00:00Z');
   const staleReading = [
-    { dateTime: '2026-11-19T14:30:00Z', value: 0.4 } // 210 mins old (> 120m)
+    { dateTime: '2026-11-19T14:30:00Z', value: 0.4 } // 210 mins old (> 180m)
   ];
 
   const frozenStale = computeRainfallAccumulators(staleReading, {
@@ -304,13 +304,13 @@ test('Issue #64: FREEZING_RISK and STALE_BATCH anomaly detection flags trigger a
   assert.ok(frozenStale.anomaly_flags.includes('STALE_BATCH'));
   assert.ok(frozenStale.anomaly_flags.includes('FREEZING_RISK'));
 
-  const mildFresh = computeRainfallAccumulators(
-    [{ dateTime: '2026-11-19T17:45:00Z', value: 0.2 }],
+  const batchDelayedFresh = computeRainfallAccumulators(
+    [{ dateTime: '2026-11-19T15:30:00Z', value: 0.2 }], // 150 mins old (<= 180m)
     { nowMs: refMs, ambientTempC: 1.1 }
   );
-  assert.equal(mildFresh.is_stale, false);
-  assert.equal(mildFresh.freezing_risk, false);
-  assert.deepEqual(mildFresh.anomaly_flags, []);
+  assert.equal(batchDelayedFresh.is_stale, false);
+  assert.equal(batchDelayedFresh.freezing_risk, false);
+  assert.deepEqual(batchDelayedFresh.anomaly_flags, []);
 });
 
 test('Issue #64: aggregateCatchmentRainfall computes spatial arithmetic means, excludes offline gauges, and enforces [RULE-CALC-01]', () => {

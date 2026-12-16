@@ -35,7 +35,8 @@ import {
   evaluateWaveLag,
   resolveStationCatchmentId,
   resolveTargetAreaCatchmentIds,
-  RAINGAUGE_PROVENANCE
+  RAINGAUGE_PROVENANCE,
+  DEFAULT_TELEMETRY_OPS_STALE_MINUTES
 } from './src/js/hydro_engine.js';
 
 import {
@@ -1761,7 +1762,7 @@ function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
   const latestEaMs = stored?.latest_ea_reading_at ? Date.parse(stored.latest_ea_reading_at) : NaN;
   const isTelemetryStale = Boolean(
     opsHealthDegraded ||
-    (Number.isFinite(latestEaMs) && (nowMs - latestEaMs) > 120 * 60000)
+    (Number.isFinite(latestEaMs) && (nowMs - latestEaMs) > DEFAULT_TELEMETRY_OPS_STALE_MINUTES * 60000)
   );
 
   const activeItems = [...stillActiveCarryover, ...openedInWindow];

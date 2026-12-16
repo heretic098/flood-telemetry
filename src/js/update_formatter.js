@@ -18,6 +18,7 @@
 import {
   ASSET_DEFINITIONS,
   CANONICAL_CATCHMENT_IDS,
+  DEFAULT_TELEMETRY_OPS_STALE_MINUTES,
   EA_FLOOD_AREA_CATALOG,
   HYDRO_THRESHOLDS,
   PATCH_PROFILES,
@@ -607,7 +608,7 @@ export function formatPatchUpdateText(options = {}) {
   const rawLatestEa = options.latestEaReadingAt ?? options.statusData?.system_timestamps?.latest_ea_reading_at;
   const latestEaDate = toValidDate(rawLatestEa);
   const lagMinutes = latestEaDate ? Math.max(0, Math.floor((nowMs - latestEaDate.getTime()) / 60000)) : null;
-  const isTelemetryStale = Boolean(options.isTelemetryStale) || (lagMinutes !== null && lagMinutes > 120);
+  const isTelemetryStale = Boolean(options.isTelemetryStale) || (lagMinutes !== null && lagMinutes > DEFAULT_TELEMETRY_OPS_STALE_MINUTES);
 
   const rawWarnings = options.eaWarnings ?? options.activeWarnings ?? options.statusData?.ea_warnings?.warnings;
   const scopedWarnings = filterWarningsForScope(rawWarnings, scope)
@@ -815,7 +816,7 @@ export function buildMarkdownSummary(options = {}) {
 
   const measures = options.measures || {};
   const lagMinutes = latestEaDate ? Math.max(0, Math.floor((nowMs - latestEaDate.getTime()) / 60000)) : null;
-  const isTelemetryStale = Boolean(options.isTelemetryStale) || (lagMinutes !== null && lagMinutes > 120);
+  const isTelemetryStale = Boolean(options.isTelemetryStale) || (lagMinutes !== null && lagMinutes > DEFAULT_TELEMETRY_OPS_STALE_MINUTES);
 
   const stillActive = (Array.isArray(options.stillActiveCarryover) ? options.stillActiveCarryover : [])
     .filter(item => itemMatchesScope(item, scope) && item.event_class !== 'context');

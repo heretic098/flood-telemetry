@@ -34,7 +34,8 @@ const {
   evaluateTideLockCollisionEpisode,
   evaluateRainBurstEpisodes,
   evaluateKsdRatchetEpisode,
-  evaluateCoastalSkewEpisodes
+  evaluateCoastalSkewEpisodes,
+  evaluateOpsHealthEpisode
 } = await import('../src/js/causal_episodes.js');
 const { backfillCausalChangelog } = await import('../scripts/backfill_causal_changelog.js');
 const {
@@ -906,4 +907,34 @@ test('8. HTTP /api/events, /api/events/trail, /api/summary.md, /api/rainfall, an
   const statusJson = JSON.parse(statusRes.body);
   assert.ok('observed_skew_m' in statusJson.tidal_intelligence.dunball_tide_lock.budget.storm_tail);
   assert.deepEqual(validateTidalIntelligence(statusJson.tidal_intelligence).errors, []);
+});
+
+test('10. ops:ea_ingest staleness threshold tolerates routine EA batch lag (<=240m) and triggers/recovers >240m', () => {
+  const opsDb = new Database(':memory:');
+  runMigrations(opsDb);
+  const t0 = Date.parse('2026-12-16T10:00:00Z');
+
+  // 150 min lag (above old 120m cutoff, within new 240m envelope) must NOT emit DEGRADED
+  const normalBatchLag = evaluateOpsHealthEpisode(opsDb, {
+    nowMs: t0,
+    opsHealth: { consecutiveFullPollFailures: 0, latestReadingAgeMinutes: 150 }
+  });
+  assert.equal(normalBatchLag.length, 0, '150 min EA batch lag must not spam ops:ea_ingest');
+
+  // 250 min lag (>240m) opens DEGRADED, then fresh 30m reading recovers to HEALTHY
+  const degraded = evaluateOpsHealthEpisode(opsDb, {
+    nowMs: t0 + 2 * 3600000,
+    opsHealth: { consecutiveFullPollFailures: 0, latestReadingAgeMinutes: 250 }
+  });
+  assert.equal(degraded.length, 1);
+  assert.equal(degraded[0].to_state, 'DEGRADED');
+  assert.ok(degraded[0].summary_text.includes('(>240 min)'));
+
+  const recovered = evaluateOpsHealthEpisode(opsDb, {
+    nowMs: t0 + 2 * 3600000 + 900000,
+    opsHealth: { consecutiveFullPollFailures: 0, latestReadingAgeMinutes: 30 }
+  });
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].to_state, 'HEALTHY');
+  opsDb.close();
 });

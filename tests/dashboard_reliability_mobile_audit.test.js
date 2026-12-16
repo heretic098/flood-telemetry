@@ -53,29 +53,29 @@ test('Issue #14: evaluateStationFreshness returns offline fallback for empty or 
   assert.equal(undefRes.badgeText, '⚠️ SENSOR OFFLINE (Fallback Baseline)');
 });
 
-test('Issue #14: evaluateStationFreshness identifies stale readings (> 2 hours) and formats age', () => {
+test('Issue #14: evaluateStationFreshness identifies stale readings (> 3 hours) and formats age', () => {
   const nowMs = new Date('2026-11-01T12:00:00Z').getTime();
-  const twoAndHalfHoursAgo = new Date('2026-11-01T09:30:00Z').toISOString();
+  const threeAndHalfHoursAgo = new Date('2026-11-01T08:30:00Z').toISOString();
 
   const staleReadings = [
-    { value: 4.52, dateTime: twoAndHalfHoursAgo }
+    { value: 4.52, dateTime: threeAndHalfHoursAgo }
   ];
 
   const res = evaluateStationFreshness(staleReadings, { nowMs });
   assert.equal(res.isFresh, false);
   assert.equal(res.isStale, true);
   assert.equal(res.isOffline, false);
-  assert.equal(res.ageHours, 2.5);
-  assert.equal(res.badgeText, '⚠️ SENSOR OFFLINE (Showing 2.5h old reading)');
+  assert.equal(res.ageHours, 3.5);
+  assert.equal(res.badgeText, '⚠️ SENSOR OFFLINE (Showing 3.5h old reading)');
   assert.equal(res.badgeClass, 'badge-stale');
 });
 
-test('Issue #14: evaluateStationFreshness preserves nominal fresh state (<= 2 hours) with zero false alarm', () => {
+test('Issue #14: evaluateStationFreshness preserves nominal fresh state (<= 3 hours) with zero false alarm', () => {
   const nowMs = new Date('2026-11-01T12:00:00Z').getTime();
-  const fifteenMinsAgo = new Date('2026-11-01T11:45:00Z').toISOString();
+  const twoAndHalfHoursAgo = new Date('2026-11-01T09:30:00Z').toISOString();
 
   const freshReadings = [
-    { value: 4.50, dateTime: fifteenMinsAgo }
+    { value: 4.50, dateTime: twoAndHalfHoursAgo }
   ];
 
   const res = evaluateStationFreshness(freshReadings, { nowMs });
@@ -84,6 +84,16 @@ test('Issue #14: evaluateStationFreshness preserves nominal fresh state (<= 2 ho
   assert.equal(res.isOffline, false);
   assert.equal(res.badgeText, null);
   assert.equal(res.badgeClass, 'badge-fresh');
+
+  // Macro-tidal station (52163) keeps stricter 2.0h stale boundary while inland (52118) stays fresh at 2.5h
+  const tidalAtTwoAndHalf = evaluateStationFreshness(freshReadings, { nowMs, stationId: '52163' });
+  assert.equal(tidalAtTwoAndHalf.isFresh, false);
+  assert.equal(tidalAtTwoAndHalf.isStale, true);
+  assert.equal(tidalAtTwoAndHalf.badgeClass, 'badge-stale');
+
+  const inlandAtTwoAndHalf = evaluateStationFreshness(freshReadings, { nowMs, stationId: '52118' });
+  assert.equal(inlandAtTwoAndHalf.isFresh, true);
+  assert.equal(inlandAtTwoAndHalf.isStale, false);
 });
 
 test('Issue #14: getValidStageOrFallback safely returns fallback value on invalid data', () => {

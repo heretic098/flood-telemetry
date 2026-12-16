@@ -16,6 +16,9 @@
 
 import {
   ASSET_DEFINITIONS,
+  DEFAULT_RAINGAUGE_STALE_MINUTES,
+  DEFAULT_STATION_STALE_HOURS,
+  DEFAULT_TELEMETRY_OPS_STALE_MINUTES,
   RAINFALL_CATCHMENT_ZONES,
   RAINGAUGE_REGISTRY,
   STATION_REGISTRY,
@@ -1048,7 +1051,9 @@ function computeZoneSliding1hBurst(db, zoneId, nowMs) {
     return { validGaugeCount: 0, totalGaugeCount: total, peak1hMm: null, peakStationId: null, peakStationLabel: null, peakAtIso: null };
   }
 
-  const sinceIso = new Date(nowMs - 2 * 3600000).toISOString();
+  const rainStaleMs = DEFAULT_RAINGAUGE_STALE_MINUTES * 60000;
+  const rainQueryLookbackMs = (DEFAULT_RAINGAUGE_STALE_MINUTES + 60) * 60000;
+  const sinceIso = new Date(nowMs - rainQueryLookbackMs).toISOString();
   const upperIso = new Date(nowMs + 120000).toISOString();
   const placeholders = measureIds.map(() => '?').join(',');
   const rows = db.prepare(`
@@ -1073,7 +1078,7 @@ function computeZoneSliding1hBurst(db, zoneId, nowMs) {
     if (!st) continue;
     const iso = toUtcIso(r.date_time);
     const ms = iso ? Date.parse(iso) : NaN;
-    if (!Number.isFinite(ms) || ms > nowMs || ms < nowMs - 2 * 3600000) continue;
+    if (!Number.isFinite(ms) || ms > nowMs || ms < nowMs - rainQueryLookbackMs) continue;
     const mm = Number(r.rainfall_mm);
     if (!Number.isFinite(mm) || mm < 0 || mm > 100) continue;
     let arr = byStation.get(st.id);
@@ -1092,8 +1097,8 @@ function computeZoneSliding1hBurst(db, zoneId, nowMs) {
   for (const readings of byStation.values()) {
     readings.sort((a, b) => a.ms - b.ms);
     const latest = readings[readings.length - 1];
-    // Must have fresh reading within 2h to be considered reporting
-    if ((nowMs - latest.ms) > 2 * 3600000) continue;
+    // Must have fresh reading within DEFAULT_RAINGAUGE_STALE_MINUTES to be considered reporting
+    if ((nowMs - latest.ms) > rainStaleMs) continue;
     validGaugeCount++;
 
     // Sliding 60-min sum ending at latest reading (t >= latest.ms - 60m exclusive)
@@ -1911,8 +1916,8 @@ export function evaluateP65BaseflowEpisodes(db, inputs = {}) {
     if (san.cleanAsc.length < 4) continue;
 
     const tail4 = san.cleanAsc.slice(-4);
-    // Must be recent (latest <= 2h) and continuous (steps <= 45 min)
-    if ((nowMs - tail4[3].ms) > 2 * 3600000) continue;
+    // Must be recent (latest <= DEFAULT_STATION_STALE_HOURS) and continuous (steps <= 45 min)
+    if ((nowMs - tail4[3].ms) > DEFAULT_STATION_STALE_HOURS * 3600000) continue;
     let continuous = true;
     for (let i = 1; i < 4; i++) {
       const dtMin = (tail4[i].ms - tail4[i - 1].ms) / 60000;
@@ -2242,7 +2247,7 @@ export function evaluateOpsHealthEpisode(db, inputs = {}) {
   const ageMin = typeof ops.latestReadingAgeMinutes === 'number' && Number.isFinite(ops.latestReadingAgeMinutes)
     ? ops.latestReadingAgeMinutes
     : null;
-  const isDegraded = consecFail >= 2 || (ageMin !== null && ageMin > 120);
+  const isDegraded = consecFail >= 2 || (ageMin !== null && ageMin > DEFAULT_TELEMETRY_OPS_STALE_MINUTES);
   const emitted = [];
 
   if (isDegraded) {
@@ -2250,7 +2255,7 @@ export function evaluateOpsHealthEpisode(db, inputs = {}) {
       const instanceKey = `${episodeKey}:${nowIso}`;
       const reason = consecFail >= 2
         ? `${consecFail} consecutive EA poll failures`
-        : `latest EA reading ${Math.round(ageMin)} min old (>120 min)`;
+        : `latest EA reading ${Math.round(ageMin)} min old (>${DEFAULT_TELEMETRY_OPS_STALE_MINUTES} min)`;
       const step = {
         occurred_at: nowIso,
         started_at: nowIso,
