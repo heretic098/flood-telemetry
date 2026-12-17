@@ -447,6 +447,8 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-bottom: 0.5rem;
 }
 
@@ -470,6 +472,12 @@ h1 {
   align-items: center;
   gap: 0.3rem;
   text-transform: uppercase;
+  line-height: 1.25;
+}
+
+.card-header .status-badge {
+  flex-shrink: 0;
+  max-width: 12.5rem;
 }
 
 .badge {
@@ -9393,6 +9401,13 @@ a.sponge-inline-pill:hover {
   font-size: 0.74rem;
   line-height: 1.4;
   color: #cbd5e1;
+}
+
+.wave-transit-disclaimer {
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: #cbd5e1;
+  margin-top: 0.1rem;
 }
 
 .wave-transit-note {

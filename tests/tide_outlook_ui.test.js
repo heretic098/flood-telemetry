@@ -389,6 +389,13 @@ test('renderTideOutlookPanel renders States A, B, C, UNCLEAR, INSUFFICIENT_DATA,
   assert.ok(htmlA.includes('NEXT CLOSURE BY TIDE'));
   assert.ok(htmlA.includes('Starts about 21:10'));
   assert.ok(htmlA.includes('Reopens about 23:05'));
+
+  // Imminent rising-tide closure (DISCHARGING with start_at <= generated_at) renders "Closing soon"
+  const imminentFixture = makeStateFixture('A');
+  imminentFixture.dunball_tide_lock.generated_at = '2026-12-03T21:20:00.000Z';
+  const htmlAImminent = renderTideOutlookPanel(imminentFixture, { mode: 'dashboard', isMobile: false });
+  assert.ok(htmlAImminent.includes('Closing soon (est. 21:10)'), 'Imminent discharging closure must render Closing soon instead of past Starts about');
+  assert.ok(!htmlAImminent.includes('Starts about 21:10'));
   assert.ok(htmlA.includes('▼ DRAINING'));
   assert.ok(htmlA.includes('Lowest drain level fell 0.28 m over the last 4 tides (3.02 → 2.74 mAOD).'));
   assert.ok(htmlA.includes('tide-ratchet-svg'));

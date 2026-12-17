@@ -9223,7 +9223,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 19,
         secondary_pct: 0,
         secondary_target: '52118 >= 7.45m',
-        summary_text: 'Archive context: 52162 crests < 8.70m preceded 52118 >= 7.15m in 5/19 recorded surges (26%; 0/19 >= 7.45m).'
+        summary_text: 'Past Bathpool crests below 8.70m preceded Hookbridge reaching 7.15m in 5 of 19 surges (26%; 0 of 19 reached 7.45m).'
       }),
       Object.freeze({
         min_inclusive: 8.70,
@@ -9237,7 +9237,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 3,
         secondary_pct: 0,
         secondary_target: '52118 >= 7.45m',
-        summary_text: 'Archive context: 52162 crests 8.70–9.00m preceded 52118 >= 7.15m in 2/3 recorded surges (67%; 0/3 >= 7.45m).'
+        summary_text: 'Past Bathpool crests (8.70–9.00m) preceded Hookbridge reaching 7.15m in 2 of 3 surges (67%; 0 of 3 reached 7.45m).'
       }),
       Object.freeze({
         min_inclusive: 9.00,
@@ -9251,7 +9251,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 4,
         secondary_pct: 50,
         secondary_target: '52118 >= 7.45m',
-        summary_text: 'Archive context: 52162 crests 9.00–9.30m preceded 52118 >= 7.15m in 4/4 recorded surges (100%; 2/4 >= 7.45m).'
+        summary_text: 'Past Bathpool crests (9.00–9.30m) preceded Hookbridge reaching 7.15m in 4 of 4 surges (100%; 2 of 4 reached 7.45m).'
       }),
       Object.freeze({
         min_inclusive: 9.30,
@@ -9265,7 +9265,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 16,
         secondary_pct: 94,
         secondary_target: '52118 >= 7.45m',
-        summary_text: 'Archive context: 52162 crests >= 9.30m preceded 52118 >= 7.15m in 16/16 recorded surges (100%; 15/16 >= 7.45m).'
+        summary_text: 'Past Bathpool crests of 9.30m or higher preceded Hookbridge reaching 7.15m in 16 of 16 surges (100%; 15 of 16 reached 7.45m).'
       })
     ])
   }),
@@ -9288,7 +9288,8 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_pct: 6,
         secondary_target: '52120 >= 8.48m',
         monks_note: '52233: 0/8 >= 7.90m',
-        summary_text: 'Archive context: 52119 crests < 11.75m coincided with 52120 >= 8.20m in 4/17 surges (24%; 1/17 >= 8.48m; 52233: 0/8 >= 7.90m).'
+        monks_summary_text: "Past Gaw Bridge crests below 11.75m coincided with Monk's Leaze reaching 7.90m in 0 of 8 surges (0%; Huish Episcopi reached 8.20m in 4 of 17).",
+        summary_text: 'Past Gaw Bridge crests below 11.75m coincided with Huish Episcopi reaching 8.20m in 4 of 17 surges (24%; 1 of 17 reached 8.48m).'
       }),
       Object.freeze({
         min_inclusive: 11.75,
@@ -9303,7 +9304,8 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_pct: 50,
         secondary_target: '52120 >= 8.48m',
         monks_note: '52233: 1/1 >= 7.90m',
-        summary_text: 'Archive context: 52119 crests 11.75–12.10m coincided with 52120 >= 8.20m in 7/8 surges (88%; 4/8 >= 8.48m; 52233: 1/1 >= 7.90m).'
+        monks_summary_text: "Past Gaw Bridge crests (11.75–12.10m) coincided with Monk's Leaze reaching 7.90m in 1 of 1 surge (Huish Episcopi reached 8.20m in 7 of 8).",
+        summary_text: 'Past Gaw Bridge crests (11.75–12.10m) coincided with Huish Episcopi reaching 8.20m in 7 of 8 surges (88%; 4 of 8 reached 8.48m).'
       }),
       Object.freeze({
         min_inclusive: 12.10,
@@ -9317,7 +9319,8 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 4,
         secondary_pct: 100,
         secondary_target: '52120 >= 8.48m',
-        summary_text: 'Archive context: 52119 crests 12.10–12.50m coincided with 52120 >= 8.20m and >= 8.48m in 4/4 surges (100%).'
+        monks_summary_text: "Past Gaw Bridge crests (12.10–12.50m) coincided with Huish Episcopi reaching 8.20m and 8.48m in 4 of 4 surges (100%; Monk's Leaze archive sample limited).",
+        summary_text: 'Past Gaw Bridge crests (12.10–12.50m) coincided with Huish Episcopi reaching 8.20m and 8.48m in 4 of 4 surges (100%).'
       }),
       Object.freeze({
         min_inclusive: 12.50,
@@ -9331,7 +9334,8 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 9,
         secondary_pct: 100,
         secondary_target: '52120 >= 8.48m',
-        summary_text: 'Archive context: 52119 crests >= 12.50m coincided with 52120 >= 8.20m and >= 8.48m in 9/9 surges (100%).'
+        monks_summary_text: "Past Gaw Bridge crests of 12.50m or higher coincided with Huish Episcopi reaching 8.20m and 8.48m in 9 of 9 surges (100%; Monk's Leaze archive sample limited).",
+        summary_text: 'Past Gaw Bridge crests of 12.50m or higher coincided with Huish Episcopi reaching 8.20m and 8.48m in 9 of 9 surges (100%).'
       })
     ])
   }),
@@ -9349,7 +9353,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         primary_denominator: 7,
         primary_pct: 0,
         primary_target: '52119 >= 12.00m',
-        summary_text: 'Archive context: 52116 crests < 21.50m preceded 52119 >= 12.00m in 0/7 recorded surges (0%).'
+        summary_text: 'Past Chiselborough crests below 21.50m preceded Gaw Bridge reaching 12.00m in 0 of 7 surges (0%).'
       }),
       Object.freeze({
         min_inclusive: 21.50,
@@ -9359,7 +9363,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         primary_denominator: 4,
         primary_pct: 0,
         primary_target: '52119 >= 12.00m',
-        summary_text: 'Archive context: 52116 crests 21.50–22.00m preceded 52119 >= 12.00m in 0/4 recorded surges (0%).'
+        summary_text: 'Past Chiselborough crests (21.50–22.00m) preceded Gaw Bridge reaching 12.00m in 0 of 4 surges (0%).'
       }),
       Object.freeze({
         min_inclusive: 22.00,
@@ -9373,7 +9377,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 13,
         secondary_pct: 0,
         secondary_target: '52119 >= 12.50m',
-        summary_text: 'Archive context: 52116 crests 22.00–22.50m preceded 52119 >= 12.00m in 4/13 recorded surges (31%; 0/13 >= 12.50m).'
+        summary_text: 'Past Chiselborough crests (22.00–22.50m) preceded Gaw Bridge reaching 12.00m in 4 of 13 surges (31%; 0 of 13 reached 12.50m).'
       }),
       Object.freeze({
         min_inclusive: 22.50,
@@ -9387,7 +9391,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         secondary_denominator: 15,
         secondary_pct: 60,
         secondary_target: '52119 >= 12.50m',
-        summary_text: 'Archive context: 52116 crests >= 22.50m preceded 52119 >= 12.00m in 15/15 recorded surges (100%; 9/15 >= 12.50m).'
+        summary_text: 'Past Chiselborough crests of 22.50m or higher preceded Gaw Bridge reaching 12.00m in 15 of 15 surges (100%; 9 of 15 reached 12.50m).'
       })
     ])
   }),
@@ -9405,7 +9409,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         primary_denominator: 13,
         primary_pct: 15,
         primary_target: '52109 >= 17.48m',
-        summary_text: 'Archive context: 52108 crests < 76.40m preceded 52109 >= 17.48m in 2/13 recorded surges (15%).'
+        summary_text: 'Past Greenham crests below 76.40m preceded Bishops Hull reaching 17.48m in 2 of 13 surges (15%).'
       }),
       Object.freeze({
         min_inclusive: 76.40,
@@ -9415,7 +9419,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         primary_denominator: 8,
         primary_pct: 100,
         primary_target: '52109 >= 17.48m',
-        summary_text: 'Archive context: 52108 crests 76.40–76.70m preceded 52109 >= 17.48m in 8/8 recorded surges (100%).'
+        summary_text: 'Past Greenham crests (76.40–76.70m) preceded Bishops Hull reaching 17.48m in 8 of 8 surges (100%).'
       }),
       Object.freeze({
         min_inclusive: 76.70,
@@ -9425,7 +9429,7 @@ export const ARCHIVE_THREAT_BANDS = Object.freeze({
         primary_denominator: 5,
         primary_pct: 100,
         primary_target: '52109 >= 17.48m',
-        summary_text: 'Archive context: 52108 crests >= 76.70m preceded 52109 >= 17.48m in 5/5 recorded surges (100%).'
+        summary_text: 'Past Greenham crests of 76.70m or higher preceded Bishops Hull reaching 17.48m in 5 of 5 surges (100%).'
       })
     ])
   })
@@ -9506,7 +9510,7 @@ export const WAVE_LAG_CONSTANTS = Object.freeze({
  * @param {number|null|undefined} peakStageMAOD
  * @returns {object|null}
  */
-export function lookupArchiveThreatBand(pairKey, peakStageMAOD) {
+export function lookupArchiveThreatBand(pairKey, peakStageMAOD, targetStationId = null) {
   if (typeof peakStageMAOD !== 'number' || !Number.isFinite(peakStageMAOD)) return null;
   const spec = ARCHIVE_THREAT_BANDS[pairKey];
   if (!spec || !Array.isArray(spec.bands)) return null;
@@ -9517,6 +9521,10 @@ export function lookupArchiveThreatBand(pairKey, peakStageMAOD) {
     return minOk && maxOk;
   });
   if (!matched) return null;
+
+  const summaryText = (String(targetStationId || '') === '52233' && matched.monks_summary_text)
+    ? matched.monks_summary_text
+    : matched.summary_text;
 
   return {
     pair_id: spec.pair_id,
@@ -9530,7 +9538,7 @@ export function lookupArchiveThreatBand(pairKey, peakStageMAOD) {
     secondary_denominator: matched.secondary_denominator ?? null,
     secondary_pct: matched.secondary_pct ?? null,
     secondary_target: matched.secondary_target ?? null,
-    summary_text: matched.summary_text
+    summary_text: summaryText
   };
 }
 
@@ -10096,7 +10104,33 @@ export function evaluateSecondWaveReloading(sanitizedByStation, nowMs = Date.now
 export function evaluateTideLockCollision(activeTransits, tidalIntelligence, nowMs = Date.now()) {
   const lock = tidalIntelligence?.dunball_tide_lock || null;
   const budget = lock?.budget || null;
-  const tides = Array.isArray(budget?.tides) ? [...budget.tides] : [];
+  const rawTides = Array.isArray(budget?.tides) ? budget.tides.map(t => ({ ...t })) : [];
+  const nextLockStartMs = lock?.next_lock?.start_at ? Date.parse(lock.next_lock.start_at) : NaN;
+  const nextLockEndMs = lock?.next_lock?.end_at ? Date.parse(lock.next_lock.end_at) : NaN;
+  // Align budget.tides with lock.next_lock so collision windows match NEXT CLOSURE BY TIDE 1:1:
+  // 1) Drop any leftover post-peak ebb tail when doors are already DISCHARGING and next_lock moved on.
+  // 2) Restore unclipped next_lock.start_at on a matching tide so the displayed start doesn't creep with nowMs.
+  const tides = rawTides
+    .filter((t) => {
+      if (lock?.status === 'DISCHARGING') {
+        const tStart = Date.parse(t.start_at);
+        const tEnd = Date.parse(t.end_at);
+        if (Number.isFinite(nextLockStartMs)) {
+          if (Number.isFinite(tEnd) && tEnd < nextLockStartMs - 10 * 60000) return false;
+        } else if (lock?.next_lock === null && Number.isFinite(tStart) && tStart <= nowMs + 60000) {
+          // Doors are already open on ebb and no future lock exists in the 72h window
+          return false;
+        }
+      }
+      return true;
+    })
+    .map((t) => {
+      const tEnd = Date.parse(t.end_at);
+      if (Number.isFinite(nextLockStartMs) && Number.isFinite(nextLockEndMs) && Number.isFinite(tEnd) && Math.abs(tEnd - nextLockEndMs) <= 10 * 60000) {
+        return { ...t, start_at: lock.next_lock.start_at };
+      }
+      return t;
+    });
   if (tides.length === 0 && lock?.next_lock) {
     tides.push({
       tide_index: 0,
@@ -10200,8 +10234,11 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
 
   if (collisions.length > 0) {
     const primary = collisions[0];
+    const upName = String(STATION_REGISTRY[primary.upstream_id]?.name || primary.upstream_id || '').split(/[(/]/)[0].trim();
+    const downName = String(STATION_REGISTRY[primary.downstream_id]?.name || primary.downstream_id || '').split(/[(/]/)[0].trim();
+    const reachLabel = (upName && downName) ? `${upName} → ${downName}` : (primary.pair_id || 'upstream reach');
     const stormNote = stormTailWidened
-      ? ` (+${stormTailExtraH.toFixed(1)}h storm-tail surge uncertainty)`
+      ? ` (+${stormTailExtraH.toFixed(1)}h storm-surge buffer)`
       : '';
     return {
       status: 'COLLISION',
@@ -10210,7 +10247,7 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
       open_ebb_transits: openEbbTransits,
       storm_tail_widened: stormTailWidened,
       storm_tail_extra_h: stormTailExtraH,
-      detail: `Observed crest window (${primary.pair_id}) overlaps Dunball Tide Lock${stormNote} (historical P25–P75 range, not a flood forecast). Outflow pauses against high tide during peak window.`
+      detail: `Incoming ${reachLabel} crest window overlaps Dunball high-tide closure${stormNote}. Outflow pauses while the estuary doors are closed.`
     };
   }
 
@@ -10222,8 +10259,8 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
     storm_tail_widened: stormTailWidened,
     storm_tail_extra_h: stormTailExtraH,
     detail: stormTailWidened
-      ? `Observed crest window falls on open ebb (historical P25–P75 range, not a flood forecast; +${stormTailExtraH.toFixed(1)}h storm-tail surge uncertainty active).`
-      : 'Observed crest window falls between Dunball high-tide locks (historical P25–P75 range, not a flood forecast).'
+      ? `Incoming crest window falls on an open falling tide (+${stormTailExtraH.toFixed(1)}h storm-surge buffer checked).`
+      : 'Incoming crest window falls between Dunball high-tide closures.'
   };
 }
 
@@ -10604,7 +10641,7 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       if (arrEndMs >= nowMs - 2 * 3600000 && turnaround.peak_age_hours <= 36.0) {
         inTransit = true;
       }
-      archiveContext = lookupArchiveThreatBand(pairDef.archive_band_key, turnaround.peak_mAOD);
+      archiveContext = lookupArchiveThreatBand(pairDef.archive_band_key, turnaround.peak_mAOD, downId);
     }
 
     const upShortName = (registry[upId]?.name || upId).split('(')[0].trim();
@@ -10612,12 +10649,9 @@ export function evaluateWaveLag(measures = {}, options = {}) {
     const lagRangeStr = selectedLag
       ? `${selectedLag.p25_h.toFixed(1)}–${selectedLag.p75_h.toFixed(1)}h`
       : '--';
-    const medianPart = typeof selectedLag?.median_h === 'number'
-      ? `median ${selectedLag.median_h.toFixed(1)}h, `
+    const sampleSizeNote = (selectedLag?.small_sample || dryFallbackUsed) && typeof selectedLag?.n === 'number'
+      ? ` (based on ${selectedLag.n} past ${selectedLag.n === 1 ? 'surge' : 'surges'})`
       : '';
-    const smallSampleTag = selectedLag?.small_sample
-      ? ` (${medianPart}${selectedLag.sample_note})`
-      : (dryFallbackUsed ? ` (${selectedLag?.sample_note || 'combined archive window'})` : '');
     const storageNote = lagEntry.storage_widening_note || null;
 
     let summaryText = null;
@@ -10627,8 +10661,7 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       const ratePart = fallingCmHr !== null && fallingCmHr < 0
         ? ` and is falling (${fallingCmHr.toFixed(1)} cm/h)`
         : (fallingCmHr !== null && fallingCmHr <= 0 ? ' and holding near crest' : '');
-      const regimeDesc = regimeSel.mode === 'WET' ? 'high baseflow' : 'low baseflow';
-      summaryText = `${upShortName} (${upId}) peaked ${turnaround.peak_age_hours.toFixed(1)}h ago at ${turnaround.peak_mAOD.toFixed(2)} mAOD${ratePart}. Typical travel time to ${downShortName} (${regimeDesc}): ${lagRangeStr}${smallSampleTag}.`;
+      summaryText = `${upShortName} peaked ${turnaround.peak_age_hours.toFixed(1)}h ago at ${turnaround.peak_mAOD.toFixed(2)} mAOD${ratePart}. Typical travel time to ${downShortName}: ${lagRangeStr}${sampleSizeNote}.`;
     }
 
     const spineResult = {

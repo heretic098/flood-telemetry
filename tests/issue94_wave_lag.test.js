@@ -259,11 +259,13 @@ test('Per-spine UI pills render the card/node own P65 baseflow label rather than
   assert.equal(waveLag.spines['52162->52118'].ground_label, 'Baseflow: High (≥ P65)');
 
   const hookbridgeHtml = renderWaveTransitCardHtml(waveLag, 'card-52118');
-  assert.match(hookbridgeHtml, /Baseflow: High \(≥ P65\)/);
-  assert.doesNotMatch(hookbridgeHtml, /Baseflow: Low \(/);
+  assert.match(hookbridgeHtml, />Baseflow: High</);
+  assert.match(hookbridgeHtml, /65th-percentile \(P65\)/);
+  assert.doesNotMatch(hookbridgeHtml, />Baseflow: Low</);
 
   const hookbridgeInspector = renderInspectorWaveTransitCard('52118', waveLag);
-  assert.match(hookbridgeInspector, /Baseflow: High \(≥ P65\)/);
+  assert.match(hookbridgeInspector, />Baseflow: High</);
+  assert.match(hookbridgeInspector, /65th-percentile \(P65\)/);
 });
 
 test('Langport Multi-Arm Convergence distinguishes 2-ARM vs 3-ARM and blocks glitched 52153', () => {
@@ -374,6 +376,153 @@ test('#25 Dunball Tide-Lock Collision detects COLLISION, OPEN_EBB, and +2.5h sto
   assert.equal(stormCol.status, 'COLLISION');
   assert.equal(stormCol.storm_tail_widened, true);
   assert.equal(stormCol.collisions[0].storm_tail_only_overlap, true);
+
+  // Verify tide-lock collision aligns with unclipped next_lock and drops stale post-peak ebb tails
+  const alignedTidal = {
+    dunball_tide_lock: {
+      status: 'DISCHARGING',
+      next_lock: {
+        start_at: '2026-11-19T16:45:00.000Z',
+        end_at: '2026-11-19T19:00:00.000Z',
+        duration_min: 135,
+        end_uncertainty_min: 30,
+        in_progress: false
+      },
+      budget: {
+        tides: [
+          {
+            tide_index: 0,
+            start_at: '2026-11-19T12:00:00.000Z', // already-reopened ebb tail before next_lock
+            end_at: '2026-11-19T13:15:00.000Z',
+            uncertainty_min: 30
+          },
+          {
+            tide_index: 1,
+            start_at: '2026-11-19T17:10:00.000Z', // clipped start
+            end_at: '2026-11-19T19:00:00.000Z',
+            uncertainty_min: 30
+          }
+        ],
+        storm_tail: { widened: false, extra_uncertainty_h: 0, reason: null }
+      }
+    }
+  };
+  const alignedCol = evaluateTideLockCollision(transit, alignedTidal, nowMs);
+  assert.equal(alignedCol.status, 'COLLISION');
+  assert.equal(alignedCol.collisions[0].tide_start_at, '2026-11-19T16:45:00.000Z', 'Collision start must match unclipped next_lock.start_at');
+  assert.doesNotMatch(alignedCol.detail, /52119->52233/, 'Collision detail must use plain reach names, not raw ID arrows');
+});
+
+test('Wave alerts use plain-English reach names, station-scoped Sowy archive copy, expired-window handling & single disclaimer', () => {
+  const monksBand = lookupArchiveThreatBand('52119->52120/52233', 10.69, '52233');
+  const huishBand = lookupArchiveThreatBand('52119->52120/52233', 10.69, '52120');
+  assert.match(monksBand.summary_text, /Monk's Leaze reaching 7\.90m in 0 of 8 surges/);
+  assert.match(huishBand.summary_text, /Huish Episcopi reaching 8\.20m in 4 of 17 surges/);
+  assert.doesNotMatch(monksBand.summary_text, /52119|52120|52233|>=/);
+
+  const mockWaveLag = {
+    regime_selector: { ground_label: 'Baseflow: Low (< P65)' },
+    spines: {
+      '52119->52120': {
+        pair_id: '52119->52120',
+        upstream_id: '52119',
+        upstream_name: 'Gaw Bridge',
+        downstream_id: '52120',
+        downstream_name: 'Huish Episcopi PS (River Yeo)',
+        ground_label: 'Baseflow: Low (< P65)',
+        in_transit: true,
+        crest_detected: true,
+        eta_hours_low: 0,
+        eta_hours_high: 0,
+        arrival_window_start_at: '2026-12-17T18:22:00.000Z',
+        arrival_window_end_at: '2026-12-17T22:22:00.000Z',
+        summary_text: 'Gaw Bridge peaked 9.5h ago at 10.69 mAOD and is falling (-0.8 cm/h). Typical travel time to Huish Episcopi PS: 6.4–10.4h.',
+        archive_context: huishBand,
+        lag_window: { storage_widening_note: null }
+      },
+      '52119->52233': {
+        pair_id: '52119->52233',
+        upstream_id: '52119',
+        upstream_name: 'Gaw Bridge',
+        downstream_id: '52233',
+        downstream_name: "Monk's Leaze Clyse",
+        ground_label: 'Baseflow: Low (< P65)',
+        in_transit: true,
+        crest_detected: true,
+        eta_hours_low: 0,
+        eta_hours_high: 2.3,
+        arrival_window_start_at: '2026-12-17T20:00:00.000Z',
+        arrival_window_end_at: '2026-12-18T01:00:00.000Z',
+        summary_text: "Gaw Bridge peaked 9.5h ago at 10.69 mAOD and is falling (-0.8 cm/h). Typical travel time to Monk's Leaze Clyse: 8.0–13.0h (based on 5 past surges).",
+        archive_context: monksBand,
+        lag_window: { storage_widening_note: null }
+      }
+    },
+    tide_lock_collision: {
+      status: 'COLLISION',
+      label: '🕒 SURGE × TIDE-LOCK COLLISION',
+      detail: "Incoming Gaw Bridge → Monk's Leaze Clyse crest window overlaps Dunball high-tide closure. Outflow pauses while the estuary doors are closed.",
+      collisions: [{
+        pair_id: '52119->52233',
+        upstream_id: '52119',
+        tide_start_at: '2026-12-17T22:15:00.000Z',
+        tide_end_at: '2026-12-18T02:18:00.000Z'
+      }],
+      storm_tail_widened: false,
+      storm_tail_extra_h: 0
+    }
+  };
+
+  const langportHtml = renderWaveTransitCardHtml(mockWaveLag, 'card-52120');
+  assert.match(langportHtml, /Typical arrival window recently passed \(18:22–22:22 UK\)/);
+  assert.doesNotMatch(langportHtml, /~0\.0–0\.0h/);
+  assert.doesNotMatch(langportHtml, /52119->52120|52119-&gt;52120/);
+  assert.equal((langportHtml.match(/not a flood forecast/g) || []).length, 1, 'Disclaimer should appear once per strip');
+
+  const langportInsp = renderInspectorWaveTransitCard('52120', mockWaveLag);
+  assert.match(langportInsp, /Typical arrival window recently passed \(18:22–22:22 UK\)/);
+  assert.doesNotMatch(langportInsp, /~0\.0–0\.0h/);
+
+  const sowyHtml = renderWaveTransitCardHtml(mockWaveLag, 'card-52233');
+  assert.match(sowyHtml, /Arriving now — up to ~2\.3h left \(20:00–01:00 UK\)/);
+  assert.match(sowyHtml, /Monk&#39;s Leaze reaching 7\.90m in 0 of 8 surges/);
+  assert.equal((sowyHtml.match(/not a flood forecast/g) || []).length, 1);
+
+  const dunballHtml = renderWaveTransitCardHtml(mockWaveLag, 'card-52163');
+  assert.match(dunballHtml, /Outfall Surge Watch/);
+  assert.equal((dunballHtml.match(/Surge × Tide-Lock Collision/gi) || []).length, 1, 'Dunball collision label must not duplicate across title and badge');
+
+  // Verify Topology Inspector parity for Dunball (collision, open-ebb, idle) and outgoing feeder disclaimer
+  const dunballInsp = renderInspectorWaveTransitCard('52163', mockWaveLag);
+  assert.match(dunballInsp, /Outfall Surge Watch/);
+  assert.match(dunballInsp, /class="wave-transit-disclaimer"/);
+  assert.match(dunballInsp, /not a flood forecast/);
+
+  const dunballIdleDash = renderWaveTransitCardHtml({ ...mockWaveLag, tide_lock_collision: { status: 'NONE' } }, 'card-52163');
+  const dunballIdleInsp = renderInspectorWaveTransitCard('52163', { ...mockWaveLag, tide_lock_collision: { status: 'NONE' } });
+  assert.match(dunballIdleDash, /Outfall Surge Watch/);
+  assert.match(dunballIdleInsp, /Outfall Surge Watch/);
+
+  const outgoingWaveLag = {
+    ...mockWaveLag,
+    spines: {
+      ...mockWaveLag.spines,
+      '52162->52118': {
+        pair_id: '52162->52118',
+        upstream_id: '52162',
+        downstream_id: '52118',
+        downstream_name: 'Hookbridge Spillway',
+        ground_label: 'Baseflow: High (≥ P65)',
+        in_transit: true,
+        crest_detected: true,
+        summary_text: 'Bathpool peaked 2.0h ago at 8.80 mAOD.',
+        archive_context: lookupArchiveThreatBand('52162->52118', 8.80)
+      }
+    }
+  };
+  const outgoingInsp = renderInspectorWaveTransitCard('52162', outgoingWaveLag);
+  assert.match(outgoingInsp, /class="wave-transit-disclaimer"/);
+  assert.match(outgoingInsp, /not a flood forecast/);
 });
 
 test('Relief on the Way hysteresis supports Tone-only, Parrett-only, pause hold, and reload exit', () => {

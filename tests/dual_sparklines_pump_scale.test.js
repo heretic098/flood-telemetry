@@ -245,3 +245,47 @@ test('Issue #104: Flat Steady badge clears centerY line and mobile My Patch rese
   assert.match(stylesCss, /\.gauge-pin[\s\S]*?top:\s*-54px;/);
   assert.match(stylesCss, /\.jargon-term[\s\S]*?white-space:\s*nowrap;/);
 });
+
+test('Sowy Relief Channel renders dual Parrett (52233) vs Sowy (52234) sparkline and tooltips contain no raw HTML', () => {
+  const appJs = readFileSync('src/js/app.js', 'utf8');
+  assert.ok(
+    appJs.includes('renderDualSparkline(monksDownHistory, monksUpHistory'),
+    'Sowy Relief Channel card must render dual sparkline comparing Parrett (52233) vs Sowy (52234)'
+  );
+  assert.ok(
+    !/tooltip:\s*`[^`]*renderJargonTerm/.test(appJs),
+    'Plain-text title tooltips must never embed raw HTML from renderJargonTerm()'
+  );
+  assert.ok(
+    appJs.includes('ongoing from earlier') && appJs.includes('ONGOING FROM EARLIER'),
+    'Activity Ledger summary strip and group heading must maintain 1:1 ongoing-from-earlier parity'
+  );
+  assert.ok(
+    !appJs.includes('still active'),
+    'Legacy ambiguous "still active" summary label must not remain in app.js'
+  );
+
+  // Verify Parrett rising curve renders clearly alongside static/flatlined Sowy (52234)
+  const staticSowy = [
+    { value: 6.73, time: '2026-12-17T21:00:00Z' },
+    { value: 6.73, time: '2026-12-17T21:15:00Z' },
+    { value: 6.73, time: '2026-12-17T21:30:00Z' }
+  ];
+  const risingParrett = [
+    { value: 5.59, time: '2026-12-17T21:00:00Z' },
+    { value: 6.12, time: '2026-12-17T21:15:00Z' },
+    { value: 6.66, time: '2026-12-17T21:30:00Z' }
+  ];
+  const html = appRenderDualSparkline(staticSowy, risingParrett, false, {
+    primaryName: 'Parrett',
+    secondaryName: 'Sowy',
+    primaryColor: '#4ade80',
+    secondaryColor: '#f59e0b',
+    showTideLock: false,
+    statusPill: '52234 Static • Parrett Live'
+  });
+  const polylines = html.match(/<polyline fill="none" stroke="[^"]+" stroke-width="2.2" points="([^"]+)" \/>/g);
+  assert.equal(polylines?.length, 2, 'Sowy dual sparkline must render both Parrett and Sowy curves');
+  assert.ok(html.includes('Parrett: <strong>6.66mAOD</strong>'));
+  assert.ok(html.includes('Sowy: <strong>6.73mAOD</strong>'));
+});

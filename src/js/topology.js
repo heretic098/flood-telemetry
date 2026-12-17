@@ -3308,6 +3308,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
   let titleText = '🌊 Upstream Wave-Lag & Timing';
   const badges = [];
   const paragraphs = [];
+  let disclaimerText = null;
   let jumpTargetId = null;
   let jumpLabel = null;
 
@@ -3321,7 +3322,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
     jumpTargetId = '52233';
     jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
   } else if (nodeId === '52163') {
-    titleText = '🌊 Tidal Outfall Transit Collision (#25)';
+    titleText = '🌊 Outfall Surge Watch';
     const tideTransitKey = tideCollision?.collisions?.[0]?.pair_id || tideCollision?.open_ebb_transits?.[0]?.pair_id || '52119->52233';
     if (spines[tideTransitKey]?.ground_label) groundLabel = spines[tideTransitKey].ground_label;
     if (tideCollision?.status === 'COLLISION') {
@@ -3329,20 +3330,24 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
       badges.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
       const primary = tideCollision.collisions?.[0];
       const tideClock = primary ? formatWaveClockUK(primary.tide_start_at, primary.tide_end_at) : null;
+      const stormExtraH = Number.isFinite(Number(tideCollision.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
       const stormNote = tideCollision.storm_tail_widened
-        ? ` (+${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail uncertainty included)`
+        ? ` (+${stormExtraH.toFixed(1)}h storm-surge buffer included)`
         : '';
-      paragraphs.push(tideCollision.detail || 'Active upstream crest overlaps Dunball Tide Lock.');
-      if (tideClock) paragraphs.push(`Overlapping tide-lock window: ${tideClock} UK${stormNote}.`);
+      paragraphs.push(tideCollision.detail || 'Incoming crest window overlaps Dunball high-tide closure.');
+      if (tideClock) paragraphs.push(`Tide-lock window: ${tideClock} UK${stormNote}.`);
+      disclaimerText = 'Observational timing & astronomical tide window — not a flood forecast.';
       jumpTargetId = primary?.upstream_id || '52233';
       jumpLabel = `Inspect Upstream Gauge (${jumpTargetId}) →`;
     } else if (tideCollision?.status === 'OPEN_EBB') {
       variant = 'emerald';
       badges.push({ tone: 'emerald', text: tideCollision.label || '🟢 ARRIVAL ON OPEN EBB' });
+      const stormExtraH = Number.isFinite(Number(tideCollision.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
       const stormNote = tideCollision.storm_tail_widened
-        ? ` Checked with +${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail surge buffer.`
+        ? ` Checked with +${stormExtraH.toFixed(1)}h storm-surge buffer.`
         : '';
-      paragraphs.push(`${tideCollision.detail || 'Active upstream crest arrives on an open ebb tide.'}${stormNote}`);
+      paragraphs.push(`${tideCollision.detail || 'Incoming crest window falls between Dunball high-tide closures.'}${stormNote}`);
+      disclaimerText = 'Observational timing & astronomical tide window — not a flood forecast.';
       jumpTargetId = tideCollision.open_ebb_transits?.[0]?.upstream_id || '52233';
       jumpLabel = `Inspect Upstream Gauge (${jumpTargetId}) →`;
     } else {
@@ -3376,18 +3381,29 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
 
     if (spine?.in_transit || spine?.crest_detected) {
       if (variant === 'muted') variant = 'sky';
-      titleText = `🌊 Upstream Crest Timing (${spine.pair_id})`;
+      const upShort = (spine.upstream_name || spine.upstream_id || '').split(/[(/]/)[0].trim();
+      const downShort = (spine.downstream_name || spine.downstream_id || '').split(/[(/]/)[0].trim();
+      titleText = `🌊 Upstream Wave: ${upShort && downShort ? `${upShort} → ${downShort}` : spine.pair_id}`;
       if (spine.summary_text) paragraphs.push(spine.summary_text);
       const clock = formatWaveClockUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
-      if (typeof spine.eta_hours_low === 'number' && typeof spine.eta_hours_high === 'number') {
-        paragraphs.push(`Historical P25–P75 travel window (not a flood forecast): ~${spine.eta_hours_low.toFixed(1)}–${spine.eta_hours_high.toFixed(1)}h${clock ? ` (${clock} UK)` : ''}.`);
+      if (Number.isFinite(spine.eta_hours_low) && Number.isFinite(spine.eta_hours_high)) {
+        if (spine.eta_hours_low <= 0 && spine.eta_hours_high <= 0) {
+          paragraphs.push(clock ? `Typical arrival window recently passed (${clock} UK).` : 'Typical arrival window recently passed.');
+        } else if (spine.eta_hours_low <= 0) {
+          paragraphs.push(`Arriving now — up to ~${spine.eta_hours_high.toFixed(1)}h left${clock ? ` (${clock} UK)` : ''}.`);
+        } else {
+          paragraphs.push(`Typical arrival window: ~${spine.eta_hours_low.toFixed(1)}–${spine.eta_hours_high.toFixed(1)}h${clock ? ` (${clock} UK)` : ''}.`);
+        }
+      } else if (clock) {
+        paragraphs.push(`Typical arrival window: ${clock} UK.`);
       }
       if (spine.archive_context?.summary_text) {
-        paragraphs.push(`${spine.archive_context.summary_text} (historical base-rate, not a flood forecast)`);
+        paragraphs.push(spine.archive_context.summary_text);
       }
       if (spine.lag_window?.storage_widening_note) {
         paragraphs.push(spine.lag_window.storage_widening_note);
       }
+      disclaimerText = 'Observational timing & archive base-rates — not a flood forecast.';
     } else if (spine?.upstream_stale) {
       paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
     } else if (spine?.bore_gate_suppressed) {
@@ -3421,6 +3437,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
       if (variant === 'muted') variant = 'sky';
       if (spine.summary_text) paragraphs.push(spine.summary_text);
       if (spine.archive_context?.summary_text) paragraphs.push(spine.archive_context.summary_text);
+      disclaimerText = 'Observational timing & archive base-rates — not a flood forecast.';
     } else if (spine?.upstream_stale) {
       paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
     } else {
@@ -3466,16 +3483,27 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
     return '';
   }
 
+  const baseflowText = /high/i.test(groundLabel)
+    ? 'Baseflow: High'
+    : (/low/i.test(groundLabel) ? 'Baseflow: Low' : 'Baseflow: Unknown');
+  const baseflowTooltip = /high/i.test(groundLabel)
+    ? 'Upstream river level at or above seasonal 65th-percentile (P65) baseline'
+    : (/low/i.test(groundLabel)
+      ? 'Upstream river level below seasonal 65th-percentile (P65) baseline'
+      : 'Upstream river baseflow relative to seasonal P65 baseline unavailable');
   const badgesHtml = badges.map(b =>
     `<span class="wave-transit-badge wave-transit-badge--${escapeAttr(b.tone)}">${escapeHTML(b.text)}</span>`
   ).join('');
-  const bodyHtml = paragraphs.map(p => `<p class="wave-transit-summary">${escapeHTML(p)}</p>`).join('');
+  const bodyHtml = [
+    ...paragraphs.map(p => `<p class="wave-transit-summary">${escapeHTML(p)}</p>`),
+    disclaimerText ? `<div class="wave-transit-disclaimer">${escapeHTML(disclaimerText)}</div>` : ''
+  ].join('');
 
   return `
     <div class="stat-card wave-transit-stat-card wave-transit--${escapeAttr(variant)}" id="node-wave-transit-card">
       <div class="wave-transit-header">
         <span class="stat-title">${escapeHTML(titleText)}</span>
-        <span class="wave-transit-ground">${escapeHTML(groundLabel)}</span>
+        <span class="wave-transit-ground" title="${escapeAttr(baseflowTooltip)}">${escapeHTML(baseflowText)}</span>
       </div>
       ${badgesHtml ? `<div class="wave-transit-badges">${badgesHtml}</div>` : ''}
       <div class="wave-transit-body">${bodyHtml}</div>

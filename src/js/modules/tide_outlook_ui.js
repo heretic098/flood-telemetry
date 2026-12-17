@@ -510,13 +510,16 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
       : 26;
 
     const titleText = nl.in_progress ? 'CLOSED BY TIDE NOW' : 'NEXT CLOSURE BY TIDE';
+    const startMs = Date.parse(nl.start_at || '');
+    const genMs = Date.parse(lock.generated_at || '');
+    const isImminentClosing = !nl.in_progress && Number.isFinite(startMs) && Number.isFinite(genMs) && startMs <= genMs;
     const timesHtml = nl.in_progress
       ? `<div class="tide-lock-times-stack">
            <div>Closed since ${escapeHTML(startHHMM)}</div>
            <div>Reopens about ${escapeHTML(endHHMM)}</div>
          </div>`
       : `<div class="tide-lock-times-inline">
-           <span>Starts about ${escapeHTML(startHHMM)}</span>
+           <span>${isImminentClosing ? `Closing soon (est. ${escapeHTML(startHHMM)})` : `Starts about ${escapeHTML(startHHMM)}`}</span>
            <span>Reopens about ${escapeHTML(endHHMM)}</span>
          </div>`;
 

@@ -1274,7 +1274,13 @@ export function buildDunballTideLock({
     }
   } else {
     inProgress = false;
-    const nextFuture = intervals.find((iv) => iv.startMs > nowMs && iv.startMs < nowMs + 72 * HOUR_MS);
+    // If observed doors are still open on a rising tide whose astronomical lock start
+    // has already passed (before astronomical high water), keep that imminent closure
+    // as next_lock rather than skipping 12h ahead to the following high tide.
+    const imminentRising = intervals.find(
+      (iv) => iv.startMs <= nowMs && nowMs < iv.maxSeaMs && iv.endMs > nowMs + 15 * 60000
+    );
+    const nextFuture = imminentRising || intervals.find((iv) => iv.startMs > nowMs && iv.startMs < nowMs + 72 * HOUR_MS);
     if (nextFuture) {
       nextStartMs = nextFuture.startMs;
       nextEndMs = nextFuture.endMs;

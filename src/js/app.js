@@ -1258,7 +1258,7 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
     const gaugeText = formatSummaryGaugeCountText(winSummary);
     return `
       <span class="timeline-summary-kicker">${escapeHTML(kicker)}</span>
-      <span>${aCount} still active</span>
+      <span>${aCount} ongoing from earlier</span>
       <span aria-hidden="true">•</span>
       <span>${bCount} opened</span>
       <span aria-hidden="true">•</span>
@@ -1285,7 +1285,7 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
 
     const listParts = [];
     if (stillActive.length > 0) {
-      listParts.push(`<div class="timeline-group-heading" id="timeline-still-active-heading">STILL ACTIVE (${stillActive.length})</div>`);
+      listParts.push(`<div class="timeline-group-heading" id="timeline-still-active-heading">ONGOING FROM EARLIER (${stillActive.length})</div>`);
       listParts.push(stillActive.map(buildTimelineRowHtml).join(''));
     }
     if (opened.length > 0) {
@@ -2287,7 +2287,7 @@ export async function refreshLiveDashboard() {
   if (sowyIsStale && (sowyEval.badgeClass === 'badge-secure' || sowyEval.badgeClass === 'badge-open' || sowyEval.code === 'CLOSED' || sowyEval.code === 'GRAVITY_OPEN')) {
     sowyEval.badgeClass = sowyStaleInfo.badgeClass || 'badge-stale';
     sowyEval.symbol = sowyStaleInfo.isOffline ? '⚠️' : '🕒';
-    sowyEval.label = `${sowyEval.label} (UNCONFIRMED - ${sowyStaleInfo.isOffline ? 'OFFLINE' : 'STALE'})`;
+    sowyEval.label = `${sowyEval.label} • ${sowyStaleInfo.isOffline ? 'OFFLINE' : 'STALE'}`;
   }
   const hasHealthyDownstream = Boolean(sowyEval.isDownstreamHealthy);
   const headDropMeters = hasHealthyDownstream ? Number((monksUpLevel - monksDownLevel).toFixed(2)) : null;
@@ -2384,7 +2384,37 @@ export async function refreshLiveDashboard() {
       { label: "Oath Lock Penning Sluice", url: "https://thecfh.org/parretttonewsom.php#oath", title: "View 3-min EA Snapshot Camera at Oath Lock Penning Sluice" },
       { label: "Beer Wall & Beazeley", url: "https://thecfh.org/parretttonewsom.php#Beerwall", title: "View 3-min EA Snapshot Camera at Beer Wall Culverts & Beazeley Spillway" }
     ],
-    sparkline: renderSingleSparkline(monksDownHistory, sowyIsStale ? '#f59e0b' : '#38bdf8', { streamLabel: 'Monk\'s Leaze Downstream Sowy', stationId: '52234', unit: 'mAOD' }),
+    sparkline: (() => {
+      const parrettColor = monksUpFreshness.isStale ? '#f59e0b' : '#4ade80';
+      const sowyDownColor = monksDownFreshness.isStale ? '#f59e0b' : '#38bdf8';
+      const hasComparableSowySeries = !monksDownFreshness.isOffline
+        && monksUpHistory.length >= 2
+        && monksDownHistory.length >= Math.max(2, Math.ceil(monksUpHistory.length * 0.5));
+      if (hasComparableSowySeries) {
+        return renderDualSparkline(monksDownHistory, monksUpHistory, false, {
+          primaryName: 'Parrett',
+          secondaryName: 'Sowy',
+          primaryColor: parrettColor,
+          secondaryColor: sowyDownColor,
+          showTideLock: false,
+          statusPill: hasHealthyDownstream
+            ? `Head Drop: ${headDropFormatted}`
+            : (monksUpFreshness.isStale
+              ? (monksDownFreshness.isFlatlined ? '52234 Static • 52233 Stale' : '52234 & 52233 Stale')
+              : (monksDownFreshness.isFlatlined ? '52234 Static • Parrett Live' : '52234 Degraded • Parrett Live')),
+          streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:${parrettColor}; color:${parrettColor}"></span><span class="sparkline-title">River Parrett (52233) <span class="nowrap-tag">[Upstream]</span></span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:${sowyDownColor}; color:${sowyDownColor}"></span><span class="sparkline-title">Sowy Channel (52234) <span class="nowrap-tag">[Downstream]</span></span></span>`
+        });
+      }
+      return renderSingleSparkline(
+        monksUpHistory.length >= 2 ? monksUpHistory : monksDownHistory,
+        monksUpHistory.length >= 2 ? parrettColor : sowyDownColor,
+        {
+          streamLabel: monksUpHistory.length >= 2 ? "Monk's Leaze River Parrett" : "Monk's Leaze Downstream Sowy",
+          stationId: monksUpHistory.length >= 2 ? '52233' : '52234',
+          unit: 'mAOD'
+        }
+      );
+    })(),
     gauges: [
       {
         name: "Monk's Leaze River Level",
@@ -2505,7 +2535,7 @@ export async function refreshLiveDashboard() {
     pills: [
       {
         html: `<strong>Dunball Outfall &amp; ${renderJargonTerm('Penning')} Barrier:</strong> ${isTideLocked ? '🔒 CLOSED AGAINST HIGH TIDE' : (dunballIsStale ? '🟡 UNCONFIRMED DISCHARGE' : '🟢 OPEN — DRAINING')}`,
-        tooltip: `📍 Dunball Primary ${renderJargonTerm('Clyse')} Outfall`
+        tooltip: '📍 Dunball Primary Clyse Outfall'
       },
       {
         html: `<strong>Emergency High-Volume Pumps:</strong> ${dunballPumpPillMode} (KSD ${dunballInland.toFixed(2)}m • ${dunballTriggerDelta.statusText})`,
@@ -2933,22 +2963,49 @@ function formatWaveWindowUK(startIso, endIso) {
   }
 }
 
+function formatWaveBaseflowLabel(groundLabel) {
+  const raw = String(groundLabel || '').trim();
+  if (/high/i.test(raw)) return { text: 'Baseflow: High', tooltip: 'Upstream river level at or above seasonal 65th-percentile (P65) baseline' };
+  if (/low/i.test(raw)) return { text: 'Baseflow: Low', tooltip: 'Upstream river level below seasonal 65th-percentile (P65) baseline' };
+  return { text: 'Baseflow: Unknown', tooltip: 'Upstream river baseflow relative to seasonal P65 baseline unavailable' };
+}
+
+function formatWaveReachLabel(spine) {
+  if (!spine) return '';
+  const up = (spine.upstream_name || spine.upstream_id || '').split(/[(/]/)[0].trim();
+  const down = (spine.downstream_name || spine.downstream_id || '').split(/[(/]/)[0].trim();
+  if (up && down) return `${up} → ${down}`;
+  return spine.pair_id || '';
+}
+
 function renderWaveTransitDetails(spine) {
   if (!spine || !spine.summary_text) return '';
   const windowClock = formatWaveWindowUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
-  const etaLow = typeof spine.eta_hours_low === 'number' ? spine.eta_hours_low : null;
-  const etaHigh = typeof spine.eta_hours_high === 'number' ? spine.eta_hours_high : null;
-  const etaPart = (etaLow !== null && etaHigh !== null)
-    ? `Historical P25–P75 travel window (not a flood forecast): ~${etaLow.toFixed(1)}–${etaHigh.toFixed(1)}h${windowClock ? ` (${windowClock} UK)` : ''}`
-    : (windowClock ? `Historical P25–P75 window (not a flood forecast): ${windowClock} UK` : null);
+  const etaLow = Number.isFinite(spine.eta_hours_low) ? spine.eta_hours_low : null;
+  const etaHigh = Number.isFinite(spine.eta_hours_high) ? spine.eta_hours_high : null;
+  let etaPart = null;
+  if (etaLow !== null && etaHigh !== null) {
+    if (etaLow <= 0 && etaHigh <= 0) {
+      etaPart = windowClock
+        ? `Typical arrival window recently passed (${windowClock} UK)`
+        : 'Typical arrival window recently passed';
+    } else if (etaLow <= 0) {
+      etaPart = `Arriving now — up to ~${etaHigh.toFixed(1)}h left${windowClock ? ` (${windowClock} UK)` : ''}`;
+    } else {
+      etaPart = `Typical arrival window: ~${etaLow.toFixed(1)}–${etaHigh.toFixed(1)}h${windowClock ? ` (${windowClock} UK)` : ''}`;
+    }
+  } else if (windowClock) {
+    etaPart = `Typical arrival window: ${windowClock} UK`;
+  }
   const archiveText = spine.archive_context?.summary_text || null;
   const wideningNote = spine.lag_window?.storage_widening_note || null;
 
   return `
     <p class="wave-transit-summary">${escapeHTML(spine.summary_text)}</p>
     ${etaPart ? `<div class="wave-transit-eta">${escapeHTML(etaPart)}</div>` : ''}
-    ${archiveText ? `<div class="wave-transit-archive">📊 ${escapeHTML(archiveText)} (historical base-rate, not a flood forecast)</div>` : ''}
+    ${archiveText ? `<div class="wave-transit-archive">📊 ${escapeHTML(archiveText)}</div>` : ''}
     ${wideningNote ? `<div class="wave-transit-note">ℹ️ ${escapeHTML(wideningNote)}</div>` : ''}
+    <div class="wave-transit-disclaimer">Observational timing &amp; archive base-rates — not a flood forecast.</div>
   `;
 }
 
@@ -2996,12 +3053,12 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       groundLabel = (activeTone || sBishops || sHalse).ground_label;
     }
     if (activeTone) {
-      titleText = `🌊 Upstream Crest in Transit (${activeTone.pair_id})`;
+      titleText = `🌊 Tone Wave: ${formatWaveReachLabel(activeTone)}`;
       if (variant === 'muted') variant = 'sky';
       linkStationId = activeTone.upstream_id;
       bodyHtml = renderWaveTransitDetails(activeTone);
     } else if (sBishops?.crest_detected) {
-      titleText = `🌊 Recent Tone Crest (${sBishops.pair_id})`;
+      titleText = `🌊 Recent Tone Wave: ${formatWaveReachLabel(sBishops)}`;
       if (variant === 'muted') variant = 'sky';
       bodyHtml = renderWaveTransitDetails(sBishops);
     } else if (sBishops?.upstream_stale) {
@@ -3029,7 +3086,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       variant = 'amber';
     }
     if (sChisel?.in_transit) {
-      titleText = `🌊 Upper Parrett Crest (${sChisel.pair_id})`;
+      titleText = `🌊 Parrett Wave: ${formatWaveReachLabel(sChisel)}`;
       if (variant === 'muted') variant = 'sky';
       bodyHtml = renderWaveTransitDetails(sChisel);
     } else if (parrettRelief?.active) {
@@ -3061,7 +3118,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     }
 
     if (sGawbridge?.in_transit || sGawbridge?.crest_detected) {
-      titleText = `🌊 Upstream Parrett Transit (${sGawbridge.pair_id})`;
+      titleText = `🌊 Parrett Wave: ${formatWaveReachLabel(sGawbridge)}`;
       if (variant === 'muted') variant = 'sky';
       bodyHtml = renderWaveTransitDetails(sGawbridge);
     } else if (convergence?.active) {
@@ -3112,7 +3169,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
         ${activeSpine ? renderWaveTransitDetails(activeSpine) : ''}
       `;
     } else if (activeSpine) {
-      titleText = `🌊 Upstream Crest in Transit (${activeSpine.pair_id})`;
+      titleText = `🌊 Parrett Wave: ${formatWaveReachLabel(activeSpine)}`;
       if (variant === 'muted') variant = 'sky';
       linkStationId = activeSpine.upstream_id;
       bodyHtml = renderWaveTransitDetails(activeSpine);
@@ -3125,29 +3182,33 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     }
   } else if (cardId === 'card-52163') {
     linkStationId = '52233';
+    titleText = '🌊 Outfall Surge Watch';
     const tideTransitKey = tideCollision?.collisions?.[0]?.pair_id || tideCollision?.open_ebb_transits?.[0]?.pair_id || '52119->52233';
     if (spines[tideTransitKey]?.ground_label) groundLabel = spines[tideTransitKey].ground_label;
+    const stormExtraH = Number.isFinite(Number(tideCollision?.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
     if (tideCollision?.status === 'COLLISION') {
       variant = 'tide';
-      titleText = '🕒 Surge × Tide-Lock Collision';
       badgeChips.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
       const primary = tideCollision.collisions?.[0];
       const tideClock = primary ? formatWaveWindowUK(primary.tide_start_at, primary.tide_end_at) : null;
       const stormNote = tideCollision.storm_tail_widened
-        ? ` Includes +${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail surge uncertainty.`
+        ? ` Includes +${stormExtraH.toFixed(1)}h storm-surge buffer.`
         : '';
       bodyHtml = `
-        <p class="wave-transit-summary">${escapeHTML(tideCollision.detail || 'Active upstream crest overlaps Dunball Tide Lock.')}</p>
+        <p class="wave-transit-summary">${escapeHTML(tideCollision.detail || 'Incoming crest window overlaps Dunball high-tide closure.')}</p>
         ${tideClock ? `<div class="wave-transit-eta">Tide-lock window: ${escapeHTML(tideClock)} UK${escapeHTML(stormNote)}</div>` : (stormNote ? `<div class="wave-transit-note">${escapeHTML(stormNote.trim())}</div>` : '')}
+        <div class="wave-transit-disclaimer">Observational timing &amp; astronomical tide window — not a flood forecast.</div>
       `;
     } else if (tideCollision?.status === 'OPEN_EBB') {
       variant = 'emerald';
-      titleText = '🟢 Arrival on Open Ebb';
       badgeChips.push({ tone: 'emerald', text: tideCollision.label || '🟢 ARRIVAL ON OPEN EBB' });
       const stormNote = tideCollision.storm_tail_widened
-        ? ` Checked with +${Number(tideCollision.storm_tail_extra_h || 2.5).toFixed(1)}h storm-tail surge buffer.`
+        ? ` Checked with +${stormExtraH.toFixed(1)}h storm-surge buffer.`
         : '';
-      bodyHtml = `<p class="wave-transit-summary">${escapeHTML(tideCollision.detail || 'Active crest arrival avoids upcoming Dunball tide locks.')}${escapeHTML(stormNote)}</p>`;
+      bodyHtml = `
+        <p class="wave-transit-summary">${escapeHTML(tideCollision.detail || 'Incoming crest window falls between Dunball high-tide closures.')}${escapeHTML(stormNote)}</p>
+        <div class="wave-transit-disclaimer">Observational timing &amp; astronomical tide window — not a flood forecast.</div>
+      `;
     } else {
       bodyHtml = `<p class="wave-transit-summary">No upstream flood crest currently in transit toward Dunball Sea Outfall.</p>`;
     }
@@ -3155,6 +3216,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     return '';
   }
 
+  const baseflowBadge = formatWaveBaseflowLabel(groundLabel);
   const badgesHtml = badgeChips.map(b =>
     `<span class="wave-transit-badge wave-transit-badge--${escapeAttr(b.tone)}">${escapeHTML(b.text)}</span>`
   ).join('');
@@ -3163,7 +3225,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     <div class="wave-transit-strip wave-transit--${escapeAttr(variant)}" data-wave-card="${escapeAttr(cardId)}">
       <div class="wave-transit-header">
         <span class="wave-transit-title">${escapeHTML(titleText)}</span>
-        <span class="wave-transit-ground">${escapeHTML(groundLabel)}</span>
+        <span class="wave-transit-ground" title="${escapeAttr(baseflowBadge.tooltip)}">${escapeHTML(baseflowBadge.text)}</span>
       </div>
       ${badgesHtml ? `<div class="wave-transit-badges">${badgesHtml}</div>` : ''}
       <div class="wave-transit-body">${bodyHtml}</div>

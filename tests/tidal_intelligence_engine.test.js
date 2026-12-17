@@ -368,6 +368,24 @@ test('Dunball tide lock: TIDE_LOCKED vs DISCHARGING, non-midnight rolling 24h da
   assert.equal(neapLock.dunball_tide_lock.budget.total_lock_h, 0);
   assert.equal(neapLock.dunball_tide_lock.budget.total_lock_48h, 0);
   assert.equal(neapLock.dunball_tide_lock.budget.gravity_discharge_h, 72);
+
+  // 4. DISCHARGING on a rising tide whose astronomical start just passed (before high water)
+  // must keep tonight's imminent closure in next_lock rather than skipping 12h ahead.
+  const imminentNowMs = Date.parse('2026-12-17T22:39:00Z');
+  const imminentLock = buildTidalIntelligence({
+    nowMs: imminentNowMs,
+    constants: CONSTANTS,
+    series: {
+      '52163': makeFlatSeries(1.01, imminentNowMs - 6 * HOUR_MS, imminentNowMs),
+      E9094: makeFlatSeries(2.16, imminentNowMs - 6 * HOUR_MS, imminentNowMs)
+    }
+  });
+  validateEnvelope(imminentLock, 'DISCHARGING imminent rising-tide closure');
+  assert.equal(imminentLock.dunball_tide_lock.status, 'DISCHARGING');
+  assert.equal(imminentLock.dunball_tide_lock.next_lock.in_progress, false);
+  const nextEndMs = Date.parse(imminentLock.dunball_tide_lock.next_lock.end_at);
+  const firstBudgetEndMs = Date.parse(imminentLock.dunball_tide_lock.budget.tides[0].end_at);
+  assert.ok(Math.abs(nextEndMs - firstBudgetEndMs) <= 60000, 'next_lock must match imminent tonight tide rather than skipping 12h ahead');
 });
 
 test('Dunball tide lock regression: non-periodic rising E9094 cycle never fragments ebb shoulder or drops Day 2 closures while BUILDING_TO_SPRINGS', () => {
