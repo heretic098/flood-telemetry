@@ -822,7 +822,7 @@ export function renderAllRaingaugesInline(rainfallData, zoneFilter = 'all') {
           <h3>${escapeHTML(zoneStats.label || zoneMeta.label || zoneId)}</h3>
           <span class="rainfall-zone-badge ${activeCount > 0 ? 'is-active' : 'is-stale'}">${activeCount}/${zoneStations.length} active</span>
         </div>
-        <div class="rainfall-inspector-stations-grid">
+        <div class="rainfall-inspector-stations-grid is-compact-list">
           ${stationCardsHtml}
         </div>
       </section>

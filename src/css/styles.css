@@ -10151,13 +10151,21 @@ a.sponge-inline-pill:hover {
 
 .rainfall-station-inspector-card.is-compact {
   display: grid;
-  grid-template-columns: minmax(210px, 1.4fr) auto minmax(190px, 1fr) auto;
+  grid-template-columns: minmax(210px, 1.4fr) minmax(220px, 1.5fr) auto auto;
   align-items: center;
   gap: 0.5rem 0.85rem;
   padding: 0.65rem 0.85rem;
   background: rgba(15, 23, 42, 0.84);
   border: 1px solid var(--border-color);
   border-radius: 0.5rem;
+}
+
+.rainfall-station-inspector-card.is-compact > * {
+  min-width: 0;
+}
+
+.rainfall-station-inspector-card.is-compact .rainfall-station-hyetograph-details[open] {
+  grid-column: 1 / -1;
 }
 
 .rainfall-station-inspector-card.is-compact .rainfall-station-top {
@@ -10169,6 +10177,21 @@ a.sponge-inline-pill:hover {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
+}
+
+@media (max-width: 1024px) {
+  .rainfall-station-inspector-card.is-compact {
+    grid-template-columns: minmax(210px, 1fr) auto;
+    align-items: start;
+  }
+
+  .rainfall-station-inspector-card.is-compact .rainfall-station-totals {
+    grid-column: 1 / -1;
+  }
+
+  .rainfall-station-inspector-card.is-compact .rainfall-station-links {
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 767px) {

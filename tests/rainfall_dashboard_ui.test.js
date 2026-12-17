@@ -610,3 +610,20 @@ test('Dedicated Rainfall Tab: adaptive period switcher (24h/7d/30d), request-seq
   assert.ok(!overviewEl.innerHTML.includes('7D Basin Mean'), 'Stale 7d response must not overwrite newer 30d view');
   resetRainfallPageStateForTests();
 });
+
+test('Rainfall gauges drawer uses .is-compact-list container when rendering .is-compact cards', () => {
+  const html = renderAllRaingaugesInline(makeSampleRainfallPayload(), 'all');
+  assert.ok(
+    html.includes('rainfall-inspector-stations-grid is-compact-list'),
+    'Station list container must include is-compact-list to match .rainfall-station-inspector-card.is-compact'
+  );
+  assert.ok(
+    html.includes('rainfall-station-inspector-card is-compact'),
+    'Station cards must include is-compact'
+  );
+  const css = fs.readFileSync(path.resolve('src/css/styles.css'), 'utf8');
+  assert.match(
+    css,
+    /\.rainfall-station-inspector-card\.is-compact\s+\.rainfall-station-hyetograph-details\[open\]\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1/
+  );
+});
