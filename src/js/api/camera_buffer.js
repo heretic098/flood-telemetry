@@ -10,7 +10,7 @@
  * - Circular rolling storage (`/data/camera_buffer/<camera_id>/<timestamp>.jpg`) with atomic temporary writes.
  * - 20-minute deduplication heartbeat ensuring static scenes do not leave forensic blindspots for Phase 2 retroactive queries.
  * - V8 date parsing helpers (`serializeFrameFilename` / `parseFrameFilename`) avoiding NaN comparisons.
- * - Hourly housekeeping enforcing <= 48h retention, stale `.tmp_*` sweep (>10m), and <= 350MB ceiling (280MB low watermark).
+ * - Hourly housekeeping enforcing <= 7d (168h) retention, stale `.tmp_*` sweep (>10m), and <= 2900 MiB (~3.04 GB) ceiling (2600 MiB low watermark) on 4GB `/data` volume.
  * - Strict SSRF defence: HTTPS only, domain allowlist, IP literal rejection, no redirects, 3MB chunked limit, JPEG magic bytes.
  */
 
@@ -296,9 +296,9 @@ export const ALLOWED_DOMAINS = Object.freeze([
 
 export const MAX_METADATA_BYTES = 10 * 1024; // 10 KB cap for HTML snippet
 export const MAX_FRAME_BYTES = 3 * 1024 * 1024; // 3 MB cap for binary JPEG
-export const DEFAULT_RETENTION_MS = 48 * 60 * 60 * 1000; // 48 hours
-export const DEFAULT_MAX_STORAGE_BYTES = 500 * 1024 * 1024; // 500 MB hard ceiling (on 1GB /data volume)
-export const DEFAULT_LOW_WATERMARK_BYTES = 420 * 1024 * 1024; // 420 MB target prune level
+export const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (168 hours)
+export const DEFAULT_MAX_STORAGE_BYTES = 2900 * 1024 * 1024; // 2900 MiB (~3.04 GB) hard ceiling (on 4GB /data volume)
+export const DEFAULT_LOW_WATERMARK_BYTES = 2600 * 1024 * 1024; // 2600 MiB (~2.73 GB) target prune level
 export const DEFAULT_HEARTBEAT_MS = 20 * 60 * 1000; // 20-minute heartbeat
 export const DEFAULT_STEP_INTERVAL_MS = 12 * 1000; // 12-second step interval (25 cams * 12s = 5.0m full cycle)
 export const TMP_FILE_EXPIRY_MS = 10 * 60 * 1000; // 10-minute sweep for stale .tmp_* files
@@ -728,7 +728,7 @@ export class CameraBufferWorker {
         }
       }
 
-      // 2. Prune files exceeding 48h retention
+      // 2. Prune files exceeding retention window (default 7 days)
       const remainingFiles = [];
       for (const item of allFiles) {
         if (now - item.timestampMs > this.retentionMs) {
@@ -738,7 +738,7 @@ export class CameraBufferWorker {
         }
       }
 
-      // 3. Enforce hard disk ceiling (<= 350MB); prune down to low watermark (280MB)
+      // 3. Enforce hard disk ceiling (default 2900 MiB); prune down to low watermark (default 2600 MiB)
       let totalBytes = remainingFiles.reduce((acc, f) => acc + f.size, 0);
       if (totalBytes > this.maxStorageBytes) {
         remainingFiles.sort((a, b) => a.timestampMs - b.timestampMs); // oldest first

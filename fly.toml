@@ -22,7 +22,7 @@ primary_region = 'lhr'
 [mounts]
   source = 'somerset_telemetry_data'
   destination = '/data'
-  initial_size = '1gb'
+  initial_size = '4gb'
 
 [http_service]
   internal_port = 8080

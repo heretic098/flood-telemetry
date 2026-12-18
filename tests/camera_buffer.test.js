@@ -9,7 +9,7 @@
  * - Paced round-robin rotation and concurrency lock.
  * - Filename caching and 20-minute heartbeat write.
  * - V8 date parsing helpers (serializeFrameFilename & parseFrameFilename).
- * - Hourly housekeeping (48h retention prune, 350MB hard ceiling, stale .tmp_* sweep).
+ * - Hourly housekeeping (7d default retention prune, explicit 48h/cap ceiling, stale .tmp_* sweep).
  * - Retroactive nearest-frame lookup with tolerance bounds.
  */
 
@@ -28,6 +28,9 @@ import {
   computeBufferHash,
   resolveLatestCameraImageUrl,
   fetchWebcamImageSecure,
+  DEFAULT_RETENTION_MS,
+  DEFAULT_MAX_STORAGE_BYTES,
+  DEFAULT_LOW_WATERMARK_BYTES,
   CameraBufferWorker
 } from '../src/js/api/camera_buffer.js';
 
@@ -355,6 +358,36 @@ test('Retroactive Query: getFrameNearestTo finds frame within 20m tolerance', ()
 
     // Security check: Path traversal attempt
     assert.throws(() => worker.getFrameNearestTo('../etc/passwd', '2026-11-09T14:00:00.000Z'), /Security Violation/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Default 7-day Retention & 4GB-Volume Ceilings: Keeps 50h frames and prunes >7d frames', () => {
+  assert.equal(DEFAULT_RETENTION_MS, 7 * 24 * 60 * 60 * 1000, 'Default retention must be 7 days (168h)');
+  assert.equal(DEFAULT_MAX_STORAGE_BYTES, 2900 * 1024 * 1024, 'Default storage ceiling must leave ~1GB headroom on 4GB /data volume');
+  assert.equal(DEFAULT_LOW_WATERMARK_BYTES, 2600 * 1024 * 1024, 'Default low watermark must sit cleanly below ceiling');
+  assert.ok(DEFAULT_LOW_WATERMARK_BYTES < DEFAULT_MAX_STORAGE_BYTES);
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cam_7day_test_'));
+  try {
+    const camDir = path.join(tempDir, 'dunball_northern_flap');
+    fs.mkdirSync(camDir, { recursive: true });
+
+    const now = Date.now();
+    const validJpeg = createMockJpegBuffer('SEVEN_DAY_FRAME');
+    const kept50hName = serializeFrameFilename(new Date(now - 50 * 60 * 60 * 1000).toISOString());
+    const pruned170hName = serializeFrameFilename(new Date(now - 170 * 60 * 60 * 1000).toISOString());
+
+    fs.writeFileSync(path.join(camDir, kept50hName), validJpeg);
+    fs.writeFileSync(path.join(camDir, pruned170hName), validJpeg);
+
+    const worker = new CameraBufferWorker({ baseDir: tempDir });
+    worker.runHousekeeping();
+
+    const remaining = fs.readdirSync(camDir);
+    assert.ok(remaining.includes(kept50hName), '50h-old frame must be retained under 7-day default');
+    assert.ok(!remaining.includes(pruned170hName), '170h-old (>7d) frame must be pruned under 7-day default');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
