@@ -5634,7 +5634,8 @@ export const TRAJECTORY_ENGINE_CONSTANTS = Object.freeze({
   PERSISTENCE_SLOTS: 4,
   FLUVIAL_RATE_DEADBAND_CM_HR: 1.0,
   FLUVIAL_INFLECTION_DEADBAND_CM_HR: 1.0,
-  RUNWAY_MAX_HOURS: 36,
+  RUNWAY_MAX_HOURS: 12,
+  RUNWAY_DECEL_MAX_CLEARANCE_M: 0.60,
   CLYSE_HEADROOM_WARN_M: 0.30,
   CLYSE_HEADROOM_SHRINK_CM_HR: -1.0
 });
@@ -5717,7 +5718,7 @@ export function getStationRunwayTargets(stationId, registry = STATION_REGISTRY) 
     );
   } else if (stationId === '52120') {
     targets.push(
-      { threshold: HYDRO_THRESHOLDS.HUISH_EPISCOPI.RIVER_CUTOFF_MAOD, label: '8.20m pump cut-off' },
+      { threshold: HYDRO_THRESHOLDS.HUISH_EPISCOPI.RIVER_CUTOFF_MAOD, label: 'pump cut-off' },
       { threshold: HYDRO_THRESHOLDS.HUISH_EPISCOPI.ALERT_MAOD, label: 'Flood Alert' }
     );
   } else if (stationId === '52118') {
@@ -5737,7 +5738,7 @@ export function getStationRunwayTargets(stationId, registry = STATION_REGISTRY) 
     );
   } else if (stationId === '52157') {
     targets.push(
-      { threshold: reg.alert_level_mAOD, label: 'In-channel alert' },
+      { threshold: reg.alert_level_mAOD, label: 'High channel flow' },
       { threshold: reg.ksd_conveyance_mAOD, label: 'Tilting weirs' },
       { threshold: reg.crest_elevation_mAOD, label: 'Beer Wall crest' }
     );
@@ -6130,7 +6131,10 @@ export function computeTrajectoryMetrics(readings, options = {}) {
           regime = 'RISING_ACCELERATING';
           shortLabel = 'Climbing faster';
           label = `↗ ${rateStr} cm/h • Climbing faster`;
-          badgeTone = 'amber';
+          const isBeerWallBelowWeirs = stationId === '52157'
+            && currentStageMAOD !== null
+            && currentStageMAOD < (reg?.ksd_conveyance_mAOD ?? HYDRO_THRESHOLDS.BEERWALL.KSD_CONVEYANCE_MAOD);
+          badgeTone = isBeerWallBelowWeirs ? 'amber_slate' : 'amber';
         } else if (inflectionCmPerHr !== null && inflectionCmPerHr <= -iDb) {
           regime = 'RISING_DECELERATING';
           shortLabel = 'Still rising, climb slowing';
@@ -6189,13 +6193,22 @@ export function computeTrajectoryMetrics(readings, options = {}) {
     regime === 'RISING_DECELERATING' ||
     regime === 'RISING_STEADY'
   );
-  const runway = allowRunway
+  let runway = allowRunway
     ? computeBoundedRunway(stationId, currentCompareStage, rateCmPerHr, {
         suppressed: false,
         minRiseRateCmHr: minRiseRate,
         registry
       })
     : null;
+  if (
+    !isPumped &&
+    regime === 'RISING_DECELERATING' &&
+    runway &&
+    typeof runway.clearance_m === 'number' &&
+    runway.clearance_m > TRAJECTORY_ENGINE_CONSTANTS.RUNWAY_DECEL_MAX_CLEARANCE_M
+  ) {
+    runway = null;
+  }
   const observedDrawdownBand = (!isSawtooth && !isRel)
     ? lookupObservedDrawdownBand(stationId, currentStageMAOD, rateCmPerHr)
     : null;
@@ -8809,8 +8822,11 @@ export const HYDROGRAPH_PRECURSOR_THRESHOLDS = Object.freeze({
   STATION_MIN_RISE_6H_M: Object.freeze({
     '52108': 0.15
   }),
-  RAPID_SURGE_MIN_MARGIN_FRAC: 0.35,
+  RAPID_SURGE_MIN_MARGIN_FRAC: 0.50,
+  RAPID_SURGE_MAX_HEADROOM_M: 1.25,
+  RAPID_SURGE_HIGH_MARGIN_OVERRIDE_FRAC: 0.65,
   HIGH_MARGIN_FRAC: 0.75,
+  HIGH_MARGIN_MIN_RATE_1H_MH: -0.01,
   MAX_PRECURSOR_AGE_HOURS: 6
 });
 
@@ -8997,14 +9013,19 @@ export function evaluateHydrographPrecursors(measures, options = {}) {
     const minRise6h = HYDROGRAPH_PRECURSOR_THRESHOLDS.STATION_MIN_RISE_6H_M[reg.id]
       ?? HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_RISE_6H_M;
 
+    const headroomRaw = alert - latest.stage;
+    const headroomOk = headroomRaw <= HYDROGRAPH_PRECURSOR_THRESHOLDS.RAPID_SURGE_MAX_HEADROOM_M
+      || marginFrac >= HYDROGRAPH_PRECURSOR_THRESHOLDS.RAPID_SURGE_HIGH_MARGIN_OVERRIDE_FRAC;
     const isRapidSurge = (
       consec >= HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_CONSECUTIVE_RISING_STEPS
       && rate3h !== null && rate3h >= HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_RATE_3H_MH
       && rate1h !== null && rate1h > HYDROGRAPH_PRECURSOR_THRESHOLDS.MIN_RATE_1H_MH
       && rise6h !== null && rise6h >= minRise6h
       && marginFrac >= HYDROGRAPH_PRECURSOR_THRESHOLDS.RAPID_SURGE_MIN_MARGIN_FRAC
+      && headroomOk
     );
-    const isHighMargin = marginFrac >= HYDROGRAPH_PRECURSOR_THRESHOLDS.HIGH_MARGIN_FRAC;
+    const isNotActivelyReceding = rate1h === null || rate1h > HYDROGRAPH_PRECURSOR_THRESHOLDS.HIGH_MARGIN_MIN_RATE_1H_MH;
+    const isHighMargin = marginFrac >= HYDROGRAPH_PRECURSOR_THRESHOLDS.HIGH_MARGIN_FRAC && isNotActivelyReceding;
 
     if (!isRapidSurge && !isHighMargin) continue;
 
@@ -9728,13 +9749,25 @@ export function detectCausalTurnaround(cleanAsc, stationId, options = {}) {
 
     if (awaitingNewWave) {
       if (cur.value < troughSinceConfirm) troughSinceConfirm = cur.value;
-      if (cur.value > latestConfirmed.peak_raw || (cur.value - troughSinceConfirm) >= minRise24h) {
+      if (cur.value > latestConfirmed.peak_raw) {
+        // New wave has climbed past the prior confirmed peak — clear stale crest until it peaks
+        latestConfirmed = null;
         awaitingNewWave = false;
         candPeak = cur;
         consecNonRising = 0;
+        continue;
+      } else if ((cur.value - troughSinceConfirm) >= minRise24h) {
+        awaitingNewWave = false;
+        candPeak = cur;
+        consecNonRising = 0;
+        continue;
       } else {
         continue;
       }
+    }
+
+    if (latestConfirmed && cur.value > latestConfirmed.peak_raw) {
+      latestConfirmed = null;
     }
 
     if (cur.value > candPeak.value) {
@@ -9972,12 +10005,25 @@ export function evaluateLangportConvergence(sanitizedByStation, nowMs = Date.now
     if (id === '52153') return 'Isle (52153)';
     return id;
   });
+  const highStageArms = qualifyingArms.filter((id) => {
+    const det = armDetails[id];
+    const reg = STATION_REGISTRY[id];
+    if (!det || typeof det.latest_stage_mAOD !== 'number' || !reg) return false;
+    const upper = id === '52120'
+      ? HYDRO_THRESHOLDS.HUISH_EPISCOPI.RIVER_CUTOFF_MAOD
+      : reg.alert_level_mAOD;
+    const base = reg.fallback_stage_mAOD ?? reg.typical_low_mAOD ?? WAVE_LAG_P65_BASELINES[id];
+    if (typeof upper !== 'number' || typeof base !== 'number' || (upper - base) <= 0.1) return false;
+    return ((det.latest_stage_mAOD - base) / (upper - base)) >= 0.70;
+  });
+  const highStage = highStageArms.length > 0;
   const label = active
-    ? `🔀 ${armCount}-ARM CONVERGENCE AT LANGPORT (${armNames.join(' + ')} rising)`
+    ? `🔀 ${armCount}-Arm ${highStage ? 'Convergence' : 'Confluence'} Watch (${armNames.join(' + ')} rising)`
     : null;
 
   return {
     active,
+    high_stage: highStage,
     arm_count: armCount,
     code,
     label,
@@ -10157,9 +10203,11 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
     };
   }
 
-  // Test transits heading into trunk / estuary (prioritize downstream spine transits, or any active transit)
+  // Test only estuary-draining trunk transits heading toward the lower Parrett/KSD outfall
+  // (exclude upper-catchment reaches 52108->52109 and 52116->52119)
+  const ESTUARY_TRUNK_PAIRS = new Set(['52119->52233', '52162->52118']);
   const relevantTransits = activeTransits.filter(
-    t => t && t.arrival_window_start_at && t.arrival_window_end_at &&
+    t => t && ESTUARY_TRUNK_PAIRS.has(t.pair_id) && t.arrival_window_start_at && t.arrival_window_end_at &&
       Date.parse(t.arrival_window_end_at) >= nowMs - 2 * 3600000
   );
 
@@ -10175,6 +10223,8 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
     };
   }
 
+  const weatherAddedH = Number(budget?.weather_added_lock_h ?? 0);
+  const lockElevated = stormTailWidened || (Number.isFinite(weatherAddedH) && weatherAddedH > 0);
   const collisions = [];
   const openEbbTransits = [];
 
@@ -10182,6 +10232,12 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
     const arrStartMs = Date.parse(tr.arrival_window_start_at);
     const arrEndMs = Date.parse(tr.arrival_window_end_at);
     if (!Number.isFinite(arrStartMs) || !Number.isFinite(arrEndMs)) continue;
+
+    // Require either elevated tidal lock pressure or a non-lowest-band upstream wave so routine
+    // low-flow ripples overlapping an ordinary semi-diurnal tide do not trigger COLLISION.
+    const primaryPct = tr.archive_context?.primary_pct;
+    const isWaveElevated = Number.isFinite(primaryPct) ? primaryPct >= 50 : true;
+    if (!lockElevated && !isWaveElevated) continue;
 
     let overlappingTide = null;
     let stormTailOnlyOverlap = false;
@@ -10242,12 +10298,24 @@ export function evaluateTideLockCollision(activeTransits, tidalIntelligence, now
       : '';
     return {
       status: 'COLLISION',
-      label: '🕒 SURGE × TIDE-LOCK COLLISION',
+      label: '🕒 Crest × Tide-Lock Overlap',
       collisions,
       open_ebb_transits: openEbbTransits,
       storm_tail_widened: stormTailWidened,
       storm_tail_extra_h: stormTailExtraH,
       detail: `Incoming ${reachLabel} crest window overlaps Dunball high-tide closure${stormNote}. Outflow pauses while the estuary doors are closed.`
+    };
+  }
+
+  if (openEbbTransits.length === 0) {
+    return {
+      status: 'NONE',
+      label: null,
+      collisions: [],
+      open_ebb_transits: [],
+      storm_tail_widened: stormTailWidened,
+      storm_tail_extra_h: stormTailExtraH,
+      detail: null
     };
   }
 
@@ -10608,7 +10676,14 @@ export function evaluateWaveLag(measures = {}, options = {}) {
       const gate = pairDef.bore_gate;
       const downStage = downStats.latestStage;
       const upRise = Math.max(upStats.rise24h ?? 0, turnaround?.rise_24h_m ?? 0);
-      if (downStage !== null && downStage < gate.suppress_downstream_below_mAOD && upRise < gate.required_upstream_rise_m) {
+      const minPeakMAOD = gate.min_peak_mAOD
+        ?? registry[upId]?.typical_low_mAOD
+        ?? HYDRO_THRESHOLDS[upId]?.TYPICAL_LOW_MAOD
+        ?? null;
+      if (turnaround && minPeakMAOD !== null && turnaround.peak_mAOD < minPeakMAOD) {
+        boreGateSuppressed = true;
+        boreGateReason = `Suppressed by Bathpool minimum-peak gate: ${upId} peak (${turnaround.peak_mAOD.toFixed(2)}m) < ${minPeakMAOD.toFixed(2)}m AOD typical low.`;
+      } else if (downStage !== null && downStage < gate.suppress_downstream_below_mAOD && upRise < gate.required_upstream_rise_m) {
         boreGateSuppressed = true;
         boreGateReason = `Suppressed by Bathpool bore-filter gate: 52118 (${downStage.toFixed(2)}m) < ${gate.suppress_downstream_below_mAOD.toFixed(2)}m AOD without >= ${gate.required_upstream_rise_m.toFixed(2)}m rise at 52162 (rise ${upRise.toFixed(2)}m).`;
       }

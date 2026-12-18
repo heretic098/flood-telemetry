@@ -161,11 +161,24 @@ test('Bathpool bore-filter gate suppresses 52118 < 6.10m ripples unless 52162 ro
   assert.equal(suppressedEval.spines['52162->52118'].in_transit, false);
   assert.equal(suppressedEval.spines['52162->52118'].bore_gate_suppressed, true);
 
-  // Now 52162 rises 0.75m (>= 0.20m) from 7.80 (>= P65 7.69m) -> passes bore gate & selects high-baseflow window
-  const surge52162 = [
+  // Sub-typical-low 52162 peak (8.35m < 8.50m typical_low) is suppressed even when rise >= 0.20m
+  const lowPeak52162 = [
     ...Array(16).fill(7.80),
     ...makeRamp(7.80, 8.35, 12),
     8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15, 8.13, 8.11
+  ];
+  const lowPeakEval = evaluateWaveLag({
+    [STATION_REGISTRY['52162'].measure_id]: makeSeries(nowMs, lowPeak52162),
+    [STATION_REGISTRY['52118'].measure_id]: makeSeries(nowMs, low52118)
+  }, { nowMs, readingsAreMAOD: true });
+  assert.equal(lowPeakEval.spines['52162->52118'].bore_gate_suppressed, true);
+  assert.equal(lowPeakEval.spines['52162->52118'].in_transit, false);
+
+  // Now 52162 rises 0.80m (>= 0.20m) from 7.80 (>= P65 7.69m) to 8.60m (>= 8.50m typical_low) -> passes bore gate & selects high-baseflow window
+  const surge52162 = [
+    ...Array(16).fill(7.80),
+    ...makeRamp(7.80, 8.60, 12),
+    8.58, 8.56, 8.54, 8.52, 8.50, 8.48, 8.46, 8.44, 8.42, 8.40, 8.38, 8.36
   ];
   const passEval = evaluateWaveLag({
     [STATION_REGISTRY['52162'].measure_id]: makeSeries(nowMs, surge52162),
@@ -278,14 +291,15 @@ test('Langport Multi-Arm Convergence distinguishes 2-ARM vs 3-ARM and blocks gli
   assert.equal(twoArm.active, true);
   assert.equal(twoArm.arm_count, 2);
   assert.equal(twoArm.code, '2-ARM_CONVERGENCE');
-  assert.match(twoArm.label, /2-ARM CONVERGENCE/);
+  assert.match(twoArm.label, /2-Arm Confluence Watch/);
 
   const rising52153 = sanitizeWaveLagSeries(makeSeries(nowMs, [...Array(12).fill(6.95), ...makeRamp(6.95, 7.40, 14)]), '52153', { nowMs, readingsAreMAOD: true });
   const threeArm = evaluateLangportConvergence({ '52119': s52119, '52120': s52120, '52153': rising52153 }, nowMs);
   assert.equal(threeArm.active, true);
   assert.equal(threeArm.arm_count, 3);
   assert.equal(threeArm.code, '3-ARM_CONVERGENCE');
-  assert.match(threeArm.label, /3-ARM CONVERGENCE/);
+  assert.equal(threeArm.high_stage, false);
+  assert.match(threeArm.label, /3-Arm Confluence Watch/);
 
   // Inject dropout < 6.13m into 52153 within 12h -> anti-glitch strips 52153 back to 2-ARM
   const glitched52153Vals = [...Array(12).fill(6.95), 5.90, ...makeRamp(6.95, 7.40, 13)];
@@ -339,7 +353,23 @@ test('#25 Dunball Tide-Lock Collision detects COLLISION, OPEN_EBB, and +2.5h sto
   };
   const col = evaluateTideLockCollision(transit, collisionTidal, nowMs);
   assert.equal(col.status, 'COLLISION');
-  assert.match(col.label, /SURGE × TIDE-LOCK COLLISION/);
+  assert.match(col.label, /Crest × Tide-Lock Overlap/);
+
+  // Upper-catchment pairs (e.g. 52116->52119) are excluded from Dunball tide-lock collision checks
+  const upperCol = evaluateTideLockCollision([{
+    ...transit[0],
+    pair_id: '52116->52119',
+    upstream_id: '52116',
+    downstream_id: '52119'
+  }], collisionTidal, nowMs);
+  assert.equal(upperCol.status, 'NONE');
+
+  // Low-band upstream wave (<50% primary_pct) without storm-tail or weather-added lock must NOT emit COLLISION
+  const lowBandCol = evaluateTideLockCollision([{
+    ...transit[0],
+    archive_context: { primary_pct: 26 }
+  }], collisionTidal, nowMs);
+  assert.equal(lowBandCol.status, 'NONE');
 
   const openEbbTidal = {
     dunball_tide_lock: {
@@ -570,8 +600,8 @@ test('Dashboard and Inspector UI renderers obey Ground copy, no Sponge, no mini-
   const nowMs = Date.parse('2026-11-19T18:00:00.000Z');
   const surge52162 = [
     ...Array(16).fill(7.60),
-    ...makeRamp(7.60, 8.35, 12),
-    8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15
+    ...makeRamp(7.60, 8.60, 12),
+    8.58, 8.56, 8.54, 8.52, 8.50, 8.48, 8.46, 8.44, 8.42, 8.40
   ];
   const waveLag = evaluateWaveLag({
     [STATION_REGISTRY['52162'].measure_id]: makeSeries(nowMs, surge52162),
@@ -610,7 +640,11 @@ test('Dashboard and Inspector UI renderers obey Ground copy, no Sponge, no mini-
     assert.doesNotMatch(html, /cumec|m³\/s/i);
   }
   assert.match(renderWaveTransitCardHtml(waveLag, 'card-52118'), /not a flood forecast/);
-  assert.match(renderWaveTransitCardHtml(waveLag, 'card-52120'), /3-ARM CONVERGENCE/);
+  const card52120Html = renderWaveTransitCardHtml(waveLag, 'card-52120');
+  assert.match(card52120Html, /3-Arm (Confluence|Convergence) Watch/);
+  assert.doesNotMatch(card52120Html, /wave-transit-badge--rose/, 'Advisory convergence must never use Zone-3 rose-red badge');
+  const card52233Html = renderWaveTransitCardHtml(waveLag, 'card-52233');
+  assert.doesNotMatch(card52233Html, /Tide-Lock Overlap/, 'Sowy/Parrett card must not display Tone-only tide-lock overlap badge');
 
   const card52118Insp = renderInspectorWaveTransitCard('52118', waveLag);
   assert.match(card52118Insp, /id="node-wave-transit-card"/);
@@ -621,6 +655,9 @@ test('Dashboard and Inspector UI renderers obey Ground copy, no Sponge, no mini-
 
   const card52233Steady = renderInspectorWaveTransitCard('52233', waveLag);
   assert.doesNotMatch(card52233Steady, /52119->52233|52119-&gt;52233/);
+  assert.doesNotMatch(card52233Steady, /Tide-Lock (Overlap|Collision)/, 'Inspector 52233 must not show Tone-only overlap badge');
+  assert.doesNotMatch(renderInspectorWaveTransitCard('52120', waveLag), /wave-transit-badge--rose/, 'Inspector 52120 must not emit Zone-3 rose badge');
+  assert.doesNotMatch(renderInspectorWaveTransitCard('52153', waveLag), /wave-transit-badge--rose/, 'Inspector 52153 must not emit Zone-3 rose badge');
 
   const card52125Insp = renderInspectorWaveTransitCard('52125', waveLag);
   assert.match(card52125Insp, /UNSURVEYED_LAG/);
@@ -632,8 +669,8 @@ test('Stale upstream (>6h) pauses live transit countdown and Parrett relief fall
   const staleRefMs = nowMs - 8 * 3600000;
   const surge52162 = [
     ...Array(16).fill(7.60),
-    ...makeRamp(7.60, 8.35, 12),
-    8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15
+    ...makeRamp(7.60, 8.60, 12),
+    8.58, 8.56, 8.54, 8.52, 8.50, 8.48, 8.46, 8.44, 8.42, 8.40
   ];
   const staleSeries = makeSeries(staleRefMs, surge52162);
   const sStale = sanitizeWaveLagSeries(staleSeries, '52162', { nowMs, readingsAreMAOD: true });
@@ -686,8 +723,8 @@ test('Hermetic /api/status & /api/topology parity for wave_lag ([RULE-PAR-01])',
   // Seed 52162->52118 surge (mAOD) and 52119 (mASD) -> 52120 (mASD) into isolated DB
   const surge52162 = [
     ...Array(16).fill(7.60),
-    ...makeRamp(7.60, 8.35, 12),
-    8.33, 8.31, 8.29, 8.27, 8.25, 8.23, 8.21, 8.19, 8.17, 8.15
+    ...makeRamp(7.60, 8.60, 12),
+    8.58, 8.56, 8.54, 8.52, 8.50, 8.48, 8.46, 8.44, 8.42, 8.40
   ];
   const m52162 = STATION_REGISTRY['52162'].measure_id;
   const s52162 = makeSeries(nowMs, surge52162);

@@ -539,23 +539,30 @@ function getLatestStationMetrics(measures, stationId, nowMs) {
     return { stale: true, stage: null, rate1h: null, marginFrac: null, alert: reg.alert_level_mAOD ?? null };
   }
   const latest = san.cleanAsc[san.cleanAsc.length - 1];
+  const latestStage = latest?.value ?? latest?.stage;
+  if (typeof latestStage !== 'number' || !Number.isFinite(latestStage)) {
+    return { stale: true, stage: null, rate1h: null, marginFrac: null, alert: reg.alert_level_mAOD ?? null };
+  }
   const ageHours = (nowMs - latest.ms) / 3600000;
   const stale = ageHours > 6.0;
   const alert = reg.alert_level_mAOD ?? null;
   const base = reg.fallback_stage_mAOD ?? reg.typical_low_mAOD ?? reg.baseline_invert_mAOD ?? null;
   const span = (typeof alert === 'number' && typeof base === 'number') ? alert - base : null;
-  const marginFrac = (span && span > 0.1) ? (latest.stage - base) / span : null;
+  const marginFrac = (span && span > 0.1) ? (latestStage - base) / span : null;
 
   let rate1h = null;
   for (let i = san.cleanAsc.length - 2; i >= 0; i--) {
     const dtH = (latest.ms - san.cleanAsc[i].ms) / 3600000;
     if (dtH >= 0.5 && dtH <= 1.5) {
-      rate1h = (latest.stage - san.cleanAsc[i].stage) / dtH;
+      const prevStage = san.cleanAsc[i]?.value ?? san.cleanAsc[i]?.stage;
+      if (typeof prevStage === 'number' && Number.isFinite(prevStage)) {
+        rate1h = (latestStage - prevStage) / dtH;
+      }
       break;
     }
   }
 
-  return { stale, stage: latest.stage, rate1h, marginFrac, alert, latestIso: latest.iso };
+  return { stale, stage: latestStage, rate1h, marginFrac, alert, latestIso: latest.dateTime ?? latest.iso };
 }
 
 /**
@@ -708,8 +715,10 @@ export function evaluatePrecursorEpisodes(db, inputs = {}) {
       }
     } else if (state && state.is_active) {
       const metrics = getLatestStationMetrics(measures, stationId, nowMs);
-      const isAlertCrossed = typeof metrics.stage === 'number' && typeof metrics.alert === 'number' && metrics.stage >= metrics.alert;
-      const isSubsided = metrics.marginFrac !== null && (metrics.marginFrac < 0.30 || (metrics.rate1h !== null && metrics.rate1h <= 0));
+      const isAlertCrossed = Number.isFinite(metrics.stage) && Number.isFinite(metrics.alert) && metrics.stage >= metrics.alert;
+      const isSubsided = Number.isFinite(metrics.marginFrac) && (
+        metrics.marginFrac < 0.30 || (Number.isFinite(metrics.rate1h) && metrics.rate1h <= 0)
+      );
       const shouldIncrementClear = metrics.stale || isAlertCrossed || isSubsided || Object.keys(measures).length === 0;
 
       if (shouldIncrementClear) {
@@ -1928,15 +1937,16 @@ export function evaluateP65BaseflowEpisodes(db, inputs = {}) {
     }
     if (!continuous) continue;
 
-    const allAbove = tail4.every((pt) => pt.stage >= p65 + 0.05);
-    const allBelow = tail4.every((pt) => pt.stage < p65 - 0.05);
+    const valOf = (pt) => pt?.value ?? pt?.stage;
+    const allAbove = tail4.every((pt) => Number.isFinite(valOf(pt)) && valOf(pt) >= p65 + 0.05);
+    const allBelow = tail4.every((pt) => Number.isFinite(valOf(pt)) && valOf(pt) < p65 - 0.05);
     if (!allAbove && !allBelow) continue;
 
     const targetState = allAbove ? 'ABOVE_P65' : 'BELOW_P65';
     const episodeKey = `context:p65_baseflow:${stationId}`;
     const catchmentId = resolveStationCatchmentId(stationId) || 'somerset';
     const state = getEpisodeState(db, episodeKey);
-    const latestStage = tail4[3].stage;
+    const latestStage = valOf(tail4[3]);
 
     if (!state) {
       if (targetState === 'ABOVE_P65') {

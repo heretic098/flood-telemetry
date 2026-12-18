@@ -139,17 +139,55 @@ test('Pumped basin 4-slot persistence detects sustained flood acceleration and c
   assert.match(trajDecel.label, /Still rising, climb slowing/);
 });
 
-test('Bounded runway strictly hides >=36h and never displays forecast claims [RULE-HUM-01]', () => {
-  // Stage 6.60m rising slowly at +0.6 cm/h -> 0.75m below 7.35m Athelney crest -> 125h (>= 36h) -> null!
+test('Bounded runway strictly hides >=12h and never displays forecast claims [RULE-HUM-01]', () => {
+  // Stage 6.60m rising slowly at +0.6 cm/h -> 0.75m below 7.35m Athelney crest -> 125h (>= 12h) -> null!
   const slowRunway = computeBoundedRunway('52127', 6.60, 0.6);
   assert.equal(slowRunway, null);
 
-  // Stage 7.00m rising at +2.0 cm/h -> 0.35m below 7.35m -> 17.5h (< 36h) -> shown!
-  const activeRunway = computeBoundedRunway('52127', 7.00, 2.0);
+  // Stage 7.00m rising at +2.0 cm/h -> 0.35m below 7.35m -> 17.5h (>= 12h) -> null!
+  const midRunway = computeBoundedRunway('52127', 7.00, 2.0);
+  assert.equal(midRunway, null);
+
+  // Stage 7.00m rising at +5.0 cm/h -> 0.35m below 7.35m -> 7.0h (< 12h) -> shown!
+  const activeRunway = computeBoundedRunway('52127', 7.00, 5.0);
   assert.ok(activeRunway !== null);
-  assert.equal(activeRunway.hours, 17.5);
+  assert.equal(activeRunway.hours, 7.0);
   assert.equal(activeRunway.target_mAOD, 7.35);
   assert.equal(activeRunway.is_rate_estimate, true);
+
+  // Huish 52120 does not duplicate 8.20m in label
+  const huishRunway = computeBoundedRunway('52120', 7.90, 5.0);
+  assert.ok(huishRunway !== null);
+  assert.match(huishRunway.label, /to pump cut-off \(8\.20m\)/);
+  assert.doesNotMatch(huishRunway.label, /8\.20m pump cut-off \(8\.20m\)/);
+
+  // Beer Wall 52157 uses High channel flow label (not In-channel alert) and amber_slate below 6.00m
+  const bwVals = [
+    ...Array.from({ length: 12 }, () => 3.20),
+    3.24, 3.30, 3.38, 3.48
+  ];
+  const bwReadings = make15MinSeries('2026-12-18T12:00:00Z', bwVals);
+  const bwTraj = computeTrajectoryMetrics(bwReadings, {
+    stationId: '52157',
+    nowMs: Date.parse(bwReadings[0].dateTime)
+  });
+  assert.equal(bwTraj.regime, 'RISING_ACCELERATING');
+  assert.equal(bwTraj.badge_tone, 'amber_slate');
+  assert.ok(bwTraj.runway !== null);
+  assert.equal(bwTraj.runway.target_label, 'High channel flow');
+
+  // Open fluvial gauge decelerating far below alert (>0.60m) suppresses linear runway even when <12h
+  const decelVals = [
+    ...Array.from({ length: 8 }, (_, i) => 5.60 + i * 0.08),
+    6.20, 6.22, 6.24, 6.26
+  ];
+  const decelReadings = make15MinSeries('2026-12-18T12:00:00Z', decelVals);
+  const decelTraj = computeTrajectoryMetrics(decelReadings, {
+    stationId: '52118',
+    nowMs: Date.parse(decelReadings[0].dateTime)
+  });
+  assert.equal(decelTraj.regime, 'RISING_DECELERATING');
+  assert.equal(decelTraj.runway, null);
 });
 
 test('Observed drawdown bands attach when falling <= -0.2 cm/h without sawtooth cycling', () => {
@@ -257,7 +295,7 @@ test('API contract parity: evaluateTopologyNetwork and computeAllStationTrajecto
 });
 
 test('Overview trajectory pill builders triple-encode active states and suppress frozen sensors', () => {
-  const vals = Array.from({ length: 72 }, (_, i) => (i < 48 ? 6.20 + i * 0.0025 : 6.32 + (i - 47) * 0.0075));
+  const vals = Array.from({ length: 72 }, (_, i) => (i < 48 ? 6.70 + i * 0.0025 : 6.82 + (i - 47) * 0.0075));
   const accelReadings = make15MinSeries('2026-01-24T00:00:00Z', vals);
   const traj = computeTrajectoryMetrics(accelReadings, {
     stationId: '52127',

@@ -37,6 +37,17 @@ export const PLAIN_ENGLISH_STATE_LABELS = Object.freeze({
   ALERT: 'Flood alert level'
 });
 
+const LEADING_INDICATOR_STATE_LABELS = Object.freeze({
+  RAPID_PRE_ALERT_SURGE: 'Rapid pre-alert rise',
+  HIGH_PRE_ALERT_MARGIN: 'High pre-alert level',
+  RAPID_SURGE_AND_HIGH_MARGIN: 'Rising near alert',
+  IN_TRANSIT: 'Wave in transit',
+  COLLISION: 'Tide-lock overlap',
+  SUBSIDED: 'Subsided',
+  WINDOW_ELAPSED: 'Window passed',
+  CREST_ARRIVED: 'Crest arrived'
+});
+
 const RANGE_WINDOWS_MS = Object.freeze({
   '24h': 48 * 3600 * 1000, // 48h grace window on default 24h view
   '7d': 7 * 24 * 3600 * 1000,
@@ -60,6 +71,9 @@ export function formatPlainEnglishState(state, assetType = '') {
   const upperKey = raw.toUpperCase();
   if (Object.hasOwn(PLAIN_ENGLISH_STATE_LABELS, upperKey)) {
     return PLAIN_ENGLISH_STATE_LABELS[upperKey];
+  }
+  if (Object.hasOwn(LEADING_INDICATOR_STATE_LABELS, upperKey)) {
+    return LEADING_INDICATOR_STATE_LABELS[upperKey];
   }
 
   // Safe sentence-case fallback — never emit raw SCREAMING_SNAKE_CASE

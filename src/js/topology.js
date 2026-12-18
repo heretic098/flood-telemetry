@@ -3327,7 +3327,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
     if (spines[tideTransitKey]?.ground_label) groundLabel = spines[tideTransitKey].ground_label;
     if (tideCollision?.status === 'COLLISION') {
       variant = 'tide';
-      badges.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
+      badges.push({ tone: 'tide', text: tideCollision.label || '🕒 Crest × Tide-Lock Overlap' });
       const primary = tideCollision.collisions?.[0];
       const tideClock = primary ? formatWaveClockUK(primary.tide_start_at, primary.tide_end_at) : null;
       const stormExtraH = Number.isFinite(Number(tideCollision.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
@@ -3372,14 +3372,19 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
       badges.push({ tone: 'amber', text: '🔄 Second Wave Reloading Upstream' });
     }
     if ((nodeId === '52233' || nodeId === '52120') && convergence?.active) {
-      if (variant === 'muted') variant = 'amber';
-      badges.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
+      const convTone = (convergence.high_stage && convergence.arm_count >= 3) ? 'amber' : 'sky';
+      if (variant === 'muted') variant = convTone;
+      badges.push({ tone: convTone, text: convergence.label });
     }
-    if (nodeId === '52233' && tideCollision?.status === 'COLLISION') {
-      badges.push({ tone: 'tide', text: '🕒 Surge × Tide-Lock Collision' });
+    const hasParrettCollision = nodeId === '52233'
+      && tideCollision?.status === 'COLLISION'
+      && Array.isArray(tideCollision.collisions)
+      && tideCollision.collisions.some(c => c && c.pair_id === '52119->52233');
+    if (hasParrettCollision) {
+      badges.push({ tone: 'tide', text: '🕒 Crest × Tide-Lock Overlap' });
     }
 
-    if (spine?.in_transit || spine?.crest_detected) {
+    if (spine?.in_transit) {
       if (variant === 'muted') variant = 'sky';
       const upShort = (spine.upstream_name || spine.upstream_id || '').split(/[(/]/)[0].trim();
       const downShort = (spine.downstream_name || spine.downstream_id || '').split(/[(/]/)[0].trim();
@@ -3407,7 +3412,12 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
     } else if (spine?.upstream_stale) {
       paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
     } else if (spine?.bore_gate_suppressed) {
-      paragraphs.push('Shallow Hookbridge ripples (< 6.10 mAOD) are filtered unless Bathpool (52162) rises by >= 0.20m.');
+      const isMinPeakGate = /minimum-peak/i.test(String(spine.bore_gate_reason || ''));
+      paragraphs.push(
+        isMinPeakGate
+          ? 'Minor Bathpool (52162) ripple below typical river range — no flood crest currently in transit toward Hookbridge.'
+          : 'Shallow Hookbridge ripples (< 6.10 mAOD) are filtered unless Bathpool (52162) rises by >= 0.20m.'
+      );
     } else if (spineRelief?.active) {
       paragraphs.push(spineRelief.reason || 'All active upstream feeders are cleanly receding while the trunk remains elevated.');
     } else {
@@ -3433,7 +3443,7 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
       variant = 'amber';
       badges.push({ tone: 'amber', text: `🔄 Second Wave Reloading (+${gaugeReload.rise_6h_m.toFixed(2)}m in 6h)` });
     }
-    if (spine?.in_transit || spine?.crest_detected) {
+    if (spine?.in_transit) {
       if (variant === 'muted') variant = 'sky';
       if (spine.summary_text) paragraphs.push(spine.summary_text);
       if (spine.archive_context?.summary_text) paragraphs.push(spine.archive_context.summary_text);
@@ -3452,8 +3462,9 @@ export function renderInspectorWaveTransitCard(nodeId, waveLag) {
   } else if (nodeId === '52153') {
     titleText = '🌊 Langport Confluence Arm (River Isle)';
     if (convergence?.active) {
-      variant = convergence.arm_count >= 3 ? 'amber' : 'sky';
-      badges.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
+      const convTone = (convergence.high_stage && convergence.arm_count >= 3) ? 'amber' : 'sky';
+      variant = convTone;
+      badges.push({ tone: convTone, text: convergence.label });
     }
     paragraphs.push(
       'Midelney (52153) participates in multi-arm convergence timing into Langport & Monk\'s Leaze alongside Gaw Bridge (52119) and Huish Episcopi (52120). Standalone 52153 lag timing is not published.'

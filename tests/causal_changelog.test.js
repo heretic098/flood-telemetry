@@ -30,6 +30,7 @@ const {
   buildContextSnapshot,
   appendCausalChangelogStep,
   evaluateCausalEpisodes,
+  evaluatePrecursorEpisodes,
   evaluateWaveLagEpisodes,
   evaluateTideLockCollisionEpisode,
   evaluateRainBurstEpisodes,
@@ -937,4 +938,64 @@ test('10. ops:ea_ingest staleness threshold tolerates routine EA batch lag (<=24
   assert.equal(recovered.length, 1);
   assert.equal(recovered[0].to_state, 'HEALTHY');
   opsDb.close();
+});
+
+test('11. evaluatePrecursorEpisodes closes active precursor to SUBSIDED when station recedes (value vs stage regression)', () => {
+  const precDb = new Database(':memory:');
+  runMigrations(precDb);
+  const t0 = Date.parse('2026-12-18T12:00:00Z');
+  const measureId = STATION_REGISTRY['52118'].measure_id;
+
+  // Open an active precursor episode for 52118 at 6.30 mAOD
+  const opened = evaluatePrecursorEpisodes(precDb, {
+    nowMs: t0,
+    precursors: [{
+      station_id: '52118',
+      station_name: 'Hookbridge',
+      trigger_mode: 'RAPID_PRE_ALERT_SURGE',
+      timestamp: new Date(t0).toISOString(),
+      stage_mAOD: 6.30,
+      headroom_to_alert_m: 0.85,
+      rate_1h_mh: 0.06,
+      rate_3h_mh: 0.05
+    }],
+    measures: {
+      [measureId]: [
+        { dateTime: new Date(t0).toISOString(), value: 6.30 },
+        { dateTime: new Date(t0 - 3600000).toISOString(), value: 6.24 }
+      ]
+    }
+  });
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].transition_type, 'EPISODE_START');
+
+  // Two consecutive receding polls (rate1h <= 0) with empty precursors -> must close to SUBSIDED
+  const t1 = t0 + 15 * 60000;
+  const poll1 = evaluatePrecursorEpisodes(precDb, {
+    nowMs: t1,
+    precursors: [],
+    measures: {
+      [measureId]: [
+        { dateTime: new Date(t1).toISOString(), value: 6.22 },
+        { dateTime: new Date(t1 - 3600000).toISOString(), value: 6.30 }
+      ]
+    }
+  });
+  assert.equal(poll1.length, 0, 'First clear poll increments consec_clear_count to 1');
+
+  const t2 = t0 + 30 * 60000;
+  const poll2 = evaluatePrecursorEpisodes(precDb, {
+    nowMs: t2,
+    precursors: [],
+    measures: {
+      [measureId]: [
+        { dateTime: new Date(t2).toISOString(), value: 6.18 },
+        { dateTime: new Date(t2 - 3600000).toISOString(), value: 6.28 }
+      ]
+    }
+  });
+  assert.equal(poll2.length, 1);
+  assert.equal(poll2[0].transition_type, 'EPISODE_END');
+  assert.equal(poll2[0].to_state, 'SUBSIDED');
+  precDb.close();
 });

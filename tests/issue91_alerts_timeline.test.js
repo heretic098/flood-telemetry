@@ -253,11 +253,11 @@ test('evaluateHydrographPrecursors: triggers OBSERVED STAGE RATE surges & high m
   const nowIso = '2026-12-08T12:00:00Z';
   const nowMs = Date.parse(nowIso);
 
-  // 1. Rapid pre-alert surge on 52118 (Hookbridge: invert 3.30, alert 7.15)
-  // Build 25 readings over 6h rising from 5.40m to 5.80m (rise_6h = +0.40m >= 0.25m, rate_3h >= 0.067 m/h, margin_frac ~ 0.65 in [0.35, 0.75), stage < 7.15)
+  // 1. Rapid pre-alert surge on 52118 (Hookbridge: fallback 4.95, alert 7.15)
+  // Build 25 readings over 6h rising from 5.75m to 6.15m (rise_6h = +0.40m >= 0.25m, rate_3h >= 0.067 m/h, margin_frac ~ 0.61 in [0.50, 0.75), headroom 1.00m <= 1.25m)
   const hookbridgeStages = [];
   for (let i = 0; i < 25; i++) {
-    hookbridgeStages.push(5.40 + (i * 0.40) / 24);
+    hookbridgeStages.push(5.75 + (i * 0.40) / 24);
   }
 
   // 1b. High pre-alert margin on 52120 (Huish Episcopi: fallback 6.68, alert 8.48 -> 75% margin = 8.03m, flat at 8.05m < 8.48m)
@@ -267,9 +267,9 @@ test('evaluateHydrographPrecursors: triggers OBSERVED STAGE RATE surges & high m
   // 2. Upper Tone 52108 station-specific 0.15m 6h rise override (typical/baseline 75.72, alert 76.99)
   const greenhamStages = [];
   for (let i = 0; i < 25; i++) {
-    // Rise +0.20m over 6h (76.25 -> 76.45): passes 0.15m override for 52108 (rate_3h = 0.067 m/h? wait 0.10/3=0.033; steepen last 3h)
-    if (i < 12) greenhamStages.push(76.27 + (i * 0.02) / 12);
-    else greenhamStages.push(76.29 + ((i - 12) * 0.16) / 12);
+    // Rise +0.18m over 6h (76.42 -> 76.60): passes 0.15m override for 52108 and >=50% margin above fallback
+    if (i < 12) greenhamStages.push(76.42 + (i * 0.02) / 12);
+    else greenhamStages.push(76.44 + ((i - 12) * 0.16) / 12);
   }
   const greenhamOffset = STATION_REGISTRY['52108'].datum_offset_mAOD;
 
@@ -389,11 +389,11 @@ test('/api/status, /api/warnings, and /api/events HTTP parity, unmonitored 112WA
   // Seed a rapid pre-alert surge for 52118 so /api/events includes an OBSERVED STAGE RATE precursor
   const surgeStages = [];
   for (let i = 0; i < 25; i++) {
-    surgeStages.push(5.40 + (i * 0.40) / 24);
+    surgeStages.push(5.75 + (i * 0.40) / 24);
   }
   seedMeasure(
     '52118-level-stage-i-15_min-mAOD',
-    5.80,
+    6.15,
     makeReadingsSeries({ stationId: '52118', stagesMaod: surgeStages, endIso: nowIso })
   );
 

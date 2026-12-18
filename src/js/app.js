@@ -3057,14 +3057,13 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       if (variant === 'muted') variant = 'sky';
       linkStationId = activeTone.upstream_id;
       bodyHtml = renderWaveTransitDetails(activeTone);
-    } else if (sBishops?.crest_detected) {
-      titleText = `🌊 Recent Tone Wave: ${formatWaveReachLabel(sBishops)}`;
-      if (variant === 'muted') variant = 'sky';
-      bodyHtml = renderWaveTransitDetails(sBishops);
     } else if (sBishops?.upstream_stale) {
       bodyHtml = `<p class="wave-transit-summary">${escapeHTML(sBishops.summary_text || 'Bathpool (52162) upstream gauge is stale (>6h since last reading; crest timing paused).')}</p>`;
     } else if (sBishops?.bore_gate_suppressed) {
-      bodyHtml = `<p class="wave-transit-summary">Shallow Hookbridge ripples (&lt; 6.10 mAOD) filtered while Bathpool (52162) rise is under 0.20m.</p>`;
+      const isMinPeakGate = /minimum-peak/i.test(String(sBishops.bore_gate_reason || ''));
+      bodyHtml = isMinPeakGate
+        ? `<p class="wave-transit-summary">Minor Bathpool (52162) ripple below typical river range — no flood crest currently in transit toward Hookbridge.</p>`
+        : `<p class="wave-transit-summary">Shallow Hookbridge ripples (&lt; 6.10 mAOD) filtered while Bathpool (52162) rise is under 0.20m.</p>`;
     } else if (toneRelief?.active) {
       bodyHtml = `<p class="wave-transit-summary">${escapeHTML(toneRelief.reason || 'Upper Tone feeders receding while Curry Moor trunk stays elevated.')}</p>`;
     } else {
@@ -3102,8 +3101,9 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     linkStationId = '52119';
     if (sGawbridge?.ground_label) groundLabel = sGawbridge.ground_label;
     if (convergence?.active) {
-      badgeChips.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
-      variant = convergence.arm_count >= 3 ? 'amber' : 'sky';
+      const convTone = (convergence.high_stage && convergence.arm_count >= 3) ? 'amber' : 'sky';
+      badgeChips.push({ tone: convTone, text: convergence.label });
+      variant = convTone;
     }
     if (parrettRelief?.active) {
       badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
@@ -3113,11 +3113,14 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       badgeChips.push({ tone: 'amber', text: '🔄 Second Wave Reloading (Upper Parrett)' });
       variant = 'amber';
     }
-    if (tideCollision?.status === 'COLLISION') {
-      badgeChips.push({ tone: 'tide', text: '🕒 Surge × Tide-Lock Collision' });
+    const hasParrettCollision = tideCollision?.status === 'COLLISION'
+      && Array.isArray(tideCollision.collisions)
+      && tideCollision.collisions.some(c => c && c.pair_id === '52119->52233');
+    if (hasParrettCollision) {
+      badgeChips.push({ tone: 'tide', text: '🕒 Crest × Tide-Lock Overlap' });
     }
 
-    if (sGawbridge?.in_transit || sGawbridge?.crest_detected) {
+    if (sGawbridge?.in_transit) {
       titleText = `🌊 Parrett Wave: ${formatWaveReachLabel(sGawbridge)}`;
       if (variant === 'muted') variant = 'sky';
       bodyHtml = renderWaveTransitDetails(sGawbridge);
@@ -3139,8 +3142,9 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
 
     linkStationId = '52119';
     if (convergence?.active) {
-      badgeChips.push({ tone: convergence.arm_count >= 3 ? 'rose' : 'amber', text: convergence.label });
-      variant = 'amber';
+      const convTone = (convergence.high_stage && convergence.arm_count >= 3) ? 'amber' : 'sky';
+      badgeChips.push({ tone: convTone, text: convergence.label });
+      variant = convTone;
     }
     if (parrettRelief?.active) {
       badgeChips.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
@@ -3151,7 +3155,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
       variant = 'amber';
     }
 
-    const activeSpine = sGawHuish?.in_transit ? sGawHuish : (sChisel?.in_transit ? sChisel : (sGawHuish?.crest_detected ? sGawHuish : null));
+    const activeSpine = sGawHuish?.in_transit ? sGawHuish : (sChisel?.in_transit ? sChisel : null);
     if ((activeSpine || sGawHuish || sChisel)?.ground_label) {
       groundLabel = (activeSpine || sGawHuish || sChisel).ground_label;
     }
@@ -3188,8 +3192,9 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     const stormExtraH = Number.isFinite(Number(tideCollision?.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
     if (tideCollision?.status === 'COLLISION') {
       variant = 'tide';
-      badgeChips.push({ tone: 'tide', text: tideCollision.label || '🕒 SURGE × TIDE-LOCK COLLISION' });
+      badgeChips.push({ tone: 'tide', text: tideCollision.label || '🕒 Crest × Tide-Lock Overlap' });
       const primary = tideCollision.collisions?.[0];
+      if (primary?.upstream_id) linkStationId = primary.upstream_id;
       const tideClock = primary ? formatWaveWindowUK(primary.tide_start_at, primary.tide_end_at) : null;
       const stormNote = tideCollision.storm_tail_widened
         ? ` Includes +${stormExtraH.toFixed(1)}h storm-surge buffer.`
@@ -3202,6 +3207,8 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
     } else if (tideCollision?.status === 'OPEN_EBB') {
       variant = 'emerald';
       badgeChips.push({ tone: 'emerald', text: tideCollision.label || '🟢 ARRIVAL ON OPEN EBB' });
+      const ebbPrimary = tideCollision.open_ebb_transits?.[0];
+      if (ebbPrimary?.upstream_id) linkStationId = ebbPrimary.upstream_id;
       const stormNote = tideCollision.storm_tail_widened
         ? ` Checked with +${stormExtraH.toFixed(1)}h storm-surge buffer.`
         : '';
