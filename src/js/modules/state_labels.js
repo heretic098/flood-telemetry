@@ -34,7 +34,7 @@ export const PLAIN_ENGLISH_STATE_LABELS = Object.freeze({
   REVERSE_LOCK: 'Reverse-flow locked',
   // gauge
   NORMAL: 'Normal level',
-  ALERT: 'Flood alert level'
+  ALERT: 'Above typical range'
 });
 
 const LEADING_INDICATOR_STATE_LABELS = Object.freeze({

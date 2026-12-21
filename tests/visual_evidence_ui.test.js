@@ -421,7 +421,7 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
       assert.match(section.innerHTML, /data-from-state="NORMAL"/);
       assert.match(section.innerHTML, /data-to-state="ALERT"/);
       assert.match(section.innerHTML, /Normal level/);
-      assert.match(section.innerHTML, /Flood alert level/);
+      assert.match(section.innerHTML, /Above typical range/);
     } finally {
       global.document = prevDocument;
     }
@@ -447,13 +447,14 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
       THROTTLED: 'Diversion throttled',
       REVERSE_LOCK: 'Reverse-flow locked',
       NORMAL: 'Normal level',
-      ALERT: 'Flood alert level'
+      ALERT: 'Above typical range'
     };
 
     assert.equal(Object.keys(PLAIN_ENGLISH_STATE_LABELS).length, 19);
     for (const [enumKey, expectedCopy] of Object.entries(expected19)) {
       assert.equal(formatPlainEnglishState(enumKey), expectedCopy, `${enumKey} must map to "${expectedCopy}"`);
       assert.doesNotMatch(expectedCopy, /[A-Z]{2,}_[A-Z]{2,}/);
+      assert.doesNotMatch(expectedCopy, /\bflood\s+alert\b/i, `${enumKey} label must not conflate station states with official EA Flood Alerts`);
     }
 
     // Fallback converts unknown SCREAMING_SNAKE_CASE to sentence case & guards prototype keys

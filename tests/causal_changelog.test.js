@@ -600,7 +600,7 @@ test('7. Pure update_formatter.js: formatPatchUpdateText (active, quiet, stale, 
   });
   assert.ok(!calmTaunton.includes('Dunball'), 'Taunton calm update must never claim Dunball status');
   assert.ok(!calmTaunton.includes('spillways'), 'Taunton calm update must not fabricate spillways');
-  assert.ok(calmTaunton.includes('all monitored river gauges below alert'));
+  assert.ok(calmTaunton.includes('all monitored river gauges within typical range'));
 
   const calmMuchelney = formatPatchUpdateText({
     nowMs,

@@ -1821,7 +1821,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       const isAlert = huishEval.code === 'ALERT';
       const pumpText = isCutoff
         ? '🔒 PUMPS LOCKED (RIVER FULL - ≥8.20m Cut-off)'
-        : (isAlert ? '▲ FLOOD ALERT (≥8.48m AOD)' : '🟢 STANDBY (GRAVITY DRAIN - <8.20m Cut-off)');
+        : (isAlert ? '▲ ABOVE TYPICAL RANGE (≥8.48m AOD)' : '🟢 STANDBY (GRAVITY DRAIN - <8.20m Cut-off)');
       const cutoffDisplay = huishCutoffMargin?.suppressed
         ? huishCutoffMargin.status_label
         : (huishCutoffMargin?.status_label || (stage !== null ? (8.20 - stage >= 0 ? `+${(8.20 - stage).toFixed(2)}m clearance` : `${Math.abs(8.20 - stage).toFixed(2)}m above cutoff`) : '--'));
@@ -1834,8 +1834,8 @@ function inspectNode(nodeId, restoreFocus = false) {
           ${(!huishCutoffMargin?.suppressed && typeof huishCutoffMargin?.runway_hours === 'number' && Number.isFinite(huishCutoffMargin.runway_hours)) ? '<span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span>' : ''}
         </div>
         <div class="stat-card">
-          <span class="stat-title">8.48m Flood Alert Margin</span>
-          <strong class="stat-val" style="color: ${isAlert ? '#ef4444' : '#10b981'}">${stage !== null ? (8.48 - stage >= 0 ? `+${(8.48 - stage).toFixed(2)}m margin` : `▲ FLOOD ALERT`) : '--'}</strong>
+          <span class="stat-title">8.48m Typical High Margin</span>
+          <strong class="stat-val" style="color: ${isAlert ? '#ef4444' : '#10b981'}">${stage !== null ? (8.48 - stage >= 0 ? `+${(8.48 - stage).toFixed(2)}m margin` : `▲ ABOVE TYPICAL RANGE`) : '--'}</strong>
         </div>
         <div class="stat-card" style="grid-column: span 2;">
           <span class="stat-title">Longload Main Drain @ Huish PS (52152 • 6h Cycle-Matched)</span>
@@ -2531,7 +2531,7 @@ function inspectNode(nodeId, restoreFocus = false) {
     } else if (node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
       const alertProv = prov.alert || { tier: 3, label: 'EA Typical High', authority: 'EA stageScale.typicalRangeHigh' };
       provItems.push({
-        label: 'Flood Alert Threshold',
+        label: 'Typical High Range',
         value: `${Number(node.alert_level_mAOD).toFixed(2)}m AOD`,
         tier: alertProv.tier,
         tierLabel: alertProv.label,
@@ -2754,7 +2754,7 @@ export function getInspectorNarrative(node, stage, crest, options = {}) {
 
   if (isPolder) {
     if (node.status === 'ALERT') {
-      return `POLDER STORAGE ALERT: Moor stage height (${stageStr}) has reached the high flood storage alert threshold (${crestStr}). IDB/EA evacuation pumps are on high alert.`;
+      return `POLDER STORAGE ALERT: Moor stage height (${stageStr}) has reached the high storage threshold (${crestStr}). IDB/EA evacuation pumps are on high alert.`;
     }
     return `POLDER STORAGE SECURE: Moor water level (${stageStr}) is resting safely on moor bed (${groundStr}), securely below evacuation triggers.`;
   }

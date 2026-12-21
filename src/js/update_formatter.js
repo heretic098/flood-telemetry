@@ -576,7 +576,7 @@ function formatKeyAssetsForUpdate(rawAssets = [], scope = null) {
     if (hasGauge) {
       calmParts.push(
         !hasSpillway && !hasPump && !hasSluice && !hasDunball
-          ? 'all monitored river gauges below alert'
+          ? 'all monitored river gauges within typical range'
           : 'gauges normal'
       );
     }

@@ -119,7 +119,7 @@ The Environment Agency and Somerset Drainage Boards Consortium operate high-capa
 - **Survey & Sensor Status:** `UNSURVEYED` (`⚠️ Pending EA Asset Survey` — Wet Moor internal rhyne/sump stage is not broadcast by an in-polder EA sensor; station `52120` measures the receiving River Yeo channel, not internal polder levels).
 - **Basin Bed Floor:** `5.80m AOD` (Reference channel invert / drainage floor)
 - **Fixed & Mobile Pump Triggers:** `null` (`UNSURVEYED` — automated polder duty-pumping and mobile pump event triggers are disabled until dedicated internal moor thresholds are verified under `[RULE-THRESH-01]`).
-- **Receiving River Cut-off Lock:** `8.20m AOD` (Huish Episcopi permanent pumps lock out when receiving River Yeo `52120` reaches `8.20m AOD`, with `8.48m AOD` EA statistical flood alert envelope).
+- **Receiving River Cut-off Lock:** `8.20m AOD` (Huish Episcopi permanent pumps lock out when receiving River Yeo `52120` reaches `8.20m AOD`, with `8.48m AOD` EA typical high range).
 
 ### West Sedgemoor Polder Basin (Sump 52155 Monitored, Pump Triggers Unsurveyed)
 - **Basin Bed Floor:** `3.60m AOD` (SSSI wet grassland polder floor)

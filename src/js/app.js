@@ -1226,7 +1226,7 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
   const section = document.createElement('section');
   section.className = 'moor-card events-timeline-section';
   section.id = 'events-timeline-section';
-  section.setAttribute('aria-label', 'Chronological Flood Alerts, Telemetry State Transitions & Visual Evidence Ledger');
+  section.setAttribute('aria-label', 'Chronological EA Flood Alerts, Telemetry State Transitions & Visual Evidence Ledger');
 
   const validEvents = rawEvents.filter(ev => ev && typeof ev === 'object');
   const winSummary = payload?.window_summary || null;
@@ -2622,7 +2622,7 @@ export async function refreshLiveDashboard() {
   let confluenceBadge = huishEval.isPumpsCutoff ?
     { label: 'PUMPS CUT-OFF', badgeClass: 'badge-critical', symbol: '🔒' } :
     (huishEval.code === 'ALERT' ?
-      { label: 'FLOOD ALERT', badgeClass: 'badge-alert', symbol: '▲' } :
+      { label: 'ABOVE TYPICAL RANGE', badgeClass: 'badge-alert', symbol: '▲' } :
       (confluenceIsStale ?
         { label: `CONFLUENCE CONVEYING (UNCONFIRMED - ${confluenceStaleInfo.isOffline ? 'OFFLINE' : 'STALE'})`, badgeClass: confluenceStaleInfo.badgeClass || 'badge-stale', symbol: confluenceStaleInfo.isOffline ? '⚠️' : '🕒' } :
         { label: 'CONFLUENCE CONVEYING', badgeClass: 'badge-secure', symbol: '✓' }));
@@ -3773,7 +3773,7 @@ export function getPumpEvaluation(stationId, moorLevel, moorConfigId, stationFal
       stationName,
       stage: 0,
       stageLabel: isAlert
-        ? 'FLOOD ALERT / PUMPS LOCKED (≥8.48m AOD)'
+        ? 'ABOVE TYPICAL RANGE / PUMPS LOCKED (≥8.48m AOD)'
         : (isCutoff ? 'PUMPS LOCKED OUT (RIVER ≥8.20m CUT-OFF)' : 'STANDBY (<8.20m RIVER CUT-OFF)'),
       badgeClass: isAlert ? 'stage-4' : (isCutoff ? 'stage-3' : 'stage-0'),
       statusText: isCutoff

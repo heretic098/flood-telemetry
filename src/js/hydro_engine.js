@@ -895,7 +895,7 @@ export const STATION_REGISTRY = {
     govuk_link: 'https://check-for-flooding.service.gov.uk/station/3064',
     provenance: {
       crest: { tier: 1, label: 'Hookbridge Inflow Crest', authority: 'EA Surveyed Broad-Crested Weir (7.45m ODN)' },
-      alert: { tier: 3, label: 'EA Flood Alert Stage', authority: 'EA stageScale High Envelope' },
+      alert: { tier: 3, label: 'EA Typical High Stage', authority: 'EA stageScale High Envelope' },
       ground: { tier: 1, label: 'Surveyed Basin Floor', authority: 'EA Moor Topography Survey (2.10m ODN)' },
       operational: { tier: 2, label: 'EA Trigger Point Plan', authority: 'EA Somerset Levels Trigger Point Plan (Currymoor PS 5.80m/6.10m)' }
     }
@@ -1066,7 +1066,7 @@ export const STATION_REGISTRY = {
     govuk_link: 'https://check-for-flooding.service.gov.uk/station/3415',
     provenance: {
       crest: { tier: 1, label: 'Baltmoor Levee Defence', authority: 'EA Surveyed Armoured Clay Embankment (7.80m ODN)' },
-      alert: { tier: 3, label: 'EA Flood Alert Stage', authority: 'EA High Storage Warning' },
+      alert: { tier: 3, label: 'EA High Storage Threshold', authority: 'EA High Storage Warning' },
       ground: { tier: 1, label: 'Surveyed Basin Floor', authority: 'EA Moor Topography Survey (1.80m ODN)' },
       operational: { tier: 2, label: 'EA Trigger Point Plan', authority: 'EA Somerset Levels Trigger Point Plan (Northmoor/Saltmoor PS 4.80m/5.20m)' }
     }
@@ -3296,7 +3296,7 @@ export const HYDRO_DEADBANDS = {
   clyse_head: 0.05,    // 5cm dual-gauge differential head (exceeds 2-sigma combined sensor noise)
   reverse_lock: 0.10,  // 10cm reverse head deadband preventing baseflow flapping
   tidal_flap: 0.05,    // 5cm sea flap cracking head differential
-  river_gauge: 0.05    // 5cm in-channel flood alert clearance
+  river_gauge: 0.05    // 5cm in-channel typical-high clearance
 };
 
 /**
@@ -3346,11 +3346,11 @@ export function evaluateHuishEpiscopi(stage_mAOD, _isSummer = false) {
 
   if (cleanStage >= alertLevel) {
     code = "ALERT";
-    label = "FLOOD ALERT";
+    label = "ABOVE TYPICAL RANGE";
     badgeClass = "badge-alert";
     symbol = "▲";
     severity = 3;
-    narrative = `Flood Alert: River Yeo level (${cleanStage.toFixed(2)}m AOD) exceeds typical high (${alertLevel}m AOD).`;
+    narrative = `Above typical range: River Yeo level (${cleanStage.toFixed(2)}m AOD) exceeds typical high (${alertLevel}m AOD).`;
   } else if (cleanStage >= riverCutoff) {
     code = "CUT_OFF";
     label = "RIVER FULL / PUMPS LOCKED";
@@ -3400,7 +3400,7 @@ export function evaluateMidelney(stage_mAOD, parrettStage_mAOD = null) {
 
   if (isAlert) {
     code = "ALERT";
-    label = "FLOOD ALERT / FSA OVERFLOW";
+    label = "ABOVE TYPICAL RANGE / FSA OVERFLOW";
     badgeClass = "badge-alert";
     symbol = "▲";
     severity = 3;
@@ -3424,7 +3424,7 @@ export function evaluateMidelney(stage_mAOD, parrettStage_mAOD = null) {
     isHeadLocked,
     isPumping,
     isAlert,
-    clearanceText: (t.ALERT_MAOD - cleanStage).toFixed(2) + 'm to Alert',
+    clearanceText: (t.ALERT_MAOD - cleanStage).toFixed(2) + 'm to typical high',
     narrative: `River Isle stage is ${cleanStage.toFixed(2)}m AOD. ${isHeadLocked ? 'Parrett head backpressure forces Midelney gravity flaps shut; West Moor pumping required.' : 'Free gravity discharge into River Parrett active.'}`
   };
 }
@@ -5184,9 +5184,9 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
       }
 
       clearanceM = (Z_alert !== null && Z_alert !== undefined) ? Number((Z_alert - stage).toFixed(3)) : null;
-      clearanceDescriptor = isRel ? 'local alert threshold' : 'flood alert threshold';
+      clearanceDescriptor = isRel ? 'local typical high' : 'typical high range';
       narrative = evaluatedState === 'ALERT'
-        ? `${assetDef.name} exceeds Environment Agency ${isRel ? 'local flood boundary' : 'typical flood boundary'} (${stage.toFixed(2)} ${unitLabel}).`
+        ? `${assetDef.name} is above the Environment Agency ${isRel ? 'local typical-high level' : 'typical high range'} (${stage.toFixed(2)} ${unitLabel}).`
         : `${assetDef.name} within typical seasonal envelope (${stage.toFixed(2)} ${unitLabel}).`;
       break;
     }
@@ -5731,22 +5731,22 @@ export function getStationRunwayTargets(stationId, registry = STATION_REGISTRY) 
   } else if (stationId === '52120') {
     targets.push(
       { threshold: HYDRO_THRESHOLDS.HUISH_EPISCOPI.RIVER_CUTOFF_MAOD, label: 'pump cut-off' },
-      { threshold: HYDRO_THRESHOLDS.HUISH_EPISCOPI.ALERT_MAOD, label: 'Flood Alert' }
+      { threshold: HYDRO_THRESHOLDS.HUISH_EPISCOPI.ALERT_MAOD, label: 'typical high range' }
     );
   } else if (stationId === '52118') {
     targets.push(
-      { threshold: reg.alert_level_mAOD, label: 'Flood Alert' },
+      { threshold: reg.alert_level_mAOD, label: 'typical high range' },
       { threshold: reg.crest_elevation_mAOD, label: 'Hookbridge crest' }
     );
   } else if (stationId === '52158') {
     targets.push(
-      { threshold: reg.alert_level_mAOD, label: 'Flood Alert' },
+      { threshold: reg.alert_level_mAOD, label: 'typical high range' },
       { threshold: reg.crest_elevation_mAOD, label: 'Baltmoor Wall crest' }
     );
   } else if (stationId === '52233') {
     targets.push(
       { threshold: HYDRO_THRESHOLDS.MONKS_LEAZE.TRIGGER_MAOD, label: 'Sowy diversion trigger' },
-      { threshold: reg.alert_level_mAOD, label: 'Flood Alert' }
+      { threshold: reg.alert_level_mAOD, label: 'typical high range' }
     );
   } else if (stationId === '52157') {
     targets.push(
@@ -5756,7 +5756,7 @@ export function getStationRunwayTargets(stationId, registry = STATION_REGISTRY) 
     );
   } else {
     if (typeof reg.alert_level_mAOD === 'number' && Number.isFinite(reg.alert_level_mAOD)) {
-      targets.push({ threshold: reg.alert_level_mAOD, label: 'Flood Alert' });
+      targets.push({ threshold: reg.alert_level_mAOD, label: 'typical high range' });
     }
     if (reg.node_type === 'spillway' && typeof reg.crest_elevation_mAOD === 'number' && Number.isFinite(reg.crest_elevation_mAOD)) {
       targets.push({ threshold: reg.crest_elevation_mAOD, label: 'Spillway crest' });

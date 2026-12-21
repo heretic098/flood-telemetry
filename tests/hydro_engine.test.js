@@ -207,12 +207,12 @@ test('evaluateHuishEpiscopi enforces hydraulic operating cut-off and alert stage
   assert.equal(cutoff.isPumpsCutoff, true);
   assert.ok(cutoff.label.includes('PUMPS LOCKED'));
 
-  // Flood alert at >= 8.48m AOD -> ALERT
+  // Typical high range exceeded at >= 8.48m AOD -> ALERT
   const alert = evaluateHuishEpiscopi(8.50, true);
   assert.equal(alert.code, 'ALERT');
   assert.equal(alert.pumpStatus, 'CUT_OFF');
   assert.equal(alert.isPumpsCutoff, true);
-  assert.ok(alert.label.includes('FLOOD ALERT'));
+  assert.ok(alert.label.includes('ABOVE TYPICAL RANGE'));
 });
 
 test('evaluateMidelney evaluates gravity discharge vs head-locked pumping and FSA alert', () => {
