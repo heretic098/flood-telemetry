@@ -3807,7 +3807,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
     ea_target_area_name: 'Muchelney, Thorney and surrounding properties',
     survey_tier: 'UNSURVEYED',
     survey_label: '⚠️ Pending Topographic Survey',
-    survey_tooltip: '⚠️ Pending Topographic Survey: Approach road elevations at Bicknell\'s Bridge are not published in primary engineering surveys; unverified empirical thresholds (7.00m/7.30m AOD) sat inside normal River Yeo winter flow (52120 typicalRange 6.44m–8.48m AOD) and automated stage triggers are disabled.',
+    survey_tooltip: '⚠️ Pending Topographic Survey: Approach road elevations at Bicknell\'s Bridge are not published in primary engineering surveys; unverified empirical thresholds (7.00m/7.30m AOD) sat inside normal River Yeo winter flow (52120 typicalRange 6.44m–8.48m AOD). River-stage triggers are disabled; road caution is driven by official EA Flood Warning 112FWFMTM10A.',
     station_url: 'https://check-for-flooding.service.gov.uk/station/3071'
   }),
   moorland_new_cut_road: Object.freeze({
@@ -3838,19 +3838,19 @@ export const ASSET_DEFINITIONS = Object.freeze({
     catchment_id: 'tone',
     driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
     tidal_boundary_station: '52163',
-    primary_station: '52118', // Hookbridge / River Tone
+    primary_station: '52118', // Hookbridge / River Tone (context gauge)
     secondary_station: '52127', // Curry Moor
-    crown_elevation_mAOD: 7.30, // ⚠️ PENDING TOPOGRAPHIC SURVEY (Tone high bankfull stage)
-    caution_elevation_mAOD: 7.15,
+    crown_elevation_mAOD: null,
+    caution_elevation_mAOD: null,
     deadband_crown: HYDRO_DEADBANDS.road_crown,
     deadband_caution: HYDRO_DEADBANDS.road_caution,
     corridor_type: 'River Embankment Bank',
     driving_station_label: 'Hookbridge (52118) & Curry Moor (52127)',
     ea_warning_target_area: '112FWFSTA10A',
     ea_target_area_name: 'Stan Moor (Athelney & Curload)',
-    survey_tier: 'TIER_2_TRIGGER_PLAN',
-    survey_label: '⚠️ TRIGGER PROTOCOL (PENDING SURVEY)',
-    survey_tooltip: 'Tone embankment road crown pending topographic survey.',
+    survey_tier: 'UNSURVEYED',
+    survey_label: '⚠️ Pending Topographic Survey',
+    survey_tooltip: '⚠️ Pending Topographic Survey: Stan Moor Road sits inside the Stan Moor polder behind the River Tone floodbank; unverified Tone river-stage thresholds (7.15m/7.30m AOD) sat inside normal winter flow on 52118 (EA typicalRangeHigh 7.297m AOD). River-stage triggers are disabled; road caution is driven by official EA Flood Warning 112FWFSTA10A.',
     station_url: 'https://check-for-flooding.service.gov.uk/station/3073'
   }),
 
@@ -4702,16 +4702,25 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
     case 'road': {
       const Z_crown = assetDef.crown_elevation_mAOD;
       const Z_caut = assetDef.caution_elevation_mAOD;
+      const eaWarningState = options.eaWarnings?.[assetDef.ea_warning_target_area] || options.eaWarningState || 'INACTIVE';
+      const hasEAFloodWarning = isEAFloodWarningState(eaWarningState);
       if (
         assetDef.survey_tier === 'UNSURVEYED' ||
         Z_crown === null || Z_crown === undefined || !Number.isFinite(Z_crown) ||
         Z_caut === null || Z_caut === undefined || !Number.isFinite(Z_caut)
       ) {
-        evaluatedState = 'PASSABLE';
-        evaluatedSeverity = 1;
         clearanceM = null;
-        clearanceDescriptor = 'pending topographic survey';
-        narrative = `${assetDef.name}: ⚠️ Pending Topographic Survey. Unsurveyed road approach elevations are not wired to automated ENCROACHING or IMPASSABLE stage event triggers.`;
+        if (hasEAFloodWarning) {
+          evaluatedState = 'ENCROACHING';
+          evaluatedSeverity = 3;
+          clearanceDescriptor = 'EA Flood Warning active';
+          narrative = `${assetDef.name}: Official EA Flood Warning active (${assetDef.ea_warning_target_area}). Flooding expected in area; Somerset Council may close emergency gates. Check Travel Somerset.`;
+        } else {
+          evaluatedState = 'PASSABLE';
+          evaluatedSeverity = 1;
+          clearanceDescriptor = 'pending topographic survey';
+          narrative = `${assetDef.name}: ⚠️ Pending Topographic Survey. Unsurveyed road elevations are not wired to river-stage triggers; monitoring EA Flood Warning ${assetDef.ea_warning_target_area || 'area'}.`;
+        }
         break;
       }
       const dbCrown = assetDef.deadband_crown ?? HYDRO_DEADBANDS.road_crown;
@@ -4721,7 +4730,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         if (stage >= Z_crown - dbCrown) {
           evaluatedState = 'IMPASSABLE';
           evaluatedSeverity = 4;
-        } else if (stage >= Z_caut - dbCaut) {
+        } else if (stage >= Z_caut - dbCaut || hasEAFloodWarning) {
           evaluatedState = 'ENCROACHING';
           evaluatedSeverity = 3;
         } else {
@@ -4732,7 +4741,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         if (stage >= Z_crown) {
           evaluatedState = 'IMPASSABLE';
           evaluatedSeverity = 4;
-        } else if (stage >= Z_caut - dbCaut) {
+        } else if (stage >= Z_caut - dbCaut || hasEAFloodWarning) {
           evaluatedState = 'ENCROACHING';
           evaluatedSeverity = 3;
         } else {
@@ -4743,7 +4752,7 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         if (stage >= Z_crown) {
           evaluatedState = 'IMPASSABLE';
           evaluatedSeverity = 4;
-        } else if (stage >= Z_caut) {
+        } else if (stage >= Z_caut || hasEAFloodWarning) {
           evaluatedState = 'ENCROACHING';
           evaluatedSeverity = 3;
         } else {
@@ -4752,10 +4761,13 @@ export function evaluateAssetTransition(assetDef, activeSession = null, readings
         }
       }
 
+      const isEAWarningOnlyEncroaching = evaluatedState === 'ENCROACHING' && hasEAFloodWarning && stage < (currentSt === 'ENCROACHING' || currentSt === 'IMPASSABLE' ? Z_caut - dbCaut : Z_caut);
       clearanceM = Number((Z_crown - stage).toFixed(3));
       clearanceDescriptor = 'road crown';
       if (evaluatedState === 'IMPASSABLE') {
         narrative = `${assetDef.name} is flooded and impassable. Water stage has submerged the road crown (${Z_crown.toFixed(2)}m AOD), or council emergency closure gates are assumed closed.`;
+      } else if (isEAWarningOnlyEncroaching) {
+        narrative = `${assetDef.name}: Official EA Flood Warning active (${assetDef.ea_warning_target_area}). Flooding expected in area; Somerset Council may close emergency gates ahead of overtopping. Check Travel Somerset.`;
       } else if (evaluatedState === 'ENCROACHING') {
         narrative = `${assetDef.name} has margin water encroachment. Low spots damp/flooded; caution advised for low vehicles. Gates assumed closed pending inspection if water recently receded.`;
       } else {
@@ -6426,6 +6438,16 @@ export function computeAllStationTrajectories(measures = {}, options = {}) {
 }
 
 /**
+ * Returns true when an EA warning state represents an official Flood Warning
+ * or Severe Flood Warning (Severity 1 or 2), accepting both live DB strings
+ * ('RED_WARNING') and legacy shorthand ('WARNING').
+ * Broad agricultural Flood Alerts ('AMBER_ALERT' / 'ALERT', Severity 3) return false.
+ */
+function isEAFloodWarningState(state) {
+  return state === 'RED_WARNING' || state === 'WARNING';
+}
+
+/**
  * Evaluates highway passability for a single road corridor adhering strictly
  * to the Multi-Factor Passability Model [docs/road_network_passability_spec.md v3.0]
  * 
@@ -6499,6 +6521,7 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
 
   // EA Warning state (options or default INACTIVE)
   const eaWarningState = options.eaWarnings?.[assetDef.ea_warning_target_area] || options.eaWarningState || 'INACTIVE';
+  const hasEAFloodWarning = isEAFloodWarningState(eaWarningState);
 
   const Z_crown = assetDef.crown_elevation_mAOD;
   const Z_caution = assetDef.caution_elevation_mAOD;
@@ -6545,6 +6568,46 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
         badge_label: activeSession.to_state === 'IMPASSABLE' ? 'CLOSED & SUBMERGED' : 'CAUTION: VERGE WATER',
         badge_class: activeSession.to_state === 'IMPASSABLE' ? 'badge-impassable' : 'badge-encroaching',
         narrative: 'Upstream telemetry station offline. Session state preserved.'
+      };
+    }
+    if (hasEAFloodWarning) {
+      return {
+        asset_type: 'road',
+        asset_id: assetDef.asset_id,
+        name: assetDef.name,
+        corridor_type: assetDef.corridor_type || 'Highway Corridor',
+        status: 'ENCROACHING',
+        severity_tier: 3,
+        phase: 'APPROACHING_FLOOD',
+        primary_station: stationId,
+        secondary_station: assetDef.secondary_station || null,
+        driving_station_label: assetDef.driving_station_label || stationId,
+        stage_mAOD: null,
+        crown_elevation_mAOD: Z_crown,
+        caution_elevation_mAOD: Z_caution,
+        clearance_m: null,
+        clearance_text: 'EA Flood Warning active',
+        rate_of_rise_mh: 0,
+        trend_vector: '— Steady',
+        ea_warning_target_area: assetDef.ea_warning_target_area,
+        ea_target_area_name: assetDef.ea_target_area_name,
+        ea_warning_state: eaWarningState,
+        submerged_end_time: null,
+        dry_duration_hours: 0,
+        daylight_dry_hours: 0,
+        daylight_progress_percent: 0,
+        inspection_window_met: false,
+        camera_id: assetDef.camera_id || null,
+        cam_url: assetDef.cam_url || null,
+        cam_label: assetDef.cam_label || null,
+        station_url: assetDef.station_url || null,
+        survey_tier: assetDef.survey_tier || 'TIER_2_TRIGGER_PLAN',
+        survey_label: assetDef.survey_label || '⚠️ TRIGGER PROTOCOL (PENDING SURVEY)',
+        survey_tooltip: assetDef.survey_tooltip || '',
+        badge_symbol: '🟡',
+        badge_label: 'CAUTION: EA WARNING',
+        badge_class: 'badge-encroaching',
+        narrative: `Official EA Flood Warning active (${assetDef.ea_warning_target_area}); gauge telemetry unavailable. Flooding expected in area; Somerset Council may close emergency gates. Check Travel Somerset.`
       };
     }
     return {
@@ -6596,7 +6659,7 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
   const isTriggerOnly = assetDef.asset_id === 'muchelney_access';
   const clearanceM = isUnsurveyed ? null : Number((Z_crown - stage).toFixed(3));
   const clearanceText = isUnsurveyed
-    ? 'Pending Topographic Survey'
+    ? (hasEAFloodWarning ? 'EA Flood Warning active' : 'Pending Topographic Survey')
     : formatClearanceText(clearanceM, isTriggerOnly ? 'EA road trigger' : 'road crown');
 
   let status = 'PASSABLE';
@@ -6618,13 +6681,23 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
 
   // Determine State & Phase
   if (isUnsurveyed) {
-    status = 'PASSABLE';
-    severityTier = 1;
-    phase = 'NOMINAL';
-    badgeSymbol = '🟢';
-    badgeLabel = 'PASSABLE';
-    badgeClass = 'badge-passable';
-    narrative = `⚠️ Approach road elevations pending topographic survey; automated river-stage triggers disabled. Check official Travel Somerset highways notices during flood warnings.`;
+    if (hasEAFloodWarning) {
+      status = 'ENCROACHING';
+      severityTier = 3;
+      phase = 'APPROACHING_FLOOD';
+      badgeSymbol = '🟡';
+      badgeLabel = 'CAUTION: EA WARNING';
+      badgeClass = 'badge-encroaching';
+      narrative = `Official EA Flood Warning active (${assetDef.ea_warning_target_area}). Flooding expected in area; Somerset Council may close emergency gates. Check Travel Somerset.`;
+    } else {
+      status = 'PASSABLE';
+      severityTier = 1;
+      phase = 'NOMINAL';
+      badgeSymbol = '🟢';
+      badgeLabel = 'PASSABLE';
+      badgeClass = 'badge-passable';
+      narrative = `⚠️ Road elevations pending topographic survey; river-stage triggers disabled. Monitoring EA Flood Warning ${assetDef.ea_warning_target_area || 'area'} — check Travel Somerset during flood warnings.`;
+    }
   } else if (prevSessionState === 'IMPASSABLE' || options.forceClearing) {
     // Road was submerged / closed
     if (stage >= Z_crown - dbCrown && !options.forceClearing) {
@@ -6651,7 +6724,7 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
       const isRhyneDrained = stage < (Z_caution - dbCaution);
       // Exit Pathway A requires official Flood Warning (Severity 1 or 2) to be cleared;
       // ambient agricultural Flood Alerts (Severity 3) do not block daylight inspection reopening.
-      const isWarningCleared = eaWarningState !== 'RED_WARNING' && eaWarningState !== 'WARNING';
+      const isWarningCleared = !hasEAFloodWarning;
 
       // Exit Pathway A: 6 daylight hours + drained + warning cleared
       const pathwayAMet = isCrownDry && isRhyneDrained && isWarningCleared && (daylightDryHours >= 6.0);
@@ -6707,10 +6780,6 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
     } else if (assetDef.asset_id === 'moorland_new_cut_road') {
       if (stage >= Z_crown) isImpassable = true;
       else if (stage >= Z_caution) isEncroaching = true;
-    } else if (assetDef.asset_id === 'stan_moor_road') {
-      if (stage >= Z_crown && eaWarningState === 'WARNING') isImpassable = true;
-      else if (stage >= Z_caution || eaWarningState === 'ALERT') isEncroaching = true;
-      else if (stage >= Z_crown) isImpassable = true;
     } else {
       if (stage >= Z_crown) isImpassable = true;
       else if (stage >= Z_caution) isEncroaching = true;
@@ -6724,7 +6793,7 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
       badgeLabel = 'CLOSED & SUBMERGED';
       badgeClass = 'badge-impassable';
       narrative = `Carriageway submerged or Somerset Council emergency gates locked shut. Impassable to all vehicles. Follow official highways diversion.`;
-    } else if (isEncroaching || isRisingSurge || eaWarningState === 'WARNING' || eaWarningState === 'ALERT') {
+    } else if (isEncroaching || isRisingSurge || hasEAFloodWarning) {
       status = 'ENCROACHING';
       severityTier = 3;
       phase = 'APPROACHING_FLOOD';
@@ -6733,6 +6802,11 @@ export function evaluateRoadCorridor(assetDef, readingsSource = [], activeSessio
         badgeLabel = 'HIGH RISK: RISING';
         badgeClass = 'badge-encroaching-surge';
         narrative = `Water rising rapidly (+${rateOfRise.toFixed(2)}m/h) toward road crown. Somerset Council emergency gate closure imminent. Plan alternative route.`;
+      } else if (!isEncroaching && hasEAFloodWarning) {
+        badgeSymbol = '🟡';
+        badgeLabel = 'CAUTION: EA WARNING';
+        badgeClass = 'badge-encroaching';
+        narrative = `Official EA Flood Warning active (${assetDef.ea_warning_target_area}). Flooding expected in area; Somerset Council may close emergency gates ahead of overtopping. Check Travel Somerset.`;
       } else {
         badgeSymbol = '🟡';
         badgeLabel = 'CAUTION: VERGE WATER';

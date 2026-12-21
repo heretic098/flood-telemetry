@@ -36,6 +36,36 @@ const activeSessions = new Map();
 // In-memory tracker of last processed reading ISO timestamp per asset_id
 const lastProcessedTimestamps = new Map();
 
+// In-memory tracker of last evaluated EA warning state per road asset_id
+// Ensures EA warning raises/clears re-evaluate roads even between 15m gauge readings
+const lastRoadEAWarningStates = new Map();
+
+/**
+ * Reads active EA warning states directly from SQLite without circular imports.
+ * Returns { [target_area_notation]: 'RED_WARNING' | 'AMBER_ALERT' }.
+ */
+function readActiveEAWarningStatesMap(db) {
+  const map = {};
+  if (!db) return map;
+  try {
+    const rows = db.prepare(`
+      SELECT target_area_notation, severity_level
+      FROM ea_warning_events
+      WHERE status = 'ACTIVE'
+    `).all();
+    for (const r of rows) {
+      if (r.severity_level === 1 || r.severity_level === 2) {
+        map[r.target_area_notation] = 'RED_WARNING';
+      } else if (r.severity_level === 3 && map[r.target_area_notation] !== 'RED_WARNING') {
+        map[r.target_area_notation] = 'AMBER_ALERT';
+      }
+    }
+  } catch {
+    // Table may not exist in minimal unit-test fixtures
+  }
+  return map;
+}
+
 // Maximum readings replayed per asset in a single sync batch (8 hours @ 15m)
 export const MAX_REPLAY_BATCH_SIZE = 32;
 
@@ -47,6 +77,7 @@ export const MAX_REPLAY_BATCH_SIZE = 32;
 export function rehydrateActiveSessions(db) {
   activeSessions.clear();
   lastProcessedTimestamps.clear();
+  lastRoadEAWarningStates.clear();
   try {
     const rows = db.prepare(`
       SELECT * FROM telemetry_events 
@@ -118,6 +149,7 @@ export function getLastProcessedTimestamps() {
 export function resetActiveSessions() {
   activeSessions.clear();
   lastProcessedTimestamps.clear();
+  lastRoadEAWarningStates.clear();
 }
 
 /**
@@ -228,6 +260,7 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
 
   const defaultTimestamp = options.timestamp || new Date().toISOString();
   const maxFutureMs = Date.now() + 15 * 60 * 1000;
+  const activeEAWarningStates = options.eaWarnings || readActiveEAWarningStatesMap(db);
 
   const tx = db.transaction(() => {
     for (const assetDef of Object.values(ASSET_DEFINITIONS)) {
@@ -286,8 +319,26 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
         unseenReadings = validPrimary.filter(r => new Date(r.dateTime).getTime() > lastProcessedMs);
       }
 
+      const currentRoadEaState = assetDef.asset_type === 'road'
+        ? (activeEAWarningStates[assetDef.ea_warning_target_area] || 'INACTIVE')
+        : null;
+      const roadEaStateChanged = assetDef.asset_type === 'road' &&
+        lastRoadEAWarningStates.has(assetDef.asset_id) &&
+        lastRoadEAWarningStates.get(assetDef.asset_id) !== currentRoadEaState;
+
       if (unseenReadings.length === 0) {
-        continue;
+        if (roadEaStateChanged) {
+          unseenReadings = [validPrimary[0]];
+        } else {
+          if (assetDef.asset_type === 'road') {
+            lastRoadEAWarningStates.set(assetDef.asset_id, currentRoadEaState);
+          }
+          continue;
+        }
+      }
+
+      if (assetDef.asset_type === 'road') {
+        lastRoadEAWarningStates.set(assetDef.asset_id, currentRoadEaState);
       }
 
       // Clamp to MAX_REPLAY_BATCH_SIZE (32) and sort chronological (oldest -> newest)
@@ -357,6 +408,7 @@ export function processTelemetryEvents(db, storedTelemetry, options = {}) {
         const currentActive = activeSessions.get(assetDef.asset_id) || null;
         const evalOptions = {
           ...options,
+          eaWarnings: activeEAWarningStates,
           timestamp: targetReading.dateTime,
           nowMs: targetTimeMs
         };

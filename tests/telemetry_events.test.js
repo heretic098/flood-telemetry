@@ -282,6 +282,9 @@ test('Telemetry Events: ASSET_DEFINITIONS contains all 8 road corridors with una
   assert.equal(ASSET_DEFINITIONS.a361_burrowbridge.secondary_station, '52127');
   assert.equal(ASSET_DEFINITIONS.stan_moor_road.primary_station, '52118');
   assert.equal(ASSET_DEFINITIONS.stan_moor_road.secondary_station, '52127');
+  assert.equal(ASSET_DEFINITIONS.stan_moor_road.survey_tier, 'UNSURVEYED');
+  assert.equal(ASSET_DEFINITIONS.stan_moor_road.crown_elevation_mAOD, null);
+  assert.equal(ASSET_DEFINITIONS.stan_moor_road.caution_elevation_mAOD, null);
 
   // Beer Wall physical decoupling: 7.30m caution / culvert relief activation; crown >8.00m pending survey
   assert.equal(ASSET_DEFINITIONS.beer_wall_a372.caution_elevation_mAOD, 7.30);

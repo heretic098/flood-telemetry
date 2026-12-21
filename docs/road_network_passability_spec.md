@@ -227,18 +227,17 @@ Lowland polders (Curry Moor, Northmoor) exceed 1,000 hectares in surface area. A
 ### 3.8 Stan Moor Road (Curload ↔ Athelney)
 * **Asset ID:** `stan_moor_road`
 * **Asset Type:** `road`
-* **Highway:** Stan Moor Bank / Curload Road running along the Tone right bank between Curload and Athelney.
-* **Primary EA Telemetry Station:** `52118` (Hookbridge, River Tone).
-* **Secondary Corroborating Station:** `52127` (Curry Moor Basin).
+* **Highway:** Stan Moor Bank / Curload Road inside the Stan Moor polder behind the River Tone floodbank between Curload and Athelney.
+* **Primary Context EA Telemetry Station:** `52118` (Hookbridge, River Tone).
+* **Secondary Context Station:** `52127` (Curry Moor Basin).
 * **Station Geodetic Datum:** $0.000\text{m AOD}$ Newlyn.
 * **Statutory EA Warning Target Area:** `112FWFSTA10A` (Stan Moor including Athelney and Curload).
-* **Survey Status:** Tier 2 Statutory Trigger Plan; Crown **UNSURVEYED / PENDING SURVEY**.
+* **Survey Status:** **`UNSURVEYED` / PENDING TOPOGRAPHIC SURVEY** (`[RULE-THRESH-01]`). Earlier unverified River Tone stage thresholds ($7.15\text{m}/7.30\text{m AOD}$) sat inside normal winter Tone flow (`52118` EA `typicalRangeHigh = 7.297m AOD`) on the river side of the floodbank and were removed.
 
-| Operational Condition | Fluvial & Moor Stage | Normalized Status | Practical / Physical Impact |
+| Operational Condition | Statutory EA Trigger | Normalized Status | Practical / Physical Impact |
 | :--- | :---: | :---: | :--- |
-| **Normal Access** | $h_{\text{hook}} < 7.15\text{m AOD}$ | `PASSABLE` | Embankment road open and dry. |
-| **Seepage & Ditch Encroachment** | $h_{\text{hook}} \ge 7.15\text{m}$ OR $W_{\text{EA}} = \text{'ALERT'}$ | `ENCROACHING` | Tone high stage creates bank seepage and fills Stan Moor internal rhynes. Verges wet. |
-| **Bank Inundation / Closure** | $W_{\text{EA}} = \text{'WARNING'}$ AND $h_{\text{hook}} \ge 7.30\text{m}$ | `IMPASSABLE` | Stan Moor road impassable; gates assumed closed; local access cut off between Curload and Athelney. |
+| **Normal Access** | `112FWFSTA10A` inactive (or Level 3 Alert only) | `PASSABLE` | No EA Flood Warning for Stan Moor. River-stage triggers disabled pending topographic survey; check Travel Somerset during warnings. |
+| **EA Flood Warning Active** | `112FWFSTA10A` active (`RED_WARNING`, Severity 1 or 2) | `ENCROACHING` (`CAUTION: EA WARNING`) | Official EA Flood Warning active for Stan Moor; flooding expected and Somerset Council may close emergency gates. |
 
 ---
 
@@ -363,7 +362,7 @@ This matrix establishes the strict single source of truth for `ASSET_DEFINITIONS
 | **`a361_burrowbridge`** | `52158` | `52127` | $+0.00\text{m}$ | $7.35\text{m}$ (Cascade) | $7.80\text{m AOD}$ (Levee) | `112FWFEAS10A` | A361 East Lyng to Burrowbridge | — | `⚠️ PENDING SURVEY` |
 | **`bicknells_bridge_access`** | `52120` | — | $+5.00\text{m}$ | Pending Survey (`null`) | Pending Survey (`null`) | `112FWFMTM10A` | Muchelney, Thorney & properties | `huish_episcopi` | `⚠️ PENDING TOPOGRAPHIC SURVEY` |
 | **`moorland_new_cut_road`** | `52159` | — | $+0.00\text{m}$ | $3.80\text{m AOD}$ | $4.80\text{m AOD}$ (Pumps) | `112FWFSAL10A` | Salt Moor & North Moor | — | `⚠️ PENDING SURVEY` |
-| **`stan_moor_road`** | `52118` | `52127` | $+0.00\text{m}$ | $7.15\text{m AOD}$ | $7.30\text{m AOD}$ (Tone) | `112FWFSTA10A` | Stan Moor (Athelney & Curload) | — | `⚠️ PENDING SURVEY` |
+| **`stan_moor_road`** | `52118` | `52127` | $+0.00\text{m}$ | Pending Survey (`null`) | Pending Survey (`null`) | `112FWFSTA10A` | Stan Moor (Athelney & Curload) | — | `⚠️ PENDING TOPOGRAPHIC SURVEY` |
 
 ### Deadband Offsets (`HYDRO_DEADBANDS`):
 - `road_crown`: $0.03\text{m}$ ($3\text{cm}$ exit deadband below crown).

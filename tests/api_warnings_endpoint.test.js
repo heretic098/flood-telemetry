@@ -18,8 +18,9 @@ import {
   validateApiWarningsPayload,
   validateApiStatusPayload
 } from '../src/js/contracts/index.js';
-import { evaluateRoadCorridor, ASSET_DEFINITIONS } from '../src/js/hydro_engine.js';
+import { evaluateRoadCorridor, evaluateAssetTransition, ASSET_DEFINITIONS } from '../src/js/hydro_engine.js';
 import { getActiveEAWarningStatesMap } from '../src/js/ea_warning_manager.js';
+import { processTelemetryEvents, resetActiveSessions } from '../src/js/event_manager.js';
 
 test('Integration: /api/warnings endpoint serves structured warnings and links associated roads', async () => {
   // Start server on ephemeral port or use existing if active
@@ -108,32 +109,36 @@ test('Integration: /api/status includes ea_warnings summary and live road warnin
   await new Promise(resolve => testServer.listen(0, resolve));
   const port = testServer.address().port;
 
-  const res = await new Promise((resolve, reject) => {
-    http.get(`http://localhost:${port}/api/status`, (httpRes) => {
-      let body = '';
-      httpRes.on('data', chunk => { body += chunk; });
-      httpRes.on('end', () => resolve(JSON.parse(body)));
-    }).on('error', reject);
-  });
+  try {
+    const res = await new Promise((resolve, reject) => {
+      http.get(`http://localhost:${port}/api/status`, (httpRes) => {
+        let body = '';
+        httpRes.on('data', chunk => { body += chunk; });
+        httpRes.on('end', () => resolve(JSON.parse(body)));
+      }).on('error', reject);
+    });
 
-  assert.equal(res.status, 'ok');
-  assert.ok(res.ea_warnings, '/api/status must contain ea_warnings summary block');
-  assert.equal(typeof res.ea_warnings.active_count, 'number');
-  assert.equal(typeof res.ea_warnings.has_flood_warning, 'boolean');
-  assert.equal(typeof res.ea_warnings.has_flood_alert, 'boolean');
+    assert.equal(res.status, 'ok');
+    assert.ok(res.ea_warnings, '/api/status must contain ea_warnings summary block');
+    assert.equal(typeof res.ea_warnings.active_count, 'number');
+    assert.equal(typeof res.ea_warnings.has_flood_warning, 'boolean');
+    assert.equal(typeof res.ea_warnings.has_flood_alert, 'boolean');
 
-  // Road corridor cards must reflect live warning state
-  assert.ok(res.roads && res.roads.corridors);
-  const cutsRoad = res.roads.corridors.cuts_road;
-  assert.ok(cutsRoad);
-  assert.equal(cutsRoad.ea_warning_target_area, '112FWFCUR10A');
-  assert.equal(cutsRoad.ea_warning_state, 'RED_WARNING');
+    // Road corridor cards must reflect live warning state
+    assert.ok(res.roads && res.roads.corridors);
+    const cutsRoad = res.roads.corridors.cuts_road;
+    assert.ok(cutsRoad);
+    assert.equal(cutsRoad.ea_warning_target_area, '112FWFCUR10A');
+    assert.equal(cutsRoad.ea_warning_state, 'RED_WARNING');
+    assert.equal(cutsRoad.status, 'ENCROACHING');
+    assert.equal(cutsRoad.badge_label, 'CAUTION: EA WARNING');
 
-  // Validate /api/status contract
-  const contractValidation = validateApiStatusPayload(res);
-  assert.equal(contractValidation.valid, true, `Contract errors: ${contractValidation.errors.join('; ')}`);
-
-  testServer.close();
+    // Validate /api/status contract
+    const contractValidation = validateApiStatusPayload(res);
+    assert.equal(contractValidation.valid, true, `Contract errors: ${contractValidation.errors.join('; ')}`);
+  } finally {
+    testServer.close();
+  }
 });
 
 test('Highway Passability Reopening: Exit Pathway A blocks when Flood Warning is active, unblocks when cleared', () => {
@@ -178,4 +183,135 @@ test('Highway Passability Reopening: Exit Pathway A blocks when Flood Warning is
 
   assert.equal(evalAlert.status, 'PASSABLE');
   assert.equal(evalAlert.badge_label, 'PASSABLE');
+});
+
+test('Highway Passability Rising Limb: RED_WARNING triggers ENCROACHING on UNSURVEYED and surveyed roads; AMBER_ALERT stays PASSABLE', () => {
+  const stanMoor = ASSET_DEFINITIONS.stan_moor_road;
+  const bicknells = ASSET_DEFINITIONS.bicknells_bridge_access;
+  const cutsRoad = ASSET_DEFINITIONS.cuts_road;
+
+  // 1. Stan Moor Road is UNSURVEYED: high normal-winter River Tone (7.201m on 52118) with no EA warning must stay PASSABLE
+  const stanDry = evaluateRoadCorridor(stanMoor, [{ value: 7.201, dateTime: '2026-12-20T14:15:00Z' }], null, {
+    eaWarnings: {}
+  });
+  assert.equal(stanDry.status, 'PASSABLE');
+  assert.equal(stanDry.badge_label, 'PASSABLE');
+
+  // 2. Broad Level-3 AMBER_ALERT does not trigger road caution on its own
+  const stanAmber = evaluateRoadCorridor(stanMoor, [{ value: 7.201, dateTime: '2026-12-20T14:15:00Z' }], null, {
+    eaWarnings: { '112FWFSTA10A': 'AMBER_ALERT' }
+  });
+  assert.equal(stanAmber.status, 'PASSABLE');
+
+  // 3. Official EA Flood Warning (RED_WARNING) on 112FWFSTA10A transitions UNSURVEYED Stan Moor Road to ENCROACHING
+  const stanRed = evaluateRoadCorridor(stanMoor, [{ value: 7.201, dateTime: '2026-12-20T14:15:00Z' }], null, {
+    eaWarnings: { '112FWFSTA10A': 'RED_WARNING' }
+  });
+  assert.equal(stanRed.status, 'ENCROACHING');
+  assert.equal(stanRed.severity_tier, 3);
+  assert.equal(stanRed.badge_label, 'CAUTION: EA WARNING');
+  assert.match(stanRed.narrative, /112FWFSTA10A/);
+
+  // 4. Official EA Flood Warning (RED_WARNING) on 112FWFMTM10A transitions UNSURVEYED Bicknell's Bridge to ENCROACHING
+  const bicknellsRed = evaluateRoadCorridor(bicknells, [{ value: 8.60, dateTime: '2026-12-20T14:15:00Z' }], null, {
+    eaWarnings: { '112FWFMTM10A': 'RED_WARNING' }
+  });
+  assert.equal(bicknellsRed.status, 'ENCROACHING');
+  assert.equal(bicknellsRed.badge_label, 'CAUTION: EA WARNING');
+
+  // 5. Surveyed road (Cuts Road) at dry moor stage (4.13m) triggers ENCROACHING on RED_WARNING but not AMBER_ALERT
+  const cutsRed = evaluateRoadCorridor(cutsRoad, [{ value: 4.13, dateTime: '2026-12-20T14:15:00Z' }], null, {
+    eaWarnings: { '112FWFCUR10A': 'RED_WARNING' }
+  });
+  assert.equal(cutsRed.status, 'ENCROACHING');
+  assert.equal(cutsRed.badge_label, 'CAUTION: EA WARNING');
+
+  const cutsAmber = evaluateRoadCorridor(cutsRoad, [{ value: 4.13, dateTime: '2026-12-20T14:15:00Z' }], null, {
+    eaWarnings: { '112FWFCUR10A': 'AMBER_ALERT' }
+  });
+  assert.equal(cutsAmber.status, 'PASSABLE');
+
+  // 6. Offline gauge (stage === null) with active RED_WARNING must still report ENCROACHING
+  const cutsOfflineRed = evaluateRoadCorridor(cutsRoad, [], null, {
+    eaWarnings: { '112FWFCUR10A': 'RED_WARNING' }
+  });
+  assert.equal(cutsOfflineRed.status, 'ENCROACHING');
+  assert.equal(cutsOfflineRed.badge_label, 'CAUTION: EA WARNING');
+  assert.equal(cutsOfflineRed.stage_mAOD, null);
+});
+
+test('Event Ledger Parity: processTelemetryEvents opens and closes UNSURVEYED road events on EA RED_WARNING transitions', () => {
+  const memDb = new Database(':memory:');
+  runMigrations(memDb);
+  resetActiveSessions();
+
+  const storedBase = {
+    measures: {
+      '52118-level-stage-i-15_min-mAOD': [
+        { dateTime: '2026-12-20T14:15:00Z', value: 7.201 },
+        { dateTime: '2026-12-20T14:00:00Z', value: 7.195 }
+      ]
+    }
+  };
+
+  try {
+    // 1. High normal-winter Tone stage without EA warning -> no active stan_moor_road event
+    processTelemetryEvents(memDb, storedBase);
+    let activeStan = memDb.prepare("SELECT * FROM telemetry_events WHERE asset_id = 'stan_moor_road' AND status = 'ACTIVE'").all();
+    assert.equal(activeStan.length, 0, 'stan_moor_road must not open without EA Flood Warning');
+
+    // 2. EA raises Flood Warning 112FWFSTA10A (Severity 2) between gauge readings -> immediately opens ENCROACHING
+    memDb.prepare(`
+      INSERT INTO ea_warning_events (
+        warning_id, target_area_notation, area_name,
+        severity_level, severity_label, time_raised,
+        narrative, trigger_snapshot_json, associated_roads_json, status
+      ) VALUES (
+        'W-STAN-1', '112FWFSTA10A', 'Stan Moor (Athelney and Curload)',
+        2, 'Flood Warning', '2026-12-20T14:20:00Z',
+        'Flooding expected on Stan Moor', '{"captured_at":"2026-12-20T14:20:00Z","stations":{}}', '["stan_moor_road"]', 'ACTIVE'
+      )
+    `).run();
+
+    processTelemetryEvents(memDb, storedBase);
+    activeStan = memDb.prepare("SELECT * FROM telemetry_events WHERE asset_id = 'stan_moor_road' AND status = 'ACTIVE'").all();
+    assert.equal(activeStan.length, 1, 'stan_moor_road must open ENCROACHING immediately when 112FWFSTA10A RED_WARNING is raised');
+    assert.equal(activeStan[0].to_state, 'ENCROACHING');
+    assert.equal(activeStan[0].severity_tier, 3);
+
+    // 3. EA clears 112FWFSTA10A -> closes after 2 consecutive nominal readings (debounce)
+    memDb.prepare("UPDATE ea_warning_events SET status = 'CLOSED', time_cleared = '2026-12-20T14:25:00Z' WHERE warning_id = 'W-STAN-1'").run();
+    processTelemetryEvents(memDb, {
+      measures: {
+        '52118-level-stage-i-15_min-mAOD': [
+          { dateTime: '2026-12-20T14:30:00Z', value: 7.190 },
+          { dateTime: '2026-12-20T14:15:00Z', value: 7.201 }
+        ]
+      }
+    });
+    processTelemetryEvents(memDb, {
+      measures: {
+        '52118-level-stage-i-15_min-mAOD': [
+          { dateTime: '2026-12-20T14:45:00Z', value: 7.185 },
+          { dateTime: '2026-12-20T14:30:00Z', value: 7.190 }
+        ]
+      }
+    });
+
+    activeStan = memDb.prepare("SELECT * FROM telemetry_events WHERE asset_id = 'stan_moor_road' AND status = 'ACTIVE'").all();
+    assert.equal(activeStan.length, 0, 'stan_moor_road must close after 112FWFSTA10A clears and 2 nominal readings pass');
+    const closedStan = memDb.prepare("SELECT * FROM telemetry_events WHERE asset_id = 'stan_moor_road' AND status = 'CLOSED'").all();
+    assert.equal(closedStan.length, 1);
+
+    // 4. Direct evaluateAssetTransition parity check on surveyed road with RED_WARNING
+    const cutsRes = evaluateAssetTransition(ASSET_DEFINITIONS.cuts_road, null, [{ dateTime: '2026-12-20T14:15:00Z', value: 4.13 }], null, {
+      eaWarnings: { '112FWFCUR10A': 'RED_WARNING' }
+    });
+    assert.equal(cutsRes.action, 'OPEN');
+    assert.equal(cutsRes.to_state, 'ENCROACHING');
+    assert.equal(cutsRes.severity_tier, 3);
+  } finally {
+    resetActiveSessions();
+    memDb.close();
+  }
 });

@@ -924,10 +924,19 @@ export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThi
       consecutiveFullPollFailures = 0;
     }
 
+    // Process EA Flood Alerts & Warnings first (Issue #39) so road passability
+    // event transitions immediately reflect freshly raised or cleared EA Flood Warnings.
+    try {
+      await pollAndProcessEAWarnings(dbInstance, guardedFetch);
+    } catch (warnErr) {
+      console.warn('[EA Warning Manager Warning] Failed to sync warnings:', warnErr.message);
+    }
+
     // Process canonical telemetry events & correlate camera keyframes (Issue #23)
     const stored = getStoredTelemetry(dbInstance);
     try {
-      const decisions = processTelemetryEvents(dbInstance, stored);
+      const eaWarningStates = getActiveEAWarningStatesMap(dbInstance);
+      const decisions = processTelemetryEvents(dbInstance, stored, { eaWarnings: eaWarningStates });
       if (cameraBufferWorker) {
         await correlateEventDecisions(dbInstance, decisions, {
           bufferWorker: cameraBufferWorker,
@@ -940,13 +949,6 @@ export async function syncAllTelemetry(overrideLimit = null, fetchFn = globalThi
       }
     } catch (evtErr) {
       console.warn('[Event Manager Warning] Failed to process telemetry events:', evtErr.message);
-    }
-
-    // Process EA Flood Alerts & Warnings (Issue #39)
-    try {
-      await pollAndProcessEAWarnings(dbInstance, guardedFetch);
-    } catch (warnErr) {
-      console.warn('[EA Warning Manager Warning] Failed to sync warnings:', warnErr.message);
     }
 
     // Evaluate debounced causal episodes & append-only changelog ledger (Milestone 13 — #100)
@@ -1040,7 +1042,17 @@ if (isMainModule) {
   if (syncTimer && syncTimer.unref) syncTimer.unref();
 
   const warningSyncTimer = setInterval(() => {
-    pollAndProcessEAWarnings(db).catch(err => {
+    pollAndProcessEAWarnings(db).then((result) => {
+      if (result && (result.processed > 0 || result.cleared > 0)) {
+        try {
+          const stored = getStoredTelemetry(db);
+          const eaWarningStates = getActiveEAWarningStatesMap(db);
+          processTelemetryEvents(db, stored, { eaWarnings: eaWarningStates });
+        } catch (evtErr) {
+          console.warn('[Event Manager Warning] Failed to re-evaluate road events after EA warning update:', evtErr.message);
+        }
+      }
+    }).catch(err => {
       console.warn('[EA Warning Poller Warning]', err.message);
     });
   }, 10 * 60 * 1000); // 10-minute warning sync loop
