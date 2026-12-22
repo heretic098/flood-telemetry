@@ -1128,6 +1128,7 @@ export const STATION_REGISTRY = {
     typical_range_high_mAOD: 7.41,
     expected_quiet_ponding_min_mAOD: 5.50,
     expected_quiet_ponding_max_mAOD: 7.41,
+    expected_quiet_ponding_max_hours: 72,
     alert_level_mAOD: 7.60,
     crest_elevation_mAOD: undefined,
     sill_elevation_mAOD: undefined,
@@ -1717,14 +1718,40 @@ export function evaluateStationFreshness(readings, options = {}) {
     }
 
     if (flatlineRunCount >= minFlatlineReadings) {
+      const countHours = Number((flatlineRunCount * 0.25).toFixed(1));
+      let spanHours = 0;
+      const tailReading = readings[flatlineRunCount - 1];
+      const tailDateStr = tailReading && (tailReading.dateTime || tailReading.date_time || tailReading.timestamp);
+      if (tailDateStr) {
+        const tailMs = new Date(tailDateStr).getTime();
+        if (Number.isFinite(tailMs) && readingMs >= tailMs) {
+          spanHours = Number(((readingMs - tailMs) / (1000 * 60 * 60)).toFixed(1));
+        }
+      }
+      const extendedHours = Number.isFinite(Number(options.extendedFlatlineHours)) && Number(options.extendedFlatlineHours) > 0
+        ? Number(options.extendedFlatlineHours)
+        : 0;
+      const observedFlatlineHours = Math.max(countHours, spanHours, extendedHours);
+
       const is24h = flatlineRunCount >= 96;
       const is12h = flatlineRunCount >= 48;
-      const flatlineHours = is24h
-        ? 24
-        : (is12h ? 12 : Number((flatlineRunCount * 0.25).toFixed(1)));
-      const flatlineLabel = is24h
-        ? '24h+'
-        : (is12h ? '12h+' : `${Number.isInteger(flatlineHours) ? flatlineHours : flatlineHours.toFixed(1)}h+`);
+      let flatlineHours;
+      let flatlineLabel;
+      if (observedFlatlineHours > 24) {
+        flatlineHours = observedFlatlineHours >= 48
+          ? Math.round(observedFlatlineHours)
+          : Number(observedFlatlineHours.toFixed(1));
+        flatlineLabel = observedFlatlineHours >= 72
+          ? `${Math.floor(observedFlatlineHours / 24)}d+`
+          : `${Math.floor(observedFlatlineHours)}h+`;
+      } else {
+        flatlineHours = is24h
+          ? 24
+          : (is12h ? 12 : countHours);
+        flatlineLabel = is24h
+          ? '24h+'
+          : (is12h ? '12h+' : `${Number.isInteger(flatlineHours) ? flatlineHours : flatlineHours.toFixed(1)}h+`);
+      }
 
       const resolvedStationId = options.stationId
         ? String(options.stationId)
@@ -1762,12 +1789,15 @@ export function evaluateStationFreshness(readings, options = {}) {
 
       // Ponded downstream stilling wells (e.g. 52234 Sowy intake while clyse is shut)
       // still pause differential-head & rate inferences [RULE-PROV-01], but flag
-      // `isExpectedQuietPonding` so UI copy does not describe it as a sensor fault.
+      // `isExpectedQuietPonding` only for short-term ponding (<= 72h). Multi-day freezes
+      // (> 72h, e.g. 115d stuck gauge) must never assert "gate closed" [Issue #126].
+      const maxExpectedPondingHours = stationMeta?.expected_quiet_ponding_max_hours ?? 72;
       const isExpectedQuietPonding = Boolean(
         isAgeFresh &&
         stationMeta?.expected_quiet_ponding_max_mAOD != null &&
         latestVal <= stationMeta.expected_quiet_ponding_max_mAOD &&
-        latestVal >= (stationMeta.expected_quiet_ponding_min_mAOD ?? -Infinity)
+        latestVal >= (stationMeta.expected_quiet_ponding_min_mAOD ?? -Infinity) &&
+        observedFlatlineHours <= maxExpectedPondingHours
       );
 
       return {
@@ -3675,7 +3705,8 @@ export const ASSET_DEFINITIONS = Object.freeze({
   cuts_road: Object.freeze({
     asset_type: 'road',
     asset_id: 'cuts_road',
-    name: 'Cuts Road (East Lyng ↔ Athelney)',
+    name: 'Cuts Road / Cutts Road (East Lyng ↔ Athelney)',
+    aliases: Object.freeze(['Cutts Road']),
     catchment_id: 'tone',
     driving_rainfall_zones: Object.freeze(['tone_upland', 'moors_lowland']),
     tidal_boundary_station: '52163',

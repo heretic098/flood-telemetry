@@ -112,6 +112,16 @@ test('panel mode: Monk\'s Leaze static reading stays on-demand with neutral word
   assert.match(monksFlat.notice, /reading is static/i);
   assert.doesNotMatch(monksFlat.notice, /flatline|fault|fail/i);
 
+  // Issue #126: Long-frozen 52234 (> 72h, isExpectedQuietPonding === false) must auto-load
+  const longFrozen = { isFlatlined: true, isStale: true, isOffline: false, isExpectedQuietPonding: false };
+  const monksLongFrozen = getStaffGaugePanelMode(monks, longFrozen);
+  assert.equal(monksLongFrozen.autoLoad, true);
+  assert.match(monksLongFrozen.notice, /reading is static/i);
+  assert.doesNotMatch(monksLongFrozen.notice, /flatline|fault|fail/i);
+
+  const shortPonding = { isFlatlined: true, isStale: true, isOffline: false, isExpectedQuietPonding: true };
+  assert.equal(getStaffGaugePanelMode(monks, shortPonding).autoLoad, false);
+
   assert.equal(getStaffGaugePanelMode(monks, offline).autoLoad, true);
   assert.equal(getStaffGaugePanelMode(monks, stale).autoLoad, true);
   assert.equal(getStaffGaugePanelMode(huish, flat).autoLoad, true);

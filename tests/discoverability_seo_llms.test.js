@@ -379,3 +379,18 @@ test('Canonical Meta Tags: all primary HTML routes emit matching <link rel="cano
     );
   }
 });
+
+test('Issue #115: Dual spelling alias (Cuts Road / Cutts Road) is surfaced across HTML, Schema.org, and LLM docs', () => {
+  const files = [
+    'src/roads.html',
+    'src/index.html',
+    'src/llms.txt',
+    'src/llms-full.txt',
+    'src/methodology.html'
+  ];
+  for (const rel of files) {
+    const content = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+    assert.ok(content.includes('Cuts Road'), `${rel} must retain Cuts Road`);
+    assert.ok(content.includes('Cutts Road'), `${rel} must include Cutts Road alias`);
+  }
+});

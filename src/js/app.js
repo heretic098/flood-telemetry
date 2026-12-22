@@ -133,6 +133,7 @@ async function fetchEAReadings(measureId) {
 }
 
 let currentActiveRange = '24h';
+let latestStationFlatlineHours = {};
 
 export async function setupCatchmentNav(currentCatchmentId) {
   const navContainer = document.querySelector('.nav-links');
@@ -1444,6 +1445,11 @@ export async function refreshLiveDashboard() {
     } else if (statusFallbackData && Object.prototype.hasOwnProperty.call(statusFallbackData, 'wave_lag')) {
       latestWaveLag = statusFallbackData.wave_lag ?? null;
     }
+    if (dbData && dbData.station_flatline_hours && typeof dbData.station_flatline_hours === 'object') {
+      latestStationFlatlineHours = dbData.station_flatline_hours;
+    } else if (statusFallbackData && statusFallbackData.station_flatline_hours && typeof statusFallbackData.station_flatline_hours === 'object') {
+      latestStationFlatlineHours = statusFallbackData.station_flatline_hours;
+    }
     mountTideWatchStrip(
       document.getElementById('tide-watch-strip'),
       latestTidalIntelligence,
@@ -1621,7 +1627,11 @@ export async function refreshLiveDashboard() {
     const athelneyStaleInfo = cmMoorFreshness.isStale ? cmMoorFreshness : (nmMoorFreshness.isStale ? nmMoorFreshness : null);
 
     const monksUpFreshness = evaluateStationFreshness(monksUpReadings, { fallbackLabel: 'Monk\'s Leaze 52233 Baseline', stationId: '52233' });
-    const monksDownFreshness = evaluateStationFreshness(monksDownReadings, { fallbackLabel: 'Monk\'s Leaze 52234 Baseline', stationId: '52234' });
+    const monksDownFreshness = evaluateStationFreshness(monksDownReadings, {
+      fallbackLabel: 'Monk\'s Leaze 52234 Baseline',
+      stationId: '52234',
+      extendedFlatlineHours: latestStationFlatlineHours['52234']
+    });
     const beerWallFreshness = evaluateStationFreshness(beerWallReadings, { fallbackLabel: 'Beer Wall 52157 Baseline', stationId: '52157' });
     const beerWallRates = computeStageRates(beerWallReadings);
     const sowyIsStale = monksUpFreshness.isStale || monksDownFreshness.isStale;
@@ -2343,6 +2353,11 @@ export async function refreshLiveDashboard() {
     visualEvidenceEvent: evidenceByAsset.get('monks_leaze_clyse') || evidenceByAsset.get('allermoor_spillway') || evidenceByAsset.get('beer_wall') || null,
     heroBanner: sowyHeroBanner,
     waveTransitHtml: renderWaveTransitCardHtml(effectiveWaveLag, 'card-52233'),
+    inlineStaffGauge: {
+      stationId: '52234',
+      stationName: "Monk's Leaze Downstream Sowy",
+      freshness: monksDownFreshness
+    },
     pumpGauge: sowyPumpGauge,
     riverTag: `Diverts: Parrett ➔ Sedgemoor Drain <span class="nowrap-tag">(${renderJargonTerm('KSD')})</span> (${regime.label})`,
     eval: sowyEval,
@@ -2432,6 +2447,7 @@ export async function refreshLiveDashboard() {
         history: monksDownHistory,
         color: monksDownFreshness.isStale ? "#f59e0b" : "#38bdf8",
         link: "https://environment.data.gov.uk/flood-monitoring/id/stations/52234.html",
+        freshness: monksDownFreshness,
         staleTag: monksDownFreshness.isStale ? (monksDownFreshness.isOffline ? '⚠️ OFFLINE' : (monksDownFreshness.isFlatlined ? '⚠️ READING STATIC' : `⚠️ STALE (${monksDownFreshness.ageHours}h)`)) : null
       },
       {
@@ -3306,11 +3322,14 @@ export function initDashboardStaffGaugeTriggers(container) {
     const slot = btn.closest('.staff-gauge-slot');
     if (!slot) return;
 
-    let state = dashboardStaffGaugeState.get(cameraId);
+    const slotScope = slot.getAttribute('data-slot-scope') || 'drawer';
+    const stateKey = slotScope === 'inline' ? `inline:${cameraId}` : cameraId;
+
+    let state = dashboardStaffGaugeState.get(stateKey);
     if (!state) {
       const { panel, body } = createDashboardStaffGaugePanel(entry, stationId);
       state = { panel, body, isOpen: true };
-      dashboardStaffGaugeState.set(cameraId, state);
+      dashboardStaffGaugeState.set(stateKey, state);
       slot.appendChild(panel);
       btn.setAttribute('aria-expanded', 'true');
       loadFrame(entry, body);
@@ -3461,6 +3480,31 @@ export function createMoorCard(opts) {
     </div>
   ` : '';
 
+  if (opts.inlineStaffGauge && opts.inlineStaffGauge.stationId && opts.inlineStaffGauge.freshness) {
+    stationFreshnessById.set(String(opts.inlineStaffGauge.stationId), opts.inlineStaffGauge.freshness);
+  }
+  const inlineStaffGaugeHtml = (() => {
+    const cfg = opts.inlineStaffGauge;
+    if (!cfg || !cfg.stationId || !cfg.freshness) return '';
+    const entry = getStaffGaugeCameraForStation(cfg.stationId);
+    if (!entry || entry.confidence === 'low') return '';
+    const mode = getStaffGaugePanelMode(entry, cfg.freshness);
+    if (!mode.autoLoad) return '';
+    const stationLabel = cfg.stationName || `Station ${cfg.stationId}`;
+    return `
+      <div class="staff-gauge-slot staff-gauge-slot-inline" data-slot-scope="inline" data-auto-load="true" data-camera-id="${escapeAttr(entry.camera_id)}" data-station-id="${escapeAttr(cfg.stationId)}">
+        <button type="button"
+                class="ext-link-btn staff-gauge-load"
+                data-staff-gauge-camera="${escapeAttr(entry.camera_id)}"
+                data-staff-gauge-station="${escapeAttr(cfg.stationId)}"
+                aria-label="Toggle inline camera view of the metric board for ${escapeAttr(stationLabel)} (${escapeAttr(cfg.stationId)})"
+                aria-expanded="true">
+          📷 Camera view of the metric board (${escapeHTML(cfg.stationId)})
+        </button>
+      </div>
+    `;
+  })();
+
   const cardEaWarningStripHtml = buildCardEAWarningStripHtml(card.id, opts.eaWarnings || latestActiveEAWarnings);
   const showCardUpstreamContext = Boolean(
     opts.stationId && (
@@ -3516,6 +3560,7 @@ export function createMoorCard(opts) {
           return `<div class="infra-pill">${p}</div>`;
         }).join('')}
       </div>
+      ${inlineStaffGaugeHtml}
       ${camBarHtml}
       <button class="drawer-toggle" onclick="this.nextElementSibling.classList.toggle('open')">
         ▼ Technical Telemetry & Sub-Station Gauges
@@ -3556,18 +3601,35 @@ export function createMoorCard(opts) {
   if (slots) {
     slots.forEach((slot) => {
       const cameraId = slot.getAttribute('data-camera-id');
-      const state = cameraId ? dashboardStaffGaugeState.get(cameraId) : null;
+      const stationId = slot.getAttribute('data-station-id');
+      const slotScope = slot.getAttribute('data-slot-scope') || 'drawer';
+      const stateKey = slotScope === 'inline' ? `inline:${cameraId}` : cameraId;
+      let state = cameraId ? dashboardStaffGaugeState.get(stateKey) : null;
+      const entry = stationId ? getStaffGaugeCameraForStation(stationId) : null;
+
+      if (!state && slot.getAttribute('data-auto-load') === 'true' && entry && entry.confidence !== 'low') {
+        const { panel, body } = createDashboardStaffGaugePanel(entry, stationId);
+        state = { panel, body, isOpen: true };
+        dashboardStaffGaugeState.set(stateKey, state);
+        slot.appendChild(panel);
+        const btn = slot.querySelector('.staff-gauge-load');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        loadFrame(entry, body);
+        return;
+      }
+
       if (state && state.isOpen) {
         slot.appendChild(state.panel);
         const btn = slot.querySelector('.staff-gauge-load');
         if (btn) btn.setAttribute('aria-expanded', 'true');
         // Re-check the camera on each 60s refresh so the "captured X ago" caption never goes stale
-        const stationId = slot.getAttribute('data-station-id');
-        const entry = getStaffGaugeCameraForStation(stationId);
         if (entry) {
           syncDashboardStaffGaugeNotice(state.panel, entry, stationId);
           loadFrame(entry, state.body, { silent: true });
         }
+      } else if (state && !state.isOpen) {
+        const btn = slot.querySelector('.staff-gauge-load');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
       }
     });
   }

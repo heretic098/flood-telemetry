@@ -2006,7 +2006,10 @@ function inspectNode(nodeId, restoreFocus = false) {
         // when either reading is a cached fallback or the downstream sensor is offline / stale.
         const downMeasureKey = Object.keys(statusData?.measures || {}).find(k => k.startsWith('52234-'));
         const downReadings = (downMeasureKey && (statusData?.measures?.[downMeasureKey] || historyData?.measures?.[downMeasureKey])) || [];
-        const downFreshness = evaluateStationFreshness(downReadings, { stationId: '52234' });
+        const downFreshness = evaluateStationFreshness(downReadings, {
+          stationId: '52234',
+          extendedFlatlineHours: topologyData?.station_flatline_hours?.['52234'] ?? statusData?.station_flatline_hours?.['52234']
+        });
         const oathDegraded = node.telemetry_source === 'cached_fallback' ||
           downNode?.telemetry_source === 'cached_fallback' ||
           !Number.isFinite(downStage) || !Number.isFinite(upStageForOath) ||
@@ -2449,8 +2452,9 @@ function inspectNode(nodeId, restoreFocus = false) {
       }
       narrative.innerHTML = summaryText;
     } else {
+      const nodeExtendedFlatlineHours = topologyData?.station_flatline_hours?.[node.id] ?? statusData?.station_flatline_hours?.[node.id];
       const nodeFreshness = Array.isArray(readings) && readings.length > 0
-        ? evaluateStationFreshness(readings, { stationId: node.id })
+        ? evaluateStationFreshness(readings, { stationId: node.id, extendedFlatlineHours: nodeExtendedFlatlineHours })
         : (node.telemetry_source === 'cached_fallback' ? { isOffline: true, isStale: true, isFlatlined: false } : null);
       narrative.innerHTML = getInspectorNarrative(node, stage, crest, {
         freshness: nodeFreshness,
@@ -2699,7 +2703,9 @@ function inspectNode(nodeId, restoreFocus = false) {
       }
     } else {
       existingPanel?.remove();
-      const staffGaugePanel = buildStaffGaugePanel(node, readings);
+      const staffGaugePanel = buildStaffGaugePanel(node, readings, {
+        extendedFlatlineHours: topologyData?.station_flatline_hours?.[node.id] ?? statusData?.station_flatline_hours?.[node.id]
+      });
       if (staffGaugePanel) footerLinks.insertAdjacentElement('beforebegin', staffGaugePanel);
     }
   }

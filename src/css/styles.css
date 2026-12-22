@@ -2932,6 +2932,10 @@ svg.inspector-sparkline-svg {
   width: 100%;
 }
 
+.staff-gauge-slot-inline {
+  margin: 0.75rem 0;
+}
+
 .staff-gauge-slot .staff-gauge-panel {
   margin-top: 0.5rem;
 }

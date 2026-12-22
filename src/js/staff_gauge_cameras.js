@@ -51,8 +51,9 @@ export const STAFF_GAUGE_CAMERA_MAP = Object.freeze({
     // and must never be used as a stage cross-check.
     boards: Object.freeze({ left: 'gate_lift_indicator', right: 'water_stage' }),
     confidence: 'high',
-    // Downstream Sowy stilling well often reads a static level (ponding) when the clyse is shut,
-    // so a flatline here is expected, not a fault. Only auto-show the camera for offline/stale.
+    // Short-term downstream Sowy stilling-well ponding (<= 72h, isExpectedQuietPonding === true)
+    // stays on-demand. Multi-day freezes (> 72h, isExpectedQuietPonding === false) or offline/stale
+    // feeds auto-surface the camera so residents can check the right-hand water board by eye [Issue #126].
     flatline_is_expected: true,
     note: 'Right board = downstream water level (52234 Monk\'s Leaze Clyse Downstream), per repo owner. Left board = sluice gate height, not water level.'
   }),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, estimateClyseFlow, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, evaluateHuishEpiscopi, evaluateMidelney } from '../src/js/hydro_engine.js';
+import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, estimateClyseFlow, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, evaluateHuishEpiscopi, evaluateMidelney, evaluateStationFreshness, ASSET_DEFINITIONS } from '../src/js/hydro_engine.js';
 
 test('getActiveCrestHeight resolves time-bound crest elevations and fallbacks correctly', () => {
   const config = {
@@ -335,4 +335,64 @@ test('Gate 5 hardening: evaluateRoadCorridor rejects empty/boolean/string coerci
   assert.ok(!resolveCandidateCamerasForAsset('52127').includes('west_sedgemoor_ps'));
   assert.ok(resolveCandidateCamerasForAsset('west_sedgemoor').includes('west_sedgemoor_ps'));
   assert.ok(resolveCandidateCamerasForAsset('52155').includes('west_sedgemoor_ps'));
+});
+
+test('Issue #126: 52234 flatlined > 72h is classified as SENSOR FLATLINED (never gate closed quiet ponding)', () => {
+  const nowMs = Date.parse('2026-12-22T12:00:00Z');
+  const makeStaticReadings = (count) => Array.from({ length: count }, (_, idx) => ({
+    measure_id: '52234-level-downstage-i-15_min-mAOD',
+    dateTime: new Date(nowMs - idx * 15 * 60 * 1000).toISOString(),
+    value: 6.729
+  }));
+
+  // 1. Short-term (24h = 96 readings) within ponding band stays expected quiet ponding
+  const shortPonding = evaluateStationFreshness(makeStaticReadings(96), { stationId: '52234', nowMs });
+  assert.equal(shortPonding.isFlatlined, true);
+  assert.equal(shortPonding.isExpectedQuietPonding, true);
+  assert.match(shortPonding.badgeText, /STATIC PONDED WATER/);
+
+  // 2. Multi-day (> 72h, including exact 72.25h boundary = 289 readings) flips to SENSOR FLATLINED — never "gate closed"
+  const boundaryFreeze = evaluateStationFreshness(makeStaticReadings(289), { stationId: '52234', nowMs });
+  assert.equal(boundaryFreeze.isFlatlined, true);
+  assert.equal(boundaryFreeze.isExpectedQuietPonding, false);
+  assert.match(boundaryFreeze.badgeText, /SENSOR FLATLINED/);
+  assert.doesNotMatch(boundaryFreeze.badgeText, /STATIC PONDED WATER|gate closed/i);
+
+  const multiDayFreeze = evaluateStationFreshness(makeStaticReadings(296), { stationId: '52234', nowMs });
+  assert.equal(multiDayFreeze.isFlatlined, true);
+  assert.equal(multiDayFreeze.isStale, true);
+  assert.equal(multiDayFreeze.isExpectedQuietPonding, false);
+  assert.ok(multiDayFreeze.flatlineHours > 72);
+  assert.match(multiDayFreeze.badgeText, /SENSOR FLATLINED/);
+  assert.doesNotMatch(multiDayFreeze.badgeText, /STATIC PONDED WATER|gate closed/i);
+
+  // 3. 24h slice with extendedFlatlineHours from historical_telemetry (e.g. 115 days = 2760h)
+  const longFreezeViaDb = evaluateStationFreshness(makeStaticReadings(96), {
+    stationId: '52234',
+    nowMs,
+    extendedFlatlineHours: 2760
+  });
+  assert.equal(longFreezeViaDb.isFlatlined, true);
+  assert.equal(longFreezeViaDb.isExpectedQuietPonding, false);
+  assert.equal(longFreezeViaDb.flatlineHours, 2760);
+  assert.match(longFreezeViaDb.badgeText, /SENSOR FLATLINED.*115d\+/);
+  assert.doesNotMatch(longFreezeViaDb.badgeText, /STATIC PONDED WATER|gate closed/i);
+
+  // 4. [RULE-PROV-01] evaluateSowyChannel must never infer DIVERTING when 52234 is degraded
+  const sowyDegraded = evaluateSowyChannel(7.55, 6.729, 7.20, {
+    isDownstreamFlatlined: longFreezeViaDb.isFlatlined,
+    isDownstreamStale: longFreezeViaDb.isStale,
+    beerWallStage: 4.40,
+    beerWallRate1h: 0.12
+  });
+  assert.equal(sowyDegraded.status, 'CLOSED');
+  assert.notEqual(sowyDegraded.status, 'DIVERTING');
+});
+
+test('Issue #115: ASSET_DEFINITIONS.cuts_road preserves canonical identity and exposes Cutts Road alias', () => {
+  assert.equal(ASSET_DEFINITIONS.cuts_road.asset_type, 'road');
+  assert.equal(ASSET_DEFINITIONS.cuts_road.asset_id, 'cuts_road');
+  assert.ok(ASSET_DEFINITIONS.cuts_road.name.includes('Cuts Road'));
+  assert.ok(ASSET_DEFINITIONS.cuts_road.name.includes('Cutts Road'));
+  assert.ok(ASSET_DEFINITIONS.cuts_road.aliases.includes('Cutts Road'));
 });

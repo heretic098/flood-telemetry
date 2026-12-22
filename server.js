@@ -1026,6 +1026,75 @@ function getStoredTelemetry(dbInstance = db) {
   };
 }
 
+/**
+ * Computes multi-day consecutive flatline duration (hours) from `historical_telemetry`
+ * for any station whose 24h reading buffer is static (variance < 0.002m), so callers
+ * evaluating 24h slices can distinguish short-term quiet ponding (<= 72h) from
+ * multi-day/multi-month frozen sensors (e.g. 52234 stuck for 115+ days) [Issue #126].
+ */
+function computeStationFlatlineHours(measures, dbInstance = db) {
+  const flatlineHoursByStation = {};
+  if (!measures || typeof measures !== 'object' || !dbInstance) return flatlineHoursByStation;
+
+  let lastDiffStmt;
+  let earliestStmt;
+  try {
+    lastDiffStmt = dbInstance.prepare(
+      'SELECT date_time FROM historical_telemetry WHERE measure_id = ? AND value IS NOT NULL AND ABS(value - ?) >= 0.002 ORDER BY date_time DESC LIMIT 1'
+    );
+    earliestStmt = dbInstance.prepare(
+      'SELECT MIN(date_time) AS earliest_time FROM historical_telemetry WHERE measure_id = ? AND value IS NOT NULL'
+    );
+  } catch (_) {
+    return flatlineHoursByStation;
+  }
+
+  for (const [stationId, reg] of Object.entries(STATION_REGISTRY)) {
+    const measureId = reg?.measure_id;
+    if (!measureId) continue;
+    const readings = measures[measureId];
+    if (!Array.isArray(readings) || readings.length < 48) continue;
+
+    const latest = readings[0];
+    const latestVal = (latest && latest.value !== null && latest.value !== undefined && latest.value !== '' && Number.isFinite(Number(latest.value)))
+      ? Number(latest.value)
+      : null;
+    const latestTs = latest && (latest.dateTime || latest.date_time || latest.timestamp);
+    if (latestVal === null || !latestTs) continue;
+    const latestMs = new Date(latestTs).getTime();
+    if (!Number.isFinite(latestMs)) continue;
+
+    // Only hit historical_telemetry when the entire recent buffer (>= 48 readings) is flatlined
+    let allFlat = true;
+    for (let i = 1; i < readings.length; i++) {
+      const rv = readings[i]?.value;
+      const v = (rv !== null && rv !== undefined && rv !== '' && Number.isFinite(Number(rv)))
+        ? Number(rv)
+        : null;
+      if (v === null || Math.abs(v - latestVal) >= 0.002) {
+        allFlat = false;
+        break;
+      }
+    }
+    if (!allFlat) continue;
+
+    try {
+      const lastDiff = lastDiffStmt.get(measureId, latestVal);
+      const anchorTs = lastDiff?.date_time || earliestStmt.get(measureId)?.earliest_time || null;
+      if (!anchorTs) continue;
+      const anchorMs = new Date(anchorTs).getTime();
+      if (!Number.isFinite(anchorMs) || latestMs <= anchorMs) continue;
+      const hours = Number(((latestMs - anchorMs) / (1000 * 60 * 60)).toFixed(1));
+      if (hours > 24) {
+        flatlineHoursByStation[stationId] = hours;
+      }
+    } catch (_) {
+      // Ignore transient DB query errors; evaluateStationFreshness falls back to 24h buffer
+    }
+  }
+  return flatlineHoursByStation;
+}
+
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 const cameraBufferDir = process.env.CAMERA_BUFFER_DIR || path.join(path.dirname(DB_PATH), 'camera_buffer');
@@ -2335,9 +2404,11 @@ const server = http.createServer(async (req, res) => {
     const stored = getStoredTelemetry();
     const nowMs = Date.now();
     const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, { nowMs });
+    const stationFlatlineHours = computeStationFlatlineHours(stored.measures, db);
     const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
     const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
     const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs });
+    topologyPayload.station_flatline_hours = stationFlatlineHours;
     topologyPayload.tidal_intelligence = tidalIntelligence;
     topologyPayload.catchment_saturation = catchmentSaturation;
     topologyPayload.wave_lag = getWaveLagMemoized({
@@ -2884,6 +2955,7 @@ const server = http.createServer(async (req, res) => {
       }),
       roads: roadNetwork,
       road_corridors: roadNetwork.corridors_list,
+      station_flatline_hours: computeStationFlatlineHours(stored.measures, db),
       measures_summary: stored.measures_summary,
       measures: stored.measures
     };

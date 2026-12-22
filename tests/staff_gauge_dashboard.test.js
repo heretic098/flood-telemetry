@@ -168,14 +168,15 @@ function createMiniDom() {
 
   // Hydrate .staff-gauge-slot and its button from card.innerHTML for DOM tests
   function parseSlotsFromHtml(html, parent) {
-    const slotRe = /<div class="staff-gauge-slot" data-camera-id="([^"]*)" data-station-id="([^"]*)">([\s\S]*?)<\/div>/g;
+    const slotRe = /<div class="([^"]*staff-gauge-slot[^"]*)"([^>]*)>([\s\S]*?)<\/div>/g;
     let match;
     while ((match = slotRe.exec(html)) !== null) {
-      const [, cameraId, stationId, inner] = match;
+      const [, cls, attrs, inner] = match;
       const slot = new MiniElement('div');
-      slot.className = 'staff-gauge-slot';
-      slot.setAttribute('data-camera-id', cameraId);
-      slot.setAttribute('data-station-id', stationId);
+      slot.className = cls;
+      for (const [, k, v] of attrs.matchAll(/\s(data-[a-z0-9-]+)="([^"]*)"/g)) {
+        slot.setAttribute(k, v);
+      }
 
       const btnRe = /<button[^>]*class="([^"]*)"[^>]*data-staff-gauge-camera="([^"]*)"[^>]*data-staff-gauge-station="([^"]*)"[^>]*aria-expanded="([^"]*)"[^>]*>/;
       const bm = inner.match(btnRe);
@@ -443,6 +444,85 @@ test('Issue #54 loadFrame: silent refresh keeps the frame on transient errors, g
     await first;
     assert.equal(body.querySelector('img.staff-gauge-frame').dataset.capturedAt, capturedAt);
   } finally {
+    globalThis.document = origDoc;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Issue #126 Dashboard: Overview Sowy card auto-surfaces inline Monk\'s Leaze camera when 52234 is long-frozen, preserves across 60s refresh, and stays collapsed when short-term ponded', async () => {
+  const origDoc = globalThis.document;
+  const origFetch = globalThis.fetch;
+  const dom = createMiniDom();
+  globalThis.document = dom;
+  resetDashboardStaffGaugeState();
+
+  const fetchCalls = [];
+  const capturedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(url);
+    return {
+      ok: true,
+      json: async () => ({
+        status: 'ok',
+        camera_id: 'monks_leaze_clyse',
+        station_id: '52234',
+        captured_at: capturedAt,
+        age_minutes: 10,
+        image_url: '/api/staff-gauge-cameras/monks_leaze_clyse/latest.jpg'
+      })
+    };
+  };
+
+  try {
+    const container = dom.createElement('main');
+    initDashboardStaffGaugeTriggers(container);
+
+    // 1. Short-term expected ponding (isExpectedQuietPonding: true) -> NO inline slot, NO auto-load
+    const shortOpts = {
+      ...makeCardOpts('card-52233', []),
+      inlineStaffGauge: {
+        stationId: '52234',
+        stationName: "Monk's Leaze Downstream Sowy",
+        freshness: { isFlatlined: true, isStale: true, isOffline: false, isExpectedQuietPonding: true }
+      }
+    };
+    container.appendChild(createMoorCard(shortOpts));
+    assert.equal(fetchCalls.length, 0, 'Short-term ponding must not auto-load inline camera');
+    assert.equal(container.querySelector('.staff-gauge-slot-inline'), null);
+
+    // 2. Long-frozen 52234 (isExpectedQuietPonding: false) -> auto-surfaces inline camera with thecfh.org attribution & [RULE-CAM-01] board copy
+    container.innerHTML = '';
+    const longOpts = {
+      ...makeCardOpts('card-52233', []),
+      inlineStaffGauge: {
+        stationId: '52234',
+        stationName: "Monk's Leaze Downstream Sowy",
+        freshness: { isFlatlined: true, isStale: true, isOffline: false, isExpectedQuietPonding: false }
+      }
+    };
+    container.appendChild(createMoorCard(longOpts));
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    assert.deepEqual(fetchCalls, ['/api/staff-gauge-cameras/monks_leaze_clyse/latest']);
+    const inlineSlot = container.querySelector('.staff-gauge-slot-inline');
+    assert.ok(inlineSlot, 'Inline staff gauge slot must render on card-52233');
+    const panel = inlineSlot.querySelector('.staff-gauge-panel');
+    assert.ok(panel, 'Inline panel must auto-open');
+    assert.match(panel.textContent, /right-hand board is the water level/i);
+    assert.match(panel.textContent, /thecfh\.org/i);
+    const img = panel.querySelector('img.staff-gauge-frame');
+    assert.ok(img, 'Inline frame image must auto-load');
+    assert.match(img.src, /^\/api\/staff-gauge-cameras\/monks_leaze_clyse\/latest\.jpg\?t=/);
+
+    // 3. Manual collapse is respected across 60s re-renders
+    const toggleBtn = inlineSlot.querySelector('.staff-gauge-load');
+    toggleBtn.dispatchEvent({ type: 'click', target: toggleBtn });
+    assert.equal(inlineSlot.querySelector('.staff-gauge-panel'), null);
+    container.innerHTML = '';
+    container.appendChild(createMoorCard(longOpts));
+    assert.equal(container.querySelector('.staff-gauge-slot-inline .staff-gauge-panel'), null, 'User-collapsed inline panel must stay collapsed after 60s refresh');
+  } finally {
+    resetDashboardStaffGaugeState();
     globalThis.document = origDoc;
     globalThis.fetch = origFetch;
   }

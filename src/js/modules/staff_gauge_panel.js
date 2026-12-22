@@ -38,7 +38,7 @@ export function getStaffGaugePanelMode(entry, freshness) {
     return { autoLoad: true, notice: 'Sensor not reporting. Showing the camera at the metric board so you can check the water level by eye.' };
   }
   if (freshness.isFlatlined) {
-    if (entry.flatline_is_expected) {
+    if (entry.flatline_is_expected && freshness.isExpectedQuietPonding !== false) {
       return { autoLoad: false, notice: 'Sensor reading is static. This can be normal here (for example when the clyse is shut). You can check the metric board on camera.' };
     }
     return { autoLoad: true, notice: 'Sensor reading is static. Showing the camera at the metric board so you can check the water level by eye.' };
@@ -148,11 +148,15 @@ export async function loadFrame(entry, body, options = {}) {
  * @param {Array} readings - newest-first sensor readings for the node
  * @returns {HTMLElement|null}
  */
-export function buildStaffGaugePanel(node, readings) {
+export function buildStaffGaugePanel(node, readings, options = {}) {
   const entry = getStaffGaugeCameraForStation(node.id);
   if (!entry || entry.confidence === 'low') return null;
 
-  const freshness = evaluateStationFreshness(readings || [], { stationId: node.id });
+  const extendedFlatlineHours = options.extendedFlatlineHours ?? node.extended_flatline_hours;
+  const freshness = evaluateStationFreshness(readings || [], {
+    stationId: node.id,
+    extendedFlatlineHours
+  });
   const mode = getStaffGaugePanelMode(entry, freshness);
 
   const panel = el('section', 'staff-gauge-panel');
