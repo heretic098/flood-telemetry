@@ -5,6 +5,7 @@
  *   - GET /api/summary.md & /status.txt
  *   - GET /api/events/trail
  *   - GET /api/events
+ *   - GET /api/warnings/weather
  *   - GET /api/warnings
  */
 
@@ -15,7 +16,8 @@ import {
 } from '../../js/hydro_engine.js';
 import {
   validateApiEventsPayload,
-  validateApiEventsTrailPayload
+  validateApiEventsTrailPayload,
+  validateWeatherWarningsPayload
 } from '../../js/contracts/index.js';
 import { validateApiWarningsPayload } from '../../js/contracts/ea_warnings_schema.js';
 import { formatPatchUpdateText } from '../../js/update_formatter.js';
@@ -24,6 +26,7 @@ import {
   getEAWarnings,
   getActiveEAWarningStatesMap
 } from '../../js/ea_warning_manager.js';
+import { getWeatherWarningsSnapshot } from '../../js/api/weather_warnings_ingest.js';
 import { parseSummaryWindow } from '../../js/time_window.js';
 import { normalizeToIsoString } from '../telemetry_service.js';
 import {
@@ -163,6 +166,25 @@ export function createEventsRouteHandler({
       } catch (err) {
         console.error('[API Events Error]', err);
         sendJson(res, 500, { status: 'error', message: 'Failed to retrieve telemetry events' });
+      }
+      return true;
+    }
+
+    // API Route: Met Office NSWWS Weather Warnings (Issue #81)
+    // Matched strictly before `/api/warnings` to avoid any route collision.
+    if (pathname === '/api/warnings/weather' || pathname === '/api/warnings/weather/') {
+      try {
+        const payload = getWeatherWarningsSnapshot(db);
+        const validation = validateWeatherWarningsPayload(payload);
+        if (handleContractValidation(res, '/api/warnings/weather', validation, { includeNoStore: true })) {
+          return true;
+        }
+        sendJson(res, 200, payload, {
+          'Cache-Control': 'public, max-age=60'
+        });
+      } catch (err) {
+        console.error('[API Weather Warnings Error]', err);
+        sendJson(res, 500, { status: 'error', message: 'Failed to retrieve weather warnings' }, { 'Cache-Control': 'no-store' });
       }
       return true;
     }

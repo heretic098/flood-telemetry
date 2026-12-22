@@ -18,3 +18,5 @@ export * from './catchment_saturation_schema.js';
 export * from './api_trajectory_schema.js';
 export * from './api_wave_lag_schema.js';
 export * from './api_events_schema.js';
+export * from './api_weather_warnings_schema.js';
+export * from './api_forecast_schema.js';

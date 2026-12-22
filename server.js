@@ -34,6 +34,14 @@ import {
   getRainfallTelemetrySnapshot
 } from './src/js/api/rainfall_ingest.js';
 import { pollLatestMetOfficeRadar } from './src/js/api/radar_ingest.js';
+import {
+  pollMetOfficeWeatherWarnings,
+  isWeatherWarningSyncActive
+} from './src/js/api/weather_warnings_ingest.js';
+import {
+  pollMetOfficeForecasts,
+  isForecastSyncActive
+} from './src/js/api/forecast_ingest.js';
 
 import {
   createHtmlRenderer,
@@ -196,6 +204,28 @@ pollerRegistry.register({
   run: () => syncCosmosAndBoreholes(db)
 });
 
+// Fault-isolated Met Office NSWWS weather warnings poller (Issue #81, 10-min cadence)
+pollerRegistry.register({
+  id: 'met_office_nswws',
+  intervalMs: 10 * 60 * 1000,
+  runOnStart: true,
+  deferInitial: true,
+  trackExternalSync: true,
+  logPrefix: '[NSWWS Poller]',
+  run: () => pollMetOfficeWeatherWarnings(db)
+});
+
+// Fault-isolated Met Office Site-Specific Global Spot 16-point 48h forecast poller (Issue #82, 3-hour cadence)
+pollerRegistry.register({
+  id: 'met_office_spot',
+  intervalMs: 3 * 60 * 60 * 1000,
+  runOnStart: true,
+  deferInitial: true,
+  trackExternalSync: true,
+  logPrefix: '[Spot Forecast Poller]',
+  run: () => pollMetOfficeForecasts(db, { shouldAbort: () => isShuttingDown })
+});
+
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMainModule) {
@@ -220,7 +250,8 @@ const handleMediaRoutes = createMediaRouteHandler({
   db,
   cameraBufferWorker,
   tigrisArchiveStore,
-  isShuttingDown: () => isShuttingDown
+  isShuttingDown: () => isShuttingDown,
+  getPollerHealth: () => pollerRegistry.getHealthSnapshot()
 });
 
 const handleEventsRoutes = createEventsRouteHandler({
@@ -411,11 +442,13 @@ export async function gracefulShutdown(signal) {
     });
   });
 
-  // Drain pending async poller & sync tasks (up to 2500ms, including radar polling) [COND-SEC-04]
+  // Drain pending async poller & sync tasks (up to 2500ms, including radar, NSWWS & forecast polling) [COND-SEC-04]
   await pollerRegistry.drain(2500, [
     { id: 'ea_telemetry', isActive: () => isTelemetrySyncRunning() },
     { id: 'ea_warnings', isActive: () => isWarningSyncActive() },
-    { id: 'cosmos_boreholes', isActive: () => isCosmosBoreholeSyncActive() }
+    { id: 'cosmos_boreholes', isActive: () => isCosmosBoreholeSyncActive() },
+    { id: 'met_office_nswws', isActive: () => isWeatherWarningSyncActive() },
+    { id: 'met_office_spot', isActive: () => isForecastSyncActive() }
   ]);
 
   // Checkpoint WAL and close SQLite handle cleanly

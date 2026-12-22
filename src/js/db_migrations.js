@@ -8,6 +8,8 @@
  */
 
 import { ASSET_DEFINITIONS, resolveStationCatchmentId } from './hydro_engine.js';
+import { WEATHER_WARNINGS_DDL } from './api/weather_warnings_ingest.js';
+import { RAINFALL_FORECASTS_DDL } from './api/forecast_ingest.js';
 
 export const CANONICAL_ASSET_TYPES = Object.freeze([
   'road',
@@ -660,6 +662,17 @@ export const MIGRATIONS = [
           consec_clear_count INTEGER NOT NULL DEFAULT 0,
           metadata_json TEXT NOT NULL DEFAULT '{}'
         );
+      `);
+    }
+  },
+  {
+    version: 18,
+    name: 'provision_met_office_warnings_and_forecasts',
+    up(db) {
+      db.exec(`
+        ${WEATHER_WARNINGS_DDL}
+
+        ${RAINFALL_FORECASTS_DDL}
       `);
     }
   }

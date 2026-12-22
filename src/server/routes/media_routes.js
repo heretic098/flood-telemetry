@@ -23,12 +23,14 @@ const STAFF_GAUGE_MAX_FRAME_AGE_MS = 3 * 60 * 60 * 1000;
  * @param {object|null} deps.cameraBufferWorker
  * @param {object} deps.tigrisArchiveStore
  * @param {() => boolean} deps.isShuttingDown
+ * @param {() => object} [deps.getPollerHealth]
  */
 export function createMediaRouteHandler({
   db,
   cameraBufferWorker,
   tigrisArchiveStore,
-  isShuttingDown
+  isShuttingDown,
+  getPollerHealth
 }) {
   return async function handleMediaRoutes({ pathname, res }) {
     // API Route: Health Check (<10ms) - Validates synchronous SQLite liveness
@@ -62,7 +64,8 @@ export function createMediaRouteHandler({
             provider: Boolean(process.env.AWS_ACCESS_KEY_ID && process.env.BUCKET_NAME)
               ? 'litestream_tigris'
               : 'local_standalone'
-          }
+          },
+          ...(typeof getPollerHealth === 'function' ? { pollers: getPollerHealth() } : {})
         },
         { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
       );

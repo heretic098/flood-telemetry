@@ -226,6 +226,7 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
               WHERE event_class IN ('precursor', 'context', 'ops_health')
                 AND (
                   transition_type = 'EPISODE_END'
+                  OR (event_class = 'context' AND transition_type = 'CLEARED')
                   OR (transition_type = 'HEALTH_CHANGE' AND to_state = 'HEALTHY')
                 )
                 AND occurred_at >= ? AND occurred_at <= ?
@@ -236,6 +237,7 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
               WHERE event_class IN ('precursor', 'context', 'ops_health')
                 AND (
                   transition_type = 'EPISODE_END'
+                  OR (event_class = 'context' AND transition_type = 'CLEARED')
                   OR (transition_type = 'HEALTH_CHANGE' AND to_state = 'HEALTHY')
                 )
               ORDER BY occurred_at DESC
@@ -418,6 +420,22 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
         const siteCode = ep.asset_id || ep.station_id || 'COSMOS-UK';
         const stateHuman = ep.current_state === 'WET_SOIL' ? 'Wet Soil' : (ep.current_state || 'Active');
         return `Soil moisture at ${siteCode}: ${stateHuman} (UKCEH COSMOS-UK, OGL v3.0; last 10 days unchecked)`;
+      }
+      if (ep.episode_key?.startsWith('met_office_warning:')) {
+        let meta = {};
+        try {
+          meta = ep.metadata_json ? JSON.parse(ep.metadata_json) : {};
+        } catch {
+          meta = {};
+        }
+        const rawLevel = String(ep.current_state || 'ACTIVE').toUpperCase();
+        const levelLabel = (rawLevel === 'YELLOW' || rawLevel === 'AMBER' || rawLevel === 'RED')
+          ? rawLevel.charAt(0) + rawLevel.slice(1).toLowerCase()
+          : 'Weather';
+        const hazards = Array.isArray(meta.hazards) && meta.hazards.length > 0
+          ? meta.hazards.join(' and ')
+          : 'severe weather';
+        return `Met Office ${levelLabel} ${hazards} warning active across Somerset (Powered by Met Office data)`;
       }
       return `${ep.asset_id || ep.station_id || ep.catchment_id || 'Telemetry'} — ${ep.current_state || 'ACTIVE'}`;
     })();

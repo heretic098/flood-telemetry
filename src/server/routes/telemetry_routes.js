@@ -5,6 +5,7 @@
  *   - GET /api/status
  *   - GET /api/topology
  *   - GET /api/rainfall
+ *   - GET /api/forecast
  *   - GET /api/soil-groundwater
  *   - GET /api/catchments
  *   - GET /api/catchments/:id
@@ -33,7 +34,8 @@ import {
   validateApiTopologyPayload,
   validateApiHistoryPayload,
   validateApiRainfallPayload,
-  validateSoilGroundwaterContext
+  validateSoilGroundwaterContext,
+  validateForecastPayload
 } from '../../js/contracts/index.js';
 import { getSoilAndGroundwaterContext } from '../../js/cosmos_borehole_manager.js';
 import { getActiveTelemetryEvents } from '../../js/event_ledger.js';
@@ -46,6 +48,12 @@ import {
   getCatchmentSaturationSnapshot
 } from '../../js/api/rainfall_ingest.js';
 import { getRadarTelemetrySnapshot } from '../../js/api/radar_ingest.js';
+import {
+  getForecastSnapshot,
+  loadForecastPoints,
+  FORECAST_PROVENANCE,
+  FREEZING_RISK_TEMP_C
+} from '../../js/api/forecast_ingest.js';
 import {
   parseHistoryWindow,
   parseRainfallWindow
@@ -158,6 +166,45 @@ export function createTelemetryRouteHandler({
       } catch (err) {
         console.error('[API Rainfall Error]', err);
         sendJson(res, 500, { status: 'error', message: 'Failed to retrieve rainfall telemetry' }, { 'Cache-Control': 'no-store' });
+      }
+      return true;
+    }
+
+    // API Route: Met Office Global Spot 16-Point 48h Forecast (Issue #82)
+    if (pathname === '/api/forecast' || pathname === '/api/forecast/') {
+      try {
+        const nowMs = Date.now();
+        const snapshot = getForecastSnapshot(db, { nowMs });
+        const forecastPayload = snapshot || {
+          status: 'unavailable',
+          catchment_id: 'somerset',
+          provenance: FORECAST_PROVENANCE,
+          generated_at: new Date(nowMs).toISOString(),
+          model_run_time: null,
+          fetched_at: null,
+          prior_model_run_time: null,
+          run_age_hours: null,
+          stale: false,
+          partial: false,
+          partial_24h: false,
+          partial_48h: false,
+          freezing_risk_temp_c: FREEZING_RISK_TEMP_C,
+          point_count: 0,
+          points: loadForecastPoints().points,
+          basin: null,
+          zones: null,
+          dunball_estuary: null
+        };
+        const validation = validateForecastPayload(forecastPayload);
+        if (handleContractValidation(res, '/api/forecast', validation, { includeNoStore: true })) {
+          return true;
+        }
+        sendJson(res, 200, forecastPayload, {
+          'Cache-Control': 'public, max-age=300'
+        });
+      } catch (err) {
+        console.error('[API Forecast Error]', err);
+        sendJson(res, 500, { status: 'error', message: 'Failed to retrieve weather forecast' }, { 'Cache-Control': 'no-store' });
       }
       return true;
     }
