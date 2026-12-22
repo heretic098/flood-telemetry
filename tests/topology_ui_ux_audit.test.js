@@ -484,7 +484,8 @@ test('UI/UX Audit 4.8: Topology view clearly differentiates and visually labels 
 
 test('UI/UX Audit 4.9: Cross-view parity between Main Dashboard and Topology View (Global Status & Tidal Station 52163)', () => {
   const serverJsPath = path.resolve('server.js');
-  const serverJs = fs.readFileSync(serverJsPath, 'utf8');
+  const telemetryRoutesPath = path.resolve('src/server/routes/telemetry_routes.js');
+  const serverJs = fs.readFileSync(serverJsPath, 'utf8') + '\n' + fs.readFileSync(telemetryRoutesPath, 'utf8');
 
   // 1. Single Source of Truth for Global Status Banner
   assert.ok(

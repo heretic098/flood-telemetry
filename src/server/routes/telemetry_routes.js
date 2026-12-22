@@ -1,0 +1,380 @@
+/**
+ * Core Telemetry, Topology, Rainfall, Soil-Groundwater, Catchment & History Routes (Issue #118)
+ *
+ * Handles:
+ *   - GET /api/status
+ *   - GET /api/topology
+ *   - GET /api/rainfall
+ *   - GET /api/soil-groundwater
+ *   - GET /api/catchments
+ *   - GET /api/catchments/:id
+ *   - GET /api/history
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  evaluateSpillway,
+  evaluateHuishEpiscopi,
+  evaluateMidelney,
+  aggregateGlobalStatus,
+  getSeasonalRegime,
+  HYDRO_THRESHOLDS,
+  ASSET_DEFINITIONS,
+  evaluateTopologyNetwork,
+  extractStationStage,
+  evaluateRoadNetwork,
+  computeAllStationTrajectories,
+  RAINGAUGE_PROVENANCE
+} from '../../js/hydro_engine.js';
+import {
+  validateApiStatusPayload,
+  validateApiTopologyPayload,
+  validateApiHistoryPayload,
+  validateApiRainfallPayload,
+  validateSoilGroundwaterContext
+} from '../../js/contracts/index.js';
+import { getSoilAndGroundwaterContext } from '../../js/cosmos_borehole_manager.js';
+import { getActiveTelemetryEvents } from '../../js/event_ledger.js';
+import {
+  getEAWarningsSummary,
+  getActiveEAWarningStatesMap
+} from '../../js/ea_warning_manager.js';
+import {
+  getRainfallTelemetrySnapshot,
+  getCatchmentSaturationSnapshot
+} from '../../js/api/rainfall_ingest.js';
+import { getRadarTelemetrySnapshot } from '../../js/api/radar_ingest.js';
+import {
+  parseHistoryWindow,
+  parseRainfallWindow
+} from '../../js/time_window.js';
+import { normalizeToIsoString } from '../telemetry_service.js';
+import { sendJson, handleContractValidation } from './http_utils.js';
+
+/**
+ * Creates the core telemetry route handler.
+ *
+ * @param {object} deps
+ * @param {object} deps.db
+ * @param {string} deps.publicDir
+ * @param {object} deps.telemetryService
+ */
+export function createTelemetryRouteHandler({
+  db,
+  publicDir,
+  telemetryService
+}) {
+  const {
+    catchmentsDir,
+    topologyNetworkConfig,
+    getStoredTelemetry,
+    computeStationFlatlineHours,
+    getTidalIntelligenceMemoized,
+    getWaveLagMemoized,
+    syncAllTelemetry,
+    maybeTriggerIncompleteSync
+  } = telemetryService;
+
+  return async function handleTelemetryRoutes({ req, res, pathname, urlObj, availableCatchments }) {
+    // API Route: Topology schematic payload
+    if (pathname === '/api/topology' || pathname === '/api/topology/') {
+      const stored = getStoredTelemetry();
+      const nowMs = Date.now();
+      const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, { nowMs });
+      const stationFlatlineHours = computeStationFlatlineHours(stored.measures, db, {
+        nowMs,
+        dbSyncedAt: stored.db_synced_at
+      });
+      const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
+      const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
+      const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs });
+      topologyPayload.station_flatline_hours = stationFlatlineHours;
+      topologyPayload.tidal_intelligence = tidalIntelligence;
+      topologyPayload.catchment_saturation = catchmentSaturation;
+      topologyPayload.wave_lag = getWaveLagMemoized({
+        nowMs,
+        stored,
+        tidalIntelligence,
+        catchmentSaturation,
+        trajectories: trajectorySummary.stations
+      });
+
+      const topologyValidation = validateApiTopologyPayload(topologyPayload);
+      if (handleContractValidation(res, '/api/topology', topologyValidation)) {
+        return true;
+      }
+
+      sendJson(res, 200, topologyPayload, { 'Cache-Control': 'public, max-age=300' });
+      return true;
+    }
+
+    // API Route: Catchment & Station Rainfall Telemetry (Issue #65)
+    if (pathname === '/api/rainfall' || pathname === '/api/rainfall/') {
+      try {
+        const nowMs = Date.now();
+        const stored = getStoredTelemetry();
+        const rainWindow = parseRainfallWindow(urlObj.searchParams.get('period'), { nowMs });
+        const snapshot = getRainfallTelemetrySnapshot(db, {
+          nowMs,
+          period: rainWindow.period,
+          measures: stored.measures
+        });
+        const radarSnapshot = getRadarTelemetrySnapshot(db, { nowMs, period: snapshot.period });
+
+        const rainfallPayload = {
+          status: 'ok',
+          source: 'sqlite',
+          period: snapshot.period,
+          bucket_minutes: snapshot.bucket_minutes,
+          bucket_label: snapshot.bucket_label,
+          archive_coverage_hours: snapshot.archive_coverage_hours,
+          is_partial_archive: snapshot.is_partial_archive,
+          earliest_rainfall_reading_at: snapshot.earliest_rainfall_reading_at,
+          updated_at: snapshot.updated_at,
+          latest_rainfall_reading_at: snapshot.latest_rainfall_reading_at,
+          provenance: RAINGAUGE_PROVENANCE,
+          rainfall_summary: snapshot.rainfall_summary,
+          catchment_saturation: snapshot.catchment_saturation,
+          catchments: snapshot.catchments,
+          stations: snapshot.stations,
+          gauge_history_30d: snapshot.gauge_history_30d,
+          gauge_history_90d_weekly: snapshot.gauge_history_90d_weekly,
+          gauge_period_totals: snapshot.gauge_period_totals,
+          radar: radarSnapshot,
+          soil_groundwater_context: getSoilAndGroundwaterContext(db, { nowMs }),
+          forecast: null
+        };
+
+        const rainfallValidation = validateApiRainfallPayload(rainfallPayload);
+        if (handleContractValidation(res, '/api/rainfall', rainfallValidation, { includeNoStore: true })) {
+          return true;
+        }
+
+        sendJson(res, 200, rainfallPayload, {
+          'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=120'
+        });
+      } catch (err) {
+        console.error('[API Rainfall Error]', err);
+        sendJson(res, 500, { status: 'error', message: 'Failed to retrieve rainfall telemetry' }, { 'Cache-Control': 'no-store' });
+      }
+      return true;
+    }
+
+    // API Route: UKCEH COSMOS-UK Soil Moisture & EA Dorset Chalk Boreholes Context (Issue #96)
+    if (pathname === '/api/soil-groundwater' || pathname === '/api/soil-groundwater/') {
+      try {
+        const nowMs = Date.now();
+        const contextPayload = getSoilAndGroundwaterContext(db, { nowMs });
+        const validation = validateSoilGroundwaterContext(contextPayload);
+        if (handleContractValidation(res, '/api/soil-groundwater', validation, { includeNoStore: true })) {
+          return true;
+        }
+        sendJson(res, 200, contextPayload, {
+          'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600'
+        });
+      } catch (err) {
+        console.error('[API Soil-Groundwater Error]', err);
+        sendJson(res, 500, { status: 'error', message: 'Failed to retrieve soil and groundwater context' }, { 'Cache-Control': 'no-store' });
+      }
+      return true;
+    }
+
+    // API Route: List catchments
+    if (pathname === '/api/catchments' || pathname === '/api/catchments/') {
+      sendJson(res, 200, { status: 'ok', catchments: availableCatchments }, { 'Cache-Control': 'no-cache' });
+      return true;
+    }
+
+    // API Route: Return specific catchment config
+    if (pathname.startsWith('/api/catchments/')) {
+      const rawId = pathname.substring('/api/catchments/'.length).split('/')[0];
+      const catchmentId = rawId.toLowerCase();
+
+      const configFile = path.resolve(path.join(catchmentsDir, `${catchmentId}.json`));
+      let configData = null;
+
+      if (configFile.startsWith(catchmentsDir + path.sep) && fs.existsSync(configFile)) {
+        try {
+          configData = fs.readFileSync(configFile, 'utf8');
+        } catch (err) {
+          console.error(`[API Error] Failed to read config for ${catchmentId}:`, err);
+        }
+      } else if (catchmentId === 'somerset') {
+        const fallbackFile = path.join(publicDir, 'js', 'config', 'hydro_config.json');
+        if (fs.existsSync(fallbackFile)) {
+          try {
+            configData = fs.readFileSync(fallbackFile, 'utf8');
+          } catch (err) {
+            console.error('[API Error] Failed to read fallback hydro_config.json:', err);
+          }
+        }
+      }
+
+      if (configData) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(configData);
+      } else {
+        sendJson(res, 404, { status: 'error', message: `Catchment config '${catchmentId}' not found` });
+      }
+      return true;
+    }
+
+    // API Route: Historical telemetry
+    if (pathname.startsWith('/api/history')) {
+      try {
+        const historyWindow = parseHistoryWindow(urlObj.searchParams.get('range'), {
+          defaultPreset: '30d'
+        });
+        const range = historyWindow.preset;
+        const days = historyWindow.days;
+        const sinceTime = historyWindow.fromIso;
+
+        const rows = db.prepare(`
+          SELECT measure_id, date_time, value 
+          FROM historical_telemetry 
+          WHERE date_time >= ? 
+          ORDER BY date_time DESC
+        `).all(sinceTime);
+
+        const measures = {};
+        for (const r of rows) {
+          if (!measures[r.measure_id]) {
+            measures[r.measure_id] = [];
+          }
+          measures[r.measure_id].push({ dateTime: r.date_time, value: r.value });
+        }
+
+        const historyPayload = {
+          status: 'ok',
+          range,
+          days,
+          since: sinceTime,
+          total_records: rows.length,
+          measures
+        };
+
+        const historyValidation = validateApiHistoryPayload(historyPayload);
+        if (handleContractValidation(res, '/api/history', historyValidation)) {
+          return true;
+        }
+
+        sendJson(res, 200, historyPayload, { 'Cache-Control': 'public, max-age=300, s-maxage=300' });
+      } catch (err) {
+        console.error('[API History Error]', err);
+        sendJson(res, 500, { status: 'error', message: 'Failed to retrieve historical telemetry' });
+      }
+      return true;
+    }
+
+    // API Route: Status with all 7 UI/UX Status Tokens & Weir Math
+    if (pathname.startsWith('/api/status')) {
+      let stored = getStoredTelemetry();
+      const storedMeasureCount = Object.keys(stored.measures).length;
+
+      if (storedMeasureCount === 0 || (typeof req.url === 'string' && req.url.includes('refresh=true'))) {
+        await syncAllTelemetry();
+        stored = getStoredTelemetry();
+      } else {
+        maybeTriggerIncompleteSync(storedMeasureCount);
+      }
+
+      const nowMs = Date.now();
+      const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
+
+      const measures = stored.measures;
+      const hookbridgeStage = extractStationStage(measures, '52118');
+      const curryMoorStage = extractStationStage(measures, '52127');
+      const baltmoorStage = extractStationStage(measures, '52158');
+      const northMoorStage = extractStationStage(measures, '52159');
+      const monksUpStage = extractStationStage(measures, '52233');
+      const huishStage = extractStationStage(measures, '52120');
+      const midelneyStage = extractStationStage(measures, '52153');
+      const dunballInlandStage = extractStationStage(measures, 'E9094');
+      const seaStage = extractStationStage(measures, '52163');
+      const isTideLocked = tidalIntelligence?.dunball_tide_lock
+        ? (tidalIntelligence.dunball_tide_lock.status === 'TIDE_LOCKED')
+        : (seaStage >= dunballInlandStage);
+      const regime = getSeasonalRegime(new Date(nowMs));
+
+      const hookbridgeOverspill = { ...evaluateSpillway(hookbridgeStage, curryMoorStage, HYDRO_THRESHOLDS.HOOKBRIDGE.CREST_MAOD), name: 'Curry Moor System' };
+      const athelneyOverspill = { ...evaluateSpillway(curryMoorStage, northMoorStage, ASSET_DEFINITIONS.cuts_road.crown_elevation_mAOD), name: 'Athelney Spillway & Cuts Road' };
+      const baltmoorOverspill = { ...evaluateSpillway(baltmoorStage, northMoorStage, HYDRO_THRESHOLDS.BALTMOOR.CREST_MAOD), name: 'Northmoor & Saltmoor' };
+      const huishEval = evaluateHuishEpiscopi(huishStage, regime.isSummer);
+      const midelneyEval = evaluateMidelney(midelneyStage, monksUpStage);
+      const confluenceEval = { name: 'Langport Confluence', severity: Math.min(huishEval.severity, midelneyEval.severity) };
+
+      const eaWarningsSummary = getEAWarningsSummary(db);
+      const globalStat = aggregateGlobalStatus(
+        [hookbridgeOverspill, athelneyOverspill, baltmoorOverspill, confluenceEval],
+        isTideLocked,
+        eaWarningsSummary
+      );
+
+      // Source active sessions directly from canonical telemetry_events ledger [RULE-ENT-01]
+      const activeEvents = getActiveTelemetryEvents(db, nowMs);
+
+      // Evaluate highway passability across 8 Somerset Levels corridors [Issue #12, Issue #39]
+      const eaWarningStates = getActiveEAWarningStatesMap(db);
+      const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
+      const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs, measures: stored.measures });
+      const trajectorySummary = computeAllStationTrajectories(measures, { nowMs });
+
+      const statusPayload = {
+        status: 'ok',
+        source: 'sqlite',
+        system_timestamps: {
+          client_poll_at: new Date(nowMs).toISOString(),
+          db_synced_at: normalizeToIsoString(stored.db_synced_at),
+          latest_ea_reading_at: normalizeToIsoString(stored.latest_ea_reading_at)
+        },
+        global_status: {
+          counter_pill: globalStat.counterPill,
+          banner_text: globalStat.bannerText,
+          top_severity: globalStat.topSeverity,
+          is_tide_locked: isTideLocked
+        },
+        active_events: activeEvents,
+        ea_warnings: eaWarningsSummary,
+        rainfall_summary: rainfallSnapshot.rainfall_summary,
+        catchment_saturation: rainfallSnapshot.catchment_saturation,
+        soil_groundwater_context: getSoilAndGroundwaterContext(db, { nowMs }),
+        tidal_intelligence: tidalIntelligence,
+        trajectories: trajectorySummary.stations,
+        huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
+        monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
+        wave_lag: getWaveLagMemoized({
+          nowMs,
+          stored,
+          tidalIntelligence,
+          catchmentSaturation: rainfallSnapshot.catchment_saturation,
+          trajectories: trajectorySummary.stations
+        }),
+        roads: roadNetwork,
+        road_corridors: roadNetwork.corridors_list,
+        station_flatline_hours: computeStationFlatlineHours(stored.measures, db, {
+          nowMs,
+          dbSyncedAt: stored.db_synced_at
+        }),
+        measures_summary: stored.measures_summary,
+        measures: stored.measures
+      };
+
+      const statusValidation = validateApiStatusPayload(statusPayload);
+      if (handleContractValidation(res, '/api/status', statusValidation)) {
+        return true;
+      }
+
+      sendJson(res, 200, statusPayload, {
+        'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=120'
+      });
+      return true;
+    }
+
+    return false;
+  };
+}

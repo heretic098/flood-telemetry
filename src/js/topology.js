@@ -43,6 +43,7 @@ import {
 
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, initCameraGuideTriggers } from './camera_guide.js';
+import { bindTimeRangeButtons } from './time_window.js';
 import { createRefreshController } from './modules/refresh_controller.js';
 import { setupOfflineBanner as setupResilienceBanner } from './modules/network_resilience.js';
 import { applyFreshnessPill } from './modules/dom_utils.js';
@@ -173,33 +174,15 @@ export function setupOfflineBanner() {
 
 function setupPeriodListeners() {
   const buttons = document.querySelectorAll('.preset-btn');
-  buttons.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      buttons.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentActiveRange = btn.getAttribute('data-range') || '24h';
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        try {
-          sessionStorage.setItem('somerset_time_range', currentActiveRange);
-        } catch (e) {}
-      }
+  const controller = bindTimeRangeButtons({
+    buttons,
+    initialRange: currentActiveRange,
+    onChange: async (nextRange) => {
+      currentActiveRange = nextRange;
       await loadTopologyData(false);
-    });
+    }
   });
-
-  // Rehydrate from sessionStorage
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    try {
-      const savedRange = sessionStorage.getItem('somerset_time_range');
-      if (savedRange && ['24h', '7d', '30d'].includes(savedRange)) {
-        currentActiveRange = savedRange;
-        buttons.forEach(b => {
-          const isMatch = b.getAttribute('data-range') === currentActiveRange;
-          b.classList.toggle('active', isMatch);
-        });
-      }
-    } catch (e) {}
-  }
+  currentActiveRange = controller.getRange();
 }
 
 async function initTopology() {

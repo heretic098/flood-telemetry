@@ -18,6 +18,7 @@ import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode, createStaffG
 import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog, loadUpstreamContextIntoDetails } from './modules/ea_warnings_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
 import { formatPlainEnglishTransition, classifyVisualEvidenceFreshness } from './modules/state_labels.js';
+import { bindTimeRangeButtons } from './time_window.js';
 
 export function renderHeroSpillwayBanner(opts) {
   const isAlert = opts.isAlert || opts.isOvertopping;
@@ -613,33 +614,15 @@ export function updateRoadStatusSummaryBanner(roadData) {
 
 function setupPeriodListeners() {
   const buttons = document.querySelectorAll('.preset-btn');
-  buttons.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      buttons.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentActiveRange = btn.getAttribute('data-range') || '24h';
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        try {
-          sessionStorage.setItem('somerset_time_range', currentActiveRange);
-        } catch (e) {}
-      }
+  const controller = bindTimeRangeButtons({
+    buttons,
+    initialRange: currentActiveRange,
+    onChange: async (nextRange) => {
+      currentActiveRange = nextRange;
       await refreshLiveDashboard();
-    });
+    }
   });
-
-  // Rehydrate saved preset from sessionStorage
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    try {
-      const savedRange = sessionStorage.getItem('somerset_time_range');
-      if (savedRange && ['24h', '7d', '30d'].includes(savedRange)) {
-        currentActiveRange = savedRange;
-        buttons.forEach(b => {
-          const isMatch = b.getAttribute('data-range') === currentActiveRange;
-          b.classList.toggle('active', isMatch);
-        });
-      }
-    } catch (e) {}
-  }
+  currentActiveRange = controller.getRange();
 }
 
 async function fetchAllTelemetryFromDB(range = currentActiveRange) {

@@ -15,6 +15,7 @@ import {
   enumValues,
   array,
   object,
+  record,
   optional,
   nullable,
   assertNoForbiddenKeys,
@@ -108,7 +109,8 @@ export const apiTopologySchema = object({
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
   monks_clyse_headroom: optional(monksClyseHeadroomSchema),
-  wave_lag: waveLagFieldSchema
+  wave_lag: waveLagFieldSchema,
+  station_flatline_hours: optional(record(number({ min: 0 })))
 });
 
 /**

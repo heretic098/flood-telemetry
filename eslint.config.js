@@ -42,7 +42,7 @@ export default [
     }
   },
   {
-    files: ["src/js/api/**/*.js", "server.js", "scripts/**/*.js"],
+    files: ["src/js/api/**/*.js", "src/server/**/*.js", "server.js", "scripts/**/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",

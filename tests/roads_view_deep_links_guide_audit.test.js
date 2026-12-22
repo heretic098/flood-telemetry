@@ -46,6 +46,7 @@ const captureViewsJs = fs.readFileSync(path.join(ROOT_DIR, 'scripts/capture_view
 const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/app.js'), 'utf8');
 const navPartialHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/partials/nav.html'), 'utf8');
 const topologyJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/topology.js'), 'utf8');
+const timeWindowJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/time_window.js'), 'utf8');
 const roadsJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/roads.js'), 'utf8');
 const cameraGuideJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/camera_guide.js'), 'utf8');
 
@@ -294,20 +295,24 @@ test('Issue #17: River Topology Inspector Drawer provides direct link back to Da
 
 test('Issue #17: Shared time-preset preservation using sessionStorage across Dashboard and Topology', () => {
   assert.ok(
-    appJs.includes("sessionStorage.setItem('somerset_time_range'") || appJs.includes("sessionStorage.setItem('somerset_time_range'"),
-    'app.js must persist selected time range to sessionStorage key somerset_time_range'
+    appJs.includes('bindTimeRangeButtons('),
+    'app.js must wire time-range presets via shared bindTimeRangeButtons helper'
   );
   assert.ok(
-    appJs.includes("sessionStorage.getItem('somerset_time_range')"),
-    'app.js must rehydrate selected time range from sessionStorage on load'
+    topologyJs.includes('bindTimeRangeButtons('),
+    'topology.js must wire time-range presets via shared bindTimeRangeButtons helper'
   );
   assert.ok(
-    topologyJs.includes("sessionStorage.setItem('somerset_time_range'"),
-    'topology.js must persist selected time range to sessionStorage'
+    timeWindowJs.includes("TIME_RANGE_STORAGE_KEY = 'somerset_time_range'"),
+    'time_window.js must define shared sessionStorage key somerset_time_range'
   );
   assert.ok(
-    topologyJs.includes("sessionStorage.getItem('somerset_time_range')"),
-    'topology.js must rehydrate selected time range from sessionStorage'
+    timeWindowJs.includes('storage.setItem(TIME_RANGE_STORAGE_KEY'),
+    'time_window.js must persist selected time range to sessionStorage'
+  );
+  assert.ok(
+    timeWindowJs.includes('storage.getItem(TIME_RANGE_STORAGE_KEY)'),
+    'time_window.js must rehydrate selected time range from sessionStorage on load'
   );
 });
 

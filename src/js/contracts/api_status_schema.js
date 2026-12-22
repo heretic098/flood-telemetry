@@ -17,6 +17,7 @@ import {
   enumValues,
   array,
   object,
+  record,
   optional,
   nullable,
   FORBIDDEN_CALC_KEYS,
@@ -195,6 +196,7 @@ export const apiStatusSchema = object({
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
   monks_clyse_headroom: optional(monksClyseHeadroomSchema),
   wave_lag: waveLagFieldSchema,
+  station_flatline_hours: optional(record(number({ min: 0 }))),
   active_events: array(activeEventSchema),
   roads: object({
     counts: optional(roadCountsSchema),
