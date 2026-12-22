@@ -1232,7 +1232,7 @@ export async function pollMetOfficeWeatherWarnings(db, options = {}) {
 
     const feedHeaders = {
       'Accept': 'application/atom+xml, application/xml;q=0.9, */*;q=0.1',
-      'x-api-key': apiKey
+      'apikey': apiKey
     };
     if (validators.etag) feedHeaders['If-None-Match'] = validators.etag;
     if (validators.lastModified) feedHeaders['If-Modified-Since'] = validators.lastModified;
@@ -1303,7 +1303,7 @@ export async function pollMetOfficeWeatherWarnings(db, options = {}) {
         const snapRes = await fetchFn(issuedSnapshotUrl, {
           headers: {
             'Accept': 'application/geo+json, application/json;q=0.9',
-            'x-api-key': apiKey
+            'apikey': apiKey
           },
           redirect: 'error',
           signal: globalThis.AbortSignal?.timeout ? globalThis.AbortSignal.timeout(timeoutMs) : undefined
@@ -1391,7 +1391,7 @@ export async function pollMetOfficeWeatherWarnings(db, options = {}) {
         const objRes = await fetchFn(entry.geojson_url, {
           headers: {
             'Accept': 'application/geo+json, application/json;q=0.9',
-            'x-api-key': apiKey
+            'apikey': apiKey
           },
           redirect: 'error',
           signal: globalThis.AbortSignal?.timeout ? globalThis.AbortSignal.timeout(timeoutMs) : undefined

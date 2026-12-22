@@ -433,7 +433,7 @@ test('Full poll cycle: 304 Not Modified, UUID cache skip, SSRF block, size cap, 
 
   let mode = 'initial';
   const mockFetch = async (url, init = {}) => {
-    assert.equal(init.headers['x-api-key'], 'test-secret-key');
+    assert.equal(init.headers['apikey'], 'test-secret-key');
     assert.equal(init.redirect, 'error');
     if (url === MET_OFFICE_NSWWS_FEED_URL) {
       feedHeadersSeen.push(init.headers);
