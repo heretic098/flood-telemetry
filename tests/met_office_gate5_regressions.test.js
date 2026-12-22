@@ -380,7 +380,7 @@ test('BLOCKER-5: 304 Not Modified expires overdue warnings, /api/events surfaces
     await pollMetOfficeWeatherWarnings(testDb, {
       apiKey: 'test-key',
       nowMs,
-      feedUrl: 'https://data.hub.api.metoffice.gov.uk/warnings/v1/objects/feed',
+      feedUrl: 'https://data.hub.api.metoffice.gov.uk/nswws/v1.1/objects/feed',
       fetchFn: async (url) => url.endsWith('/feed')
         ? mockResponse(atomXml, { headers: { etag: '"e1"' } })
         : mockResponse(fc)
@@ -399,7 +399,7 @@ test('BLOCKER-5: 304 Not Modified expires overdue warnings, /api/events surfaces
     const res304 = await pollMetOfficeWeatherWarnings(testDb, {
       apiKey: 'test-key',
       nowMs: afterExpireMs,
-      feedUrl: 'https://data.hub.api.metoffice.gov.uk/warnings/v1/objects/feed',
+      feedUrl: 'https://data.hub.api.metoffice.gov.uk/nswws/v1.1/objects/feed',
       fetchFn: async () => mockResponse('', { status: 304 })
     });
     assert.equal(res304.ok, true);
@@ -540,7 +540,7 @@ test('BLOCKER-1 newest-first Atom entries + empty issued FeatureCollection prese
     const res = await pollMetOfficeWeatherWarnings(db, {
       apiKey: 'test-key',
       nowMs,
-      feedUrl: 'https://data.hub.api.metoffice.gov.uk/warnings/v1/objects/feed',
+      feedUrl: 'https://data.hub.api.metoffice.gov.uk/nswws/v1.1/objects/feed',
       fetchFn: async (url) => {
         if (url.endsWith('/feed')) return mockResponse(atomXml);
         if (url.endsWith('/snap-empty/')) return mockResponse(emptyIssuedFc);
@@ -575,7 +575,7 @@ test('BLOCKER-1 newest-first Atom entries + empty issued FeatureCollection prese
     const clearRes = await pollMetOfficeWeatherWarnings(db, {
       apiKey: 'test-key',
       nowMs: nowMs + 600000,
-      feedUrl: 'https://data.hub.api.metoffice.gov.uk/warnings/v1/objects/feed',
+      feedUrl: 'https://data.hub.api.metoffice.gov.uk/nswws/v1.1/objects/feed',
       fetchFn: async (url) => {
         if (url.endsWith('/feed')) return mockResponse(atomXml);
         if (url.endsWith('/snap-empty/')) return mockResponse(emptyIssuedFc);

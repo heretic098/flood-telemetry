@@ -23,7 +23,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_GRID_MAP_PATH = path.resolve(__dirname, '../../../data/radar_catchment_grid_map.json');
 
-export const MET_OFFICE_NSWWS_FEED_URL = 'https://data.hub.api.metoffice.gov.uk/warnings/v1/objects/feed';
+export const MET_OFFICE_NSWWS_FEED_URL = 'https://data.hub.api.metoffice.gov.uk/nswws/v1.1/objects/feed';
 export const MET_OFFICE_NSWWS_ALLOWED_HOST = 'data.hub.api.metoffice.gov.uk';
 export const MET_OFFICE_PUBLIC_HOSTS = Object.freeze([
   'weather.metoffice.gov.uk',
