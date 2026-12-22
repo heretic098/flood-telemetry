@@ -43,9 +43,20 @@ test('Telemetry Events: formatClearanceText enforces Centimetre Rule (<1m -> who
   assert.equal(formatClearanceText(1.45, 'crest'), '+1.45m clearance to crest');
   assert.equal(formatClearanceText(2.50, 'road crown'), '+2.50m clearance to road crown');
 
-  // Overtopping (negative clearance)
+  // Overtopping (negative clearance) — physical crests & road crowns only
   assert.equal(formatClearanceText(-0.14, 'crest'), '▲ Overtopping by +14cm');
   assert.equal(formatClearanceText(-1.20, 'crest'), '▲ Overtopping by +1.20m');
+  assert.equal(formatClearanceText(-0.07, 'spillway crest'), '▲ Overtopping by +7cm');
+  assert.equal(formatClearanceText(-0.25, 'defence crest'), '▲ Overtopping by +25cm');
+  assert.equal(formatClearanceText(-0.05, 'road crown'), '▲ Overtopping by +5cm');
+
+  // Negative clearance on non-crest operational/statistical thresholds must NOT say "Overtopping"
+  assert.equal(formatClearanceText(-0.12, 'cut-off level'), '▲ +12cm above cut-off level');
+  assert.equal(formatClearanceText(-1.05, 'cut-off level'), '▲ +1.05m above cut-off level');
+  assert.equal(formatClearanceText(-0.03, 'typical high range'), '▲ +3cm above typical high range');
+  assert.equal(formatClearanceText(-0.18, 'EA road trigger'), '▲ +18cm above EA road trigger');
+  assert.equal(formatClearanceText(-0.22, 'pump start trigger'), '▲ +22cm above pump start trigger');
+  assert.equal(formatClearanceText(-0.40, 'diversion trigger'), '▲ +40cm above diversion trigger');
 });
 
 test('Telemetry Events: computeTrendVector detects Rising, Receding, and Steady over 3 hours', () => {

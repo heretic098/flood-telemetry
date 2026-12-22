@@ -4384,7 +4384,8 @@ export function disambiguateRiverTrend(hookbridgeReadings, bathpoolStage = null,
 
 /**
  * Formats physical clearance strictly adhering to the Centimetre Rule for sub-metre values [Section 3.1]
- * E.g. 18cm below crest, +1.45m clearance to road crown, ▲ Overtopping by +14cm
+ * E.g. 18cm below crest, +1.45m clearance to road crown, ▲ Overtopping by +14cm (physical crests/crowns),
+ * ▲ +12cm above cut-off level (operational/statistical thresholds).
  * @param {number} clearanceMeters
  * @param {string} descriptor
  * @returns {string}
@@ -4394,7 +4395,9 @@ export function formatClearanceText(clearanceMeters, descriptor = 'crest') {
     return 'Clearance N/A';
   }
 
-  if (descriptor === 'differential head' || descriptor === 'reverse head') {
+  const safeDescriptor = (typeof descriptor === 'string' && descriptor.trim()) ? descriptor.trim() : 'crest';
+
+  if (safeDescriptor === 'differential head' || safeDescriptor === 'reverse head') {
     const absHead = Math.abs(clearanceMeters);
     const cm = Math.round(absHead * 100);
     const formatted = absHead < 1.0 ? `${cm}cm` : `${absHead.toFixed(2)}m`;
@@ -4406,19 +4409,23 @@ export function formatClearanceText(clearanceMeters, descriptor = 'crest') {
 
   if (clearanceMeters < 0) {
     const overspill = Math.abs(clearanceMeters);
-    if (overspill < 1.0) {
-      const cm = Math.round(overspill * 100);
-      return `▲ Overtopping by +${cm}cm`;
+    const formatted = overspill < 1.0
+      ? `${Math.round(overspill * 100)}cm`
+      : `${overspill.toFixed(2)}m`;
+    const descLower = safeDescriptor.toLowerCase();
+    const isPhysicalCrest = descLower.includes('crest') || descLower === 'road crown';
+    if (isPhysicalCrest) {
+      return `▲ Overtopping by +${formatted}`;
     }
-    return `▲ Overtopping by +${overspill.toFixed(2)}m`;
+    return `▲ +${formatted} above ${safeDescriptor}`;
   }
 
   if (clearanceMeters < 1.0) {
     const cm = Math.round(clearanceMeters * 100);
-    return `${cm}cm below ${descriptor}`;
+    return `${cm}cm below ${safeDescriptor}`;
   }
 
-  return `+${clearanceMeters.toFixed(2)}m clearance to ${descriptor}`;
+  return `+${clearanceMeters.toFixed(2)}m clearance to ${safeDescriptor}`;
 }
 
 /**
