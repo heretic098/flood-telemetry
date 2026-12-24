@@ -1541,7 +1541,9 @@ function runAnalysis() {
   console.log(`Storm-Tail (+0.25m winter surge perturbation, n=${stormTailDeltasMin.length}): median=${medTailPerTideMin.toFixed(1)}, p75=${p75TailPerTideMin.toFixed(1)} min/tide -> 48h extra_h=${stormTailExtraH}h (trigger >= +0.35m)`);
 
   // Multi-season 6-Yr Open-Meteo catchment rainfall threshold audit (if cache present)
-  const CANONICAL_RAIN_48H_MM = 25.0;
+  // Issue #110: 30 mm advisory heuristic (TIER_4_ADVISORY_HEURISTIC). Checked against 30 days of
+  // Somerset observed 48h zone means vs EA Flood Alerts (Tone 23-27 mm: no alert; Isle, Parrett/Yeo 30-44 mm: alerts).
+  const CANONICAL_RAIN_48H_MM = 30.0;
   const CANONICAL_LOCK_48H_H = 15.0;
   if (fs.existsSync(RAIN_5YR_CACHE)) {
     const rCache = JSON.parse(fs.readFileSync(RAIN_5YR_CACHE, 'utf8'));
@@ -1601,7 +1603,7 @@ function runAnalysis() {
   if (winLockP95[2] > winLockP95[0] + winLockP95[1]) winLockP95[2] = winLockP95[0] + winLockP95[1];
 
   const artifact = {
-    v: '2.9.0-ioc5y-2',
+    v: '2.9.0-ioc5y-3',
     epoch: EPOCH_T0_ISO,
     meta: {
       src: 'EA/NTSLF/IOC hink,ilfa',
@@ -1629,6 +1631,9 @@ function runAnalysis() {
     },
     compound: {
       rain_48h_mm: CANONICAL_RAIN_48H_MM,
+      threshold_tier: 'TIER_4_ADVISORY_HEURISTIC',
+      advisory_only: true,
+      provenance_note: 'Advisory community heuristic, not a statutory EA or Met Office threshold. Checked against 30 days of Somerset observed 48h catchment means vs EA Flood Alerts: Tone 23-27 mm raised no alert; Isle and Parrett/Yeo 30-44 mm raised EA Flood Alerts.',
       lock_48h_h: CANONICAL_LOCK_48H_H,
       ant_m: { E9094: 3.0, '52127': 5.8 },
       non_drain_m: 0.05
@@ -1653,6 +1658,20 @@ function runAnalysis() {
           gaw_fluvial: { station_id: '52119', thresh_m: 12.0, extra_m: brgFluvialExtraM }
         }
       }
+    },
+    // Issue #110: Dunball coastal weather context (advisory only; never alters tide heights or lock minutes).
+    coastal_weather_context: {
+      onshore_min_deg: 200,
+      onshore_max_deg: 290,
+      hw_window_hours: 3,
+      wind_speed_ms: 11,
+      wind_gust_ms: 18,
+      mslp_hpa: 1000,
+      deep_mslp_hpa: 990,
+      deep_wind_speed_ms: 8,
+      threshold_tier: 'TIER_4_ADVISORY_HEURISTIC',
+      advisory_only: true,
+      provenance_note: 'Advisory community heuristic for onshore wind and low pressure near high water at Dunball. Not a storm surge model; never alters tide heights or lock minutes.'
     }
   };
 
@@ -1660,9 +1679,9 @@ function runAnalysis() {
   const byteLen = Buffer.byteLength(jsonStr, 'utf8');
   console.log(`\n=== 5. STATIC CONSTANTS ARTIFACT SIZE CHECK ===`);
   console.log(`Path: ${OUT_CONSTANTS_PATH}`);
-  console.log(`Size: ${byteLen} bytes (${(byteLen / 1024).toFixed(2)} KB) — limit < 3072 bytes`);
-  if (byteLen >= 3072) {
-    throw new Error(`Artifact exceeds 3 KB limit (${byteLen} bytes)!`);
+  console.log(`Size: ${byteLen} bytes (${(byteLen / 1024).toFixed(2)} KB) — limit < 4096 bytes`);
+  if (byteLen >= 4096) {
+    throw new Error(`Artifact exceeds 4 KB limit (${byteLen} bytes)!`);
   }
   if (jsonStr.includes('52118')) {
     throw new Error('Governance violation: 52118 must be strictly excluded from tidal_constants.json!');

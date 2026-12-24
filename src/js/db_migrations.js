@@ -8,7 +8,7 @@
  */
 
 import { ASSET_DEFINITIONS, resolveStationCatchmentId } from './hydro_engine.js';
-import { WEATHER_WARNINGS_DDL } from './api/weather_warnings_ingest.js';
+import { WEATHER_WARNINGS_DDL, WEATHER_WARNING_REVISIONS_DDL } from './api/weather_warnings_ingest.js';
 import { RAINFALL_FORECASTS_DDL } from './api/forecast_ingest.js';
 
 export const CANONICAL_ASSET_TYPES = Object.freeze([
@@ -674,6 +674,13 @@ export const MIGRATIONS = [
 
         ${RAINFALL_FORECASTS_DDL}
       `);
+    }
+  },
+  {
+    version: 19,
+    name: 'provision_weather_warning_revisions',
+    up(db) {
+      db.exec(WEATHER_WARNING_REVISIONS_DDL);
     }
   }
 ];

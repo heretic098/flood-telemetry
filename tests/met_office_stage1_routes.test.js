@@ -73,8 +73,8 @@ test('Migration v18 provisions weather_warnings and rainfall_forecasts cleanly a
   const cleanDb = new Database(':memory:');
   try {
     const finalVersion = runMigrations(cleanDb);
-    assert.equal(finalVersion, 18);
-    assert.equal(cleanDb.pragma('user_version', { simple: true }), 18);
+    assert.ok(finalVersion >= 18);
+    assert.ok(cleanDb.pragma('user_version', { simple: true }) >= 18);
 
     const tables = cleanDb
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")

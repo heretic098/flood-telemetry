@@ -10,7 +10,9 @@
  * - [RULE-ENT-01]: dunball_tide_lock.status strictly DISCHARGING | TIDE_LOCKED; compound watch is advisory_only: true.
  * - [RULE-SSOT-01] / [RULE-THRESH-01]: thresholds come from STATION_REGISTRY, COMPOUND_WATCH_CONSTANTS, or data/tidal_constants.json.
  * - Hookbridge (52118) is strictly forbidden anywhere inside coastal_nowcast.
- * - v2.9.0 scope is POL45_ASTRONOMICAL_ONLY (pure UK OGL v3.0); rainfall forecast deferred to Met Office DataHub.
+ * - Lock budget stays POL45_ASTRONOMICAL_ONLY (pure UK OGL v3.0). Issue #110 adds Met Office DataHub Spot
+ *   rainfall (compound 3rd factor) and an advisory Dunball coastal_weather_context; neither alters tide
+ *   heights or lock minutes.
  */
 
 import {
@@ -26,8 +28,16 @@ import {
 } from './hydro_engine.js';
 import {
   TIDAL_INTELLIGENCE_SCHEMA_VERSION,
-  EXCLUDED_STATION_IDS
+  EXCLUDED_STATION_IDS,
+  RAINFALL_FORECAST_CATCHMENT_IDS
 } from './contracts/api_tidal_intelligence_schema.js';
+
+/** Issue #110: the 4 Met Office Spot forecast zones evaluated for heavy_catchment_rainfall_forecast. */
+const RAINFALL_FORECAST_ZONE_IDS = RAINFALL_FORECAST_CATCHMENT_IDS;
+/** Mirrors forecast_ingest STALE_RUN_AGE_HOURS (engine stays pure: no fs/SQLite imports). */
+const STALE_FORECAST_RUN_AGE_H = 6;
+/** Fallback only when data/tidal_constants.json is unavailable; canonical value lives in compound.rain_48h_mm. */
+const DEFAULT_RAIN_48H_MM = 30;
 
 const DEG = Math.PI / 180;
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -978,7 +988,211 @@ export function buildCoastalNowcast({
 // ---------------------------------------------------------------------------
 
 /**
- * Evaluates the v2.9.0 advisory 2-factor Watch + deferred rainfall condition.
+ * Returns true when a Met Office Spot forecast snapshot is fresh enough to evaluate
+ * (present, not stale, model run <= STALE_FORECAST_RUN_AGE_H old).
+ */
+function isForecastRunFresh(forecast, nowMs) {
+  if (!forecast || typeof forecast !== 'object') return false;
+  if (forecast.stale === true || forecast.status === 'stale') return false;
+  if (forecast.status !== 'live' && forecast.status !== 'ok' && forecast.status !== 'partial') return false;
+  const runMs = parseTimestampMs(forecast.model_run_time);
+  const hasRunAge = typeof forecast.run_age_hours === 'number' && Number.isFinite(forecast.run_age_hours);
+  if (runMs === null && !hasRunAge) return false;
+  if (runMs !== null && (nowMs - runMs) / HOUR_MS > STALE_FORECAST_RUN_AGE_H) return false;
+  if (hasRunAge && forecast.run_age_hours > STALE_FORECAST_RUN_AGE_H) return false;
+  return true;
+}
+
+/**
+ * Issue #110: `heavy_catchment_rainfall_forecast` from the Met Office DataHub Spot snapshot.
+ * observed_value = max of the 4 zone 48h spatial means; threshold from data/tidal_constants.json
+ * (TIER_4_ADVISORY_HEURISTIC). Missing, stale, partial (< 44h) or non-live forecasts degrade to
+ * `met: null` (never silently false).
+ */
+function evaluateRainfallForecastCondition({ nowMs, forecast, constants }) {
+  const threshold = constants?.compound?.rain_48h_mm ?? DEFAULT_RAIN_48H_MM;
+  const thresholdTier = constants?.compound?.threshold_tier ?? 'TIER_4_ADVISORY_HEURISTIC';
+  const advisoryOnly = constants?.compound?.advisory_only ?? true;
+  const cond = {
+    id: 'heavy_catchment_rainfall_forecast',
+    met: null,
+    window_h: 48,
+    observed_value: null,
+    threshold_value: threshold,
+    unit: 'mm',
+    threshold_source: 'TIDAL_CONSTANTS',
+    threshold_tier: thresholdTier,
+    advisory_only: advisoryOnly,
+    data_source: 'MET_OFFICE_DATAHUB_SPOT',
+    evidence: []
+  };
+
+  if (!isForecastRunFresh(forecast, nowMs)) return cond;
+  if (forecast.status !== 'live' && forecast.status !== 'ok') return cond;
+  if (forecast.partial === true || forecast.partial_48h === true) return cond;
+  if (typeof forecast.basin?.covered_hours_48h === 'number' && forecast.basin.covered_hours_48h < 44) return cond;
+
+  const zones = forecast.zones && typeof forecast.zones === 'object' ? forecast.zones : null;
+  if (!zones) return cond;
+
+  const evidence = [];
+  for (const zoneId of RAINFALL_FORECAST_ZONE_IDS) {
+    const z = zones[zoneId];
+    const mean = z?.next_48h_mm?.mean;
+    const underCovered = typeof z?.covered_hours_48h === 'number' && z.covered_hours_48h < 44;
+    if (!z || z.partial === true || z.partial_48h === true || underCovered || z.stale === true || typeof mean !== 'number' || !Number.isFinite(mean)) {
+      return cond;
+    }
+    const val = round(mean, 1);
+    evidence.push({ id: zoneId, value: val, unit: 'mm', reference_value: threshold, met: val >= threshold });
+  }
+
+  const observed = round(Math.max(...evidence.map((e) => e.value)), 1);
+  cond.evidence = evidence;
+  cond.observed_value = observed;
+  cond.met = observed >= threshold;
+  return cond;
+}
+
+const COMPASS_16 = Object.freeze([
+  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'
+]);
+
+function compassLabel(deg) {
+  if (typeof deg !== 'number' || !Number.isFinite(deg)) return null;
+  const norm = ((deg % 360) + 360) % 360;
+  return COMPASS_16[Math.round(norm / 22.5) % 16];
+}
+
+function finiteOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Issue #110: Pure advisory Dunball coastal weather context.
+ * Looks at Met Office Spot hourly rows for Dunball (52163) within +/- hw_window_hours of each
+ * astronomical high water in the next 48h, and flags onshore wind + low pressure.
+ * Never alters tide heights, lock windows or the POL45_ASTRONOMICAL_ONLY budget ([RULE-CALC-01]).
+ *
+ * @param {object} params
+ * @param {number} params.nowMs
+ * @param {object|null} params.forecast   getForecastSnapshot(db) payload
+ * @param {object|null} params.constants  data/tidal_constants.json
+ * @param {Function|null} params.hwPredictFn  astronomical Dunball curve (mAOD) used to find high waters
+ * @param {number} [params.hwMinValue=1.5]  peaks at or below this level (e.g. the low-water floor) are ignored
+ * @returns {object}
+ */
+export function buildCoastalWeatherContext({
+  nowMs = Date.now(),
+  forecast = null,
+  constants = null,
+  hwPredictFn = null,
+  hwMinValue = 1.5
+} = {}) {
+  const cfg = constants?.coastal_weather_context || {};
+  const onMin = cfg.onshore_min_deg ?? 200;
+  const onMax = cfg.onshore_max_deg ?? 290;
+  const winH = cfg.hw_window_hours ?? 3;
+  const windThresh = cfg.wind_speed_ms ?? 11;
+  const gustThresh = cfg.wind_gust_ms ?? 18;
+  const mslpThresh = cfg.mslp_hpa ?? 1000;
+  const deepMslp = cfg.deep_mslp_hpa ?? 990;
+  const deepWind = cfg.deep_wind_speed_ms ?? 8;
+
+  const ctx = {
+    advisory_only: cfg.advisory_only ?? true,
+    threshold_tier: cfg.threshold_tier ?? 'TIER_4_ADVISORY_HEURISTIC',
+    data_source: 'MET_OFFICE_DATAHUB_SPOT',
+    window_h: 48,
+    hw_window_hours: winH,
+    surge_weather_risk: null,
+    min_mslp_hpa: null,
+    peak_onshore_wind_ms: null,
+    peak_onshore_gust_ms: null,
+    peak_onshore_wind_dir_deg: null,
+    wind_dir_label: null,
+    coincident_hw_at: null,
+    model_run_time: typeof forecast?.model_run_time === 'string' ? forecast.model_run_time : null,
+    advisory_text: 'Dunball weather forecast unavailable or out of date. Tide times are astronomical only.'
+  };
+
+  if (!isForecastRunFresh(forecast, nowMs) || typeof hwPredictFn !== 'function') return ctx;
+  const hourly = Array.isArray(forecast?.dunball_estuary?.hourly) ? forecast.dunball_estuary.hourly : [];
+  if (hourly.length === 0) return ctx;
+
+  const hwSearchPadMs = 15 * 60000;
+  const hwMs = findAstroHighWaterPeaksInRange(
+    hwPredictFn,
+    nowMs - winH * HOUR_MS - hwSearchPadMs,
+    nowMs + 48 * HOUR_MS + hwSearchPadMs,
+    hwMinValue
+  ).filter((t) => t >= nowMs - winH * HOUR_MS && t <= nowMs + 48 * HOUR_MS);
+  if (hwMs.length === 0) return ctx;
+
+  const winMs = winH * HOUR_MS;
+  const rows = [];
+  for (const r of hourly) {
+    const tMs = parseTimestampMs(r?.target_time);
+    if (tMs === null || tMs < nowMs - HOUR_MS || tMs > nowMs + 48 * HOUR_MS) continue;
+    let nearestHw = null;
+    for (const h of hwMs) {
+      if (Math.abs(tMs - h) <= winMs && (nearestHw === null || Math.abs(tMs - h) < Math.abs(tMs - nearestHw))) {
+        nearestHw = h;
+      }
+    }
+    if (nearestHw === null) continue;
+    rows.push({
+      tMs,
+      hwMs: nearestHw,
+      mslp: finiteOrNull(r.mslp_hpa),
+      wind: finiteOrNull(r.wind_speed_10m_ms),
+      gust: finiteOrNull(r.wind_gust_10m_ms),
+      dir: finiteOrNull(r.wind_dir_deg)
+    });
+  }
+  if (rows.length === 0) return ctx;
+
+  let minMslp = null;
+  let peakRow = null;
+  let peakGustRow = null;
+  let peakGust = null;
+  let riskRow = null;
+  for (const row of rows) {
+    if (row.mslp !== null && (minMslp === null || row.mslp < minMslp)) minMslp = row.mslp;
+    const onshore = row.dir !== null && row.dir >= onMin && row.dir <= onMax;
+    if (!onshore) continue;
+    if (row.wind !== null && (peakRow === null || row.wind > peakRow.wind)) peakRow = row;
+    if (row.gust !== null && (peakGust === null || row.gust > peakGust)) {
+      peakGust = row.gust;
+      peakGustRow = row;
+    }
+    const strong = (row.wind !== null && row.wind >= windThresh) || (row.gust !== null && row.gust >= gustThresh);
+    const low = row.mslp !== null && row.mslp <= mslpThresh;
+    const deep = row.mslp !== null && row.mslp <= deepMslp && row.wind !== null && row.wind >= deepWind;
+    if ((strong && low) || deep) {
+      if (riskRow === null || (row.mslp ?? Infinity) < (riskRow.mslp ?? Infinity)) riskRow = row;
+    }
+  }
+
+  const risk = riskRow !== null;
+  const dirSourceRow = peakRow || peakGustRow;
+  const refRow = riskRow || dirSourceRow;
+  ctx.surge_weather_risk = risk;
+  ctx.min_mslp_hpa = minMslp !== null ? round(minMslp, 1) : null;
+  ctx.peak_onshore_wind_ms = peakRow ? round(peakRow.wind, 1) : null;
+  ctx.peak_onshore_gust_ms = peakGust !== null ? round(peakGust, 1) : null;
+  ctx.peak_onshore_wind_dir_deg = dirSourceRow && dirSourceRow.dir !== null ? round(dirSourceRow.dir, 0) : null;
+  ctx.wind_dir_label = compassLabel(ctx.peak_onshore_wind_dir_deg);
+  ctx.coincident_hw_at = refRow ? iso(roundSec(refRow.hwMs)) : null;
+  ctx.advisory_text = risk
+    ? 'Onshore wind and low pressure are forecast near high water at Dunball. Tides could run higher than the astronomical prediction. Tide times shown are astronomical only. Advisory only, not an official warning.'
+    : 'No strong onshore wind with low pressure forecast near high water at Dunball. Tide times shown are astronomical only.';
+  return ctx;
+}
+
+/**
+ * Evaluates the advisory 2-factor Watch + 3rd rainfall forecast condition (Issue #110).
  * Strictly requires `freshness === 'OK'` (isFresh: true) for antecedent gauges;
  * flatlined/stale/missing gauges yield `null` (honest-null rule).
  */
@@ -987,7 +1201,8 @@ export function evaluateCompoundSetup({
   series = {},
   budget = null,
   constants = null,
-  registry = STATION_REGISTRY
+  registry = STATION_REGISTRY,
+  forecast = null
 } = {}) {
   const antStationOrder = ['E9094', '52127', '52118'];
   const evidence = [];
@@ -1034,17 +1249,7 @@ export function evaluateCompoundSetup({
     evidence
   };
 
-  const condRain = {
-    id: 'heavy_catchment_rainfall_forecast',
-    met: null,
-    window_h: 48,
-    observed_value: null,
-    threshold_value: constants?.compound?.rain_48h_mm ?? 25,
-    unit: 'mm',
-    threshold_source: 'TIDAL_CONSTANTS',
-    data_source: 'DEFERRED_MET_OFFICE_DATAHUB',
-    evidence: []
-  };
+  const condRain = evaluateRainfallForecastCondition({ nowMs, forecast, constants });
 
   const lockThresh = constants?.compound?.lock_48h_h ?? 15;
   const lockObs = budget ? budget.total_lock_48h : null;
@@ -1139,7 +1344,8 @@ export function buildDunballTideLock({
   series = {},
   constants = null,
   registry = STATION_REGISTRY,
-  coastalNowcast = null
+  coastalNowcast = null,
+  forecast = null
 } = {}) {
   const seaNorm = normalizeStationSeries(series, '52163', { nowMs, registry });
   const ksdNorm = normalizeStationSeries(series, 'E9094', { nowMs, registry });
@@ -1152,7 +1358,7 @@ export function buildDunballTideLock({
 
   const hinkPred = createPol45Predictor(constants, 'hink_pol45');
   if (!hinkPred || !constants?.dun_tr) {
-    const compoundSetup = evaluateCompoundSetup({ nowMs, series, budget: null, constants, registry });
+    const compoundSetup = evaluateCompoundSetup({ nowMs, series, budget: null, constants, registry, forecast });
     return {
       asset_type: 'tidal_gate',
       asset_id: 'dunball_outfall',
@@ -1161,6 +1367,7 @@ export function buildDunballTideLock({
       next_lock: null,
       budget: null,
       compound_overtopping_setup: compoundSetup,
+      coastal_weather_context: buildCoastalWeatherContext({ nowMs, forecast, constants, hwPredictFn: null }),
       constants_version: constants?.v || null
     };
   }
@@ -1475,7 +1682,8 @@ export function buildDunballTideLock({
     storm_tail: stormTail
   };
 
-  const compoundSetup = evaluateCompoundSetup({ nowMs, series, budget, constants, registry });
+  const compoundSetup = evaluateCompoundSetup({ nowMs, series, budget, constants, registry, forecast });
+  const coastalWeatherContext = buildCoastalWeatherContext({ nowMs, forecast, constants, hwPredictFn: dunAstroAt });
 
   return {
     asset_type: 'tidal_gate',
@@ -1485,6 +1693,7 @@ export function buildDunballTideLock({
     next_lock: nextLock,
     budget,
     compound_overtopping_setup: compoundSetup,
+    coastal_weather_context: coastalWeatherContext,
     constants_version: constants.v || null
   };
 }
@@ -1910,16 +2119,18 @@ export function buildKsdRatchet({
  * @param {Record<string, Array>} [params.series={}]
  * @param {object|null} [params.constants=null]
  * @param {object} [params.registry=STATION_REGISTRY]
+ * @param {object|null} [params.forecast=null]  Met Office DataHub Spot snapshot (getForecastSnapshot)
  * @returns {object}
  */
 export function buildTidalIntelligence({
   nowMs = Date.now(),
   series = {},
   constants = null,
-  registry = STATION_REGISTRY
+  registry = STATION_REGISTRY,
+  forecast = null
 } = {}) {
   const coastal_nowcast = buildCoastalNowcast({ nowMs, series, constants, registry });
-  const dunball_tide_lock = buildDunballTideLock({ nowMs, series, constants, registry, coastalNowcast: coastal_nowcast });
+  const dunball_tide_lock = buildDunballTideLock({ nowMs, series, constants, registry, coastalNowcast: coastal_nowcast, forecast });
   const ksd_tidal_ratchet = buildKsdRatchet({ nowMs, series, constants, registry });
 
   return {

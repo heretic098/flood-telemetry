@@ -622,7 +622,10 @@ test('2-Factor Watch: watch_active true/false, strict freshness === OK (rejects 
   assert.equal(watchTrue.flag, false);
   assert.equal(watchTrue.watch_active, true);
   assert.equal(watchTrue.met_count, 2);
-  assert.equal(watchTrue.conditions[1].data_source, 'DEFERRED_MET_OFFICE_DATAHUB');
+  assert.equal(watchTrue.conditions[1].data_source, 'MET_OFFICE_DATAHUB_SPOT');
+  assert.equal(watchTrue.conditions[1].threshold_value, 30);
+  assert.equal(watchTrue.conditions[1].threshold_tier, 'TIER_4_ADVISORY_HEURISTIC');
+  assert.equal(watchTrue.conditions[1].advisory_only, true);
   assert.equal(watchTrue.conditions[1].met, null);
   assert.equal(watchTrue.conditions[1].observed_value, null);
 

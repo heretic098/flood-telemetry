@@ -44,6 +44,7 @@ import {
   syncRainfallMeasure,
   getCatchmentSaturationSnapshot
 } from '../js/api/rainfall_ingest.js';
+import { getForecastSnapshot } from '../js/api/forecast_ingest.js';
 
 export const MEASURE_IDS = [
   '52108-level-stage-i-15_min-mASD',
@@ -385,10 +386,21 @@ export function createTelemetryService({
     nowMs = Date.now(),
     stored = null,
     dbInstance = db,
-    constants = tidalConstants
+    constants = tidalConstants,
+    forecast = undefined
   } = {}) {
     const safeStored = stored && typeof stored === 'object' ? stored : getStoredTelemetry();
     const storedMeasures = safeStored.measures || {};
+    const forecastSnap = forecast !== undefined
+      ? forecast
+      : (() => {
+          if (!dbInstance) return null;
+          try {
+            return getForecastSnapshot(dbInstance, { nowMs });
+          } catch {
+            return null;
+          }
+        })();
     const sinceIso = new Date(nowMs - 110 * 3600000).toISOString();
     const placeholders = TIDAL_INTELLIGENCE_MEASURES.map(() => '?').join(', ');
 
@@ -453,6 +465,25 @@ export function createTelemetryService({
       series[mId] = entries.map(([, pt]) => pt);
     }
 
+    if (forecastSnap && typeof forecastSnap === 'object') {
+      const fz = forecastSnap.zones || {};
+      const zSig = [
+        fz.tone_upland?.next_48h_mm?.mean ?? 'n',
+        fz.parrett_upland?.next_48h_mm?.mean ?? 'n',
+        fz.isle_upland?.next_48h_mm?.mean ?? 'n',
+        fz.moors_lowland?.next_48h_mm?.mean ?? 'n'
+      ].join(',');
+      const fd = forecastSnap.dunball_estuary;
+      const dSig = fd
+        ? `${fd.hourly?.length ?? 0}:${fd.min_mslp_hpa ?? 'n'}:${fd.max_wind_speed_ms ?? 'n'}:${fd.max_wind_gust_ms ?? 'n'}`
+        : 'null';
+      keyParts.push(
+        `forecast:${forecastSnap.model_run_time || 'none'}:${forecastSnap.status || 'none'}:${Boolean(forecastSnap.stale)}:${Boolean(forecastSnap.partial)}:${Boolean(forecastSnap.partial_48h)}:${forecastSnap.fetched_at || 'none'}:${zSig}:${dSig}`
+      );
+    } else {
+      keyParts.push('forecast:null');
+    }
+
     const key = keyParts.join('|');
     if (
       tidalIntelligenceCache &&
@@ -468,7 +499,8 @@ export function createTelemetryService({
         nowMs,
         series,
         constants,
-        registry: STATION_REGISTRY
+        registry: STATION_REGISTRY,
+        forecast: forecastSnap
       });
       const validation = validateTidalIntelligence(block);
       if (!validation.valid) {

@@ -108,6 +108,30 @@ CREATE INDEX IF NOT EXISTS idx_weather_warnings_severity
   ON weather_warnings(normalized_severity DESC, valid_from ASC);
 `.trim();
 
+export const WEATHER_WARNING_REVISIONS_DDL = `
+CREATE TABLE IF NOT EXISTS weather_warning_revisions (
+  catchment_id TEXT NOT NULL,
+  warning_id TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  transition_type TEXT NOT NULL,
+  warning_level TEXT NOT NULL,
+  valid_from TEXT,
+  valid_to TEXT,
+  headline TEXT,
+  description TEXT,
+  what_to_expect_json TEXT,
+  impact_level TEXT,
+  likelihood_level TEXT,
+  max_zone_coverage_pct REAL,
+  basin_overlap_km2 REAL,
+  PRIMARY KEY (catchment_id, warning_id, content_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_weather_warning_revisions_warning
+  ON weather_warning_revisions(catchment_id, warning_id, observed_at ASC);
+`.trim();
+
 // Module-level conditional HTTP + entry cache (reset via resetWeatherWarningsPollerState)
 const feedValidatorsCache = new Map();
 const entryMetaCache = new Map();
@@ -914,6 +938,26 @@ function extractWarningProperties(feature, entry) {
     }
   }
 
+  const rawDescription = normalizeSummaryField(props.warningFurtherDetails)
+    || normalizeSummaryField(props.description)
+    || normalizeSummaryField(props.summary)
+    || normalizeSummaryField(entry?.summary);
+
+  const rawWhatToExpect = props.whatToExpect ?? props.what_to_expect ?? null;
+  const whatToExpect = [];
+  if (Array.isArray(rawWhatToExpect)) {
+    for (const item of rawWhatToExpect) {
+      const clean = sanitizeText(typeof item === 'string' ? item : String(item ?? ''), 512);
+      if (clean) {
+        whatToExpect.push(clean);
+        if (whatToExpect.length >= 24) break;
+      }
+    }
+  } else if (typeof rawWhatToExpect === 'string') {
+    const clean = sanitizeText(rawWhatToExpect, 512);
+    if (clean) whatToExpect.push(clean);
+  }
+
   const rawSummary = normalizeSummaryField(props.warningFurtherDetails)
     || normalizeSummaryField(props.whatToExpect)
     || normalizeSummaryField(props.description)
@@ -924,6 +968,9 @@ function extractWarningProperties(feature, entry) {
     props.warningUrl || props.webUrl || props.publicUrl || props.url || entry?.public_url
   );
 
+  const sanitizedSummary = sanitizeText(rawSummary, 2048) || null;
+  const sanitizedDescription = sanitizeText(rawDescription, 2048) || sanitizedSummary;
+
   return {
     warning_id: warningId,
     warning_level: levelInfo?.warning_level || null,
@@ -931,7 +978,9 @@ function extractWarningProperties(feature, entry) {
     ...hazardInfo,
     warning_status: warningStatus,
     headline: headline || (hazardInfo.hazards.length ? `${levelInfo?.warning_level || ''} ${hazardInfo.hazards.join(' and ')} warning`.trim() : ''),
-    summary: sanitizeText(rawSummary, 2048) || null,
+    summary: sanitizedSummary,
+    description: sanitizedDescription,
+    what_to_expect: whatToExpect,
     impact: sanitizeText(String(props.warningImpact ?? props.impact ?? props.impactLevel ?? ''), 128) || null,
     likelihood: sanitizeText(String(props.warningLikelihood ?? props.likelihood ?? props.likelihoodLevel ?? ''), 128) || null,
     affected_regions: regionList,
@@ -965,6 +1014,8 @@ function computeContentHash(record) {
       warning_status: record.warning_status,
       headline: record.headline,
       summary: record.summary,
+      description: record.description ?? null,
+      what_to_expect: Array.isArray(record.what_to_expect) ? record.what_to_expect : [],
       impact: record.impact,
       likelihood: record.likelihood,
       valid_from: record.valid_from,
@@ -1282,6 +1333,7 @@ export async function pollMetOfficeWeatherWarnings(db, options = {}) {
       return { ok: false, skipped: true, reason: 'db_closed', error: 'NSWWS poller aborted: database closed' };
     }
 
+    db.exec(WEATHER_WARNING_REVISIONS_DDL);
     const existingRows = db.prepare('SELECT * FROM weather_warnings WHERE catchment_id = ?').all(catchmentId);
     const existingById = new Map(existingRows.map((r) => [r.warning_id, r]));
     const existingByEntryId = new Map();
@@ -1505,6 +1557,20 @@ export async function pollMetOfficeWeatherWarnings(db, options = {}) {
         'UPDATE weather_warnings SET last_seen_at = ?, temporal_status = ? WHERE catchment_id = ? AND warning_id = ?'
       );
 
+      const insertRevisionStmt = db.prepare(`
+        INSERT OR IGNORE INTO weather_warning_revisions (
+          catchment_id, warning_id, content_hash, observed_at, transition_type,
+          warning_level, valid_from, valid_to, headline, description,
+          what_to_expect_json, impact_level, likelihood_level,
+          max_zone_coverage_pct, basin_overlap_km2
+        ) VALUES (
+          @catchment_id, @warning_id, @content_hash, @observed_at, @transition_type,
+          @warning_level, @valid_from, @valid_to, @headline, @description,
+          @what_to_expect_json, @impact_level, @likelihood_level,
+          @max_zone_coverage_pct, @basin_overlap_km2
+        )
+      `);
+
       const authoritativeSeenIds = issuedSnapshotUrl ? issuedWarningIds : entrySeenWarningIds;
 
       // Touch unchanged cached warnings that are still present in the authoritative feed
@@ -1567,62 +1633,59 @@ export async function pollMetOfficeWeatherWarnings(db, options = {}) {
         });
         ingested++;
 
-        if (hasChangelog) {
+        let transitionType = null;
+        if (!prev) {
+          if (effectiveStatus === 'ACTIVE') {
+            transitionType = 'RAISED';
+          }
+        } else if (prev.warning_status === 'ACTIVE' && effectiveStatus !== 'ACTIVE') {
+          transitionType = 'CLEARED';
+          cleared++;
+        } else if (prev.warning_status !== 'ACTIVE' && effectiveStatus === 'ACTIVE') {
+          transitionType = 'RAISED';
+        } else if (effectiveStatus === 'ACTIVE') {
+          if (rec.normalized_severity > prev.normalized_severity) {
+            transitionType = 'ESCALATE';
+          } else if (rec.content_hash !== prev.content_hash) {
+            transitionType = 'UPDATED';
+          }
+        }
+
+        if (transitionType === 'RAISED' || transitionType === 'ESCALATE' || transitionType === 'UPDATED') {
+          insertRevisionStmt.run({
+            catchment_id: catchmentId,
+            warning_id: rec.warning_id,
+            content_hash: rec.content_hash,
+            observed_at: nowIso,
+            transition_type: transitionType,
+            warning_level: rec.warning_level,
+            valid_from: rec.valid_from || null,
+            valid_to: rec.valid_to || null,
+            headline: rec.headline || null,
+            description: rec.description ?? rec.summary ?? null,
+            what_to_expect_json: JSON.stringify(Array.isArray(rec.what_to_expect) ? rec.what_to_expect : []),
+            impact_level: rec.impact || null,
+            likelihood_level: rec.likelihood || null,
+            max_zone_coverage_pct: rec.max_zone_coverage_pct ?? null,
+            basin_overlap_km2: rec.basin_overlap_km2 ?? null
+          });
+        }
+
+        if (hasChangelog && transitionType) {
           const occurredIso = toUtcIso(rec.issued_at || rec.feed_updated_at || nowMs) || nowIso;
-          const startedIso = toUtcIso(prev?.valid_from || rec.valid_from) || occurredIso;
+          const startedIso = transitionType === 'RAISED' && prev && prev.warning_status !== 'ACTIVE'
+            ? (toUtcIso(rec.valid_from) || occurredIso)
+            : (toUtcIso(prev?.valid_from || rec.valid_from) || occurredIso);
           const warningForStep = { ...rec, warning_status: effectiveStatus };
 
-          if (!prev) {
-            if (effectiveStatus === 'ACTIVE') {
-              emitCausalWarningStep(db, {
-                transitionType: 'RAISED',
-                warning: warningForStep,
-                prevRow: null,
-                occurredIso,
-                startedIso,
-                isActive: true
-              });
-            }
-          } else if (prev.warning_status === 'ACTIVE' && effectiveStatus !== 'ACTIVE') {
-            emitCausalWarningStep(db, {
-              transitionType: 'CLEARED',
-              warning: warningForStep,
-              prevRow: prev,
-              occurredIso,
-              startedIso,
-              isActive: false
-            });
-            cleared++;
-          } else if (prev.warning_status !== 'ACTIVE' && effectiveStatus === 'ACTIVE') {
-            emitCausalWarningStep(db, {
-              transitionType: 'RAISED',
-              warning: warningForStep,
-              prevRow: prev,
-              occurredIso,
-              startedIso: toUtcIso(rec.valid_from) || occurredIso,
-              isActive: true
-            });
-          } else if (effectiveStatus === 'ACTIVE') {
-            if (rec.normalized_severity > prev.normalized_severity) {
-              emitCausalWarningStep(db, {
-                transitionType: 'ESCALATE',
-                warning: warningForStep,
-                prevRow: prev,
-                occurredIso,
-                startedIso,
-                isActive: true
-              });
-            } else if (rec.content_hash !== prev.content_hash) {
-              emitCausalWarningStep(db, {
-                transitionType: 'UPDATED',
-                warning: warningForStep,
-                prevRow: prev,
-                occurredIso,
-                startedIso,
-                isActive: true
-              });
-            }
-          }
+          emitCausalWarningStep(db, {
+            transitionType,
+            warning: warningForStep,
+            prevRow: transitionType === 'RAISED' && !prev ? null : prev,
+            occurredIso,
+            startedIso,
+            isActive: transitionType !== 'CLEARED'
+          });
         }
       }
 

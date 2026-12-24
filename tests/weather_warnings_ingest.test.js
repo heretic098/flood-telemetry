@@ -672,3 +672,169 @@ test('validateWeatherWarningsPayload enforces attribution, non-civil flag, and [
     cleanup();
   }
 });
+
+test('weather_warning_revisions append-only wording archive captures RAISED -> UPDATED -> ESCALATE without duplicating unchanged polls (v19)', async () => {
+  resetWeatherWarningsPollerState();
+  const { db, cleanup } = createTempDb();
+  const warnUrl = 'https://data.hub.api.metoffice.gov.uk/warnings/v1/objects/w-rev.geojson';
+
+  let currentUpdated = '2026-12-22T18:00:00Z';
+  let currentFeature = makeWarningFeature({
+    warningId: 'w-rev',
+    warningLevel: 'YELLOW',
+    weatherType: 'Rain',
+    headline: 'Yellow warning of rain for Somerset Levels',
+    summary: 'Initial band of heavy rain expected overnight (20-30 mm).',
+    impact: 'Medium',
+    likelihood: 'Low',
+    validFrom: '2026-12-22T20:00:00Z',
+    validTo: '2026-12-23T08:00:00Z',
+    issuedAt: '2026-12-22T18:00:00Z'
+  });
+  currentFeature.properties.whatToExpect = ['Spray and flooding on roads probably making journey times longer'];
+
+  const fetchFn = async (url) => {
+    if (url === MET_OFFICE_NSWWS_FEED_URL) {
+      return mockResponse(makeAtomFeed([{
+        id: 'entry-w-rev',
+        updated: currentUpdated,
+        title: 'Warning',
+        geojsonUrl: warnUrl
+      }]));
+    }
+    return mockResponse(currentFeature);
+  };
+
+  try {
+    // 1. Poll 1: RAISED
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T18:05:00Z'),
+      fetchFn
+    });
+
+    // 2. Poll 2: Unchanged poll (cached entry skip) -> must NOT duplicate
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T18:10:00Z'),
+      fetchFn
+    });
+
+    // 3. Poll 3: Unchanged GeoJSON content with bumped feed entry updated timestamp -> must NOT duplicate
+    currentUpdated = '2026-12-22T18:15:00Z';
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T18:16:00Z'),
+      fetchFn
+    });
+
+    let revs = db.prepare(
+      'SELECT * FROM weather_warning_revisions WHERE catchment_id = ? AND warning_id = ? ORDER BY observed_at ASC'
+    ).all('somerset', 'w-rev');
+    assert.equal(revs.length, 1, 'Unchanged polls must never duplicate weather_warning_revisions rows');
+    assert.equal(revs[0].transition_type, 'RAISED');
+    assert.equal(revs[0].warning_level, 'YELLOW');
+    assert.equal(revs[0].headline, 'Yellow warning of rain for Somerset Levels');
+    assert.equal(revs[0].description, 'Initial band of heavy rain expected overnight (20-30 mm).');
+    assert.deepEqual(JSON.parse(revs[0].what_to_expect_json), [
+      'Spray and flooding on roads probably making journey times longer'
+    ]);
+    assert.equal(revs[0].impact_level, 'Medium');
+    assert.equal(revs[0].likelihood_level, 'Low');
+
+    // 4. Poll 4: UPDATED wording + whatToExpect bullets (still YELLOW)
+    currentUpdated = '2026-12-22T19:00:00Z';
+    currentFeature = makeWarningFeature({
+      warningId: 'w-rev',
+      warningLevel: 'YELLOW',
+      weatherType: 'Rain',
+      headline: 'Yellow warning of rain for Somerset Levels (extended)',
+      summary: 'Updated: 30-45 mm expected across Blackdown Hills and River Isle.',
+      impact: 'Medium',
+      likelihood: 'Medium',
+      validFrom: '2026-12-22T20:00:00Z',
+      validTo: '2026-12-23T11:00:00Z',
+      issuedAt: '2026-12-22T19:00:00Z'
+    });
+    currentFeature.properties.whatToExpect = [
+      'Spray and flooding on roads probably making journey times longer',
+      'Flooding of a few homes and businesses is likely'
+    ];
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T19:05:00Z'),
+      fetchFn
+    });
+
+    // 5. Poll 5: ESCALATE (YELLOW -> AMBER)
+    currentUpdated = '2026-12-22T20:00:00Z';
+    currentFeature = makeWarningFeature({
+      warningId: 'w-rev',
+      warningLevel: 'AMBER',
+      weatherType: 'Rain',
+      headline: 'Amber warning of heavy rain across Somerset',
+      summary: 'Fast-responding rivers and widespread surface water flooding expected (50-70 mm on hills).',
+      impact: 'High',
+      likelihood: 'Medium',
+      validFrom: '2026-12-22T20:00:00Z',
+      validTo: '2026-12-23T11:00:00Z',
+      issuedAt: '2026-12-22T20:00:00Z'
+    });
+    currentFeature.properties.whatToExpect = [
+      'Fast flowing or deep floodwater is likely, causing danger to life',
+      'Homes and businesses are likely to be flooded, causing damage to some buildings'
+    ];
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T20:05:00Z'),
+      fetchFn
+    });
+
+    // 6. Poll 6: Repeat unchanged AMBER poll -> must remain 3 rows
+    currentUpdated = '2026-12-22T20:10:00Z';
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T20:12:00Z'),
+      fetchFn
+    });
+
+    // 7. Poll 7: CANCELLED -> weather_warnings updates to CANCELLED, archive retains all 3 historical wording revisions
+    currentUpdated = '2026-12-22T22:00:00Z';
+    currentFeature = makeWarningFeature({
+      warningId: 'w-rev',
+      warningLevel: 'AMBER',
+      weatherType: 'Rain',
+      warningStatus: 'CANCELLED',
+      headline: 'Amber warning of heavy rain across Somerset',
+      summary: 'Fast-responding rivers and widespread surface water flooding expected (50-70 mm on hills).',
+      impact: 'High',
+      likelihood: 'Medium',
+      validFrom: '2026-12-22T20:00:00Z',
+      validTo: '2026-12-23T11:00:00Z',
+      issuedAt: '2026-12-22T22:00:00Z'
+    });
+    await pollMetOfficeWeatherWarnings(db, {
+      apiKey: 'k',
+      nowMs: Date.parse('2026-12-22T22:05:00Z'),
+      fetchFn
+    });
+
+    revs = db.prepare(
+      'SELECT * FROM weather_warning_revisions WHERE catchment_id = ? AND warning_id = ? ORDER BY observed_at ASC'
+    ).all('somerset', 'w-rev');
+
+    assert.equal(revs.length, 3);
+    assert.deepEqual(revs.map((r) => r.transition_type), ['RAISED', 'UPDATED', 'ESCALATE']);
+    assert.deepEqual(revs.map((r) => r.warning_level), ['YELLOW', 'YELLOW', 'AMBER']);
+    assert.equal(new Set(revs.map((r) => r.content_hash)).size, 3);
+    assert.equal(revs[1].description, 'Updated: 30-45 mm expected across Blackdown Hills and River Isle.');
+    assert.equal(JSON.parse(revs[1].what_to_expect_json).length, 2);
+    assert.equal(revs[2].headline, 'Amber warning of heavy rain across Somerset');
+    assert.equal(revs[2].impact_level, 'High');
+    assert.equal(revs[2].valid_to, '2026-12-23T11:00:00.000Z');
+    assert.ok(revs[2].max_zone_coverage_pct > 5.0);
+    assert.ok(revs[2].basin_overlap_km2 > 15);
+  } finally {
+    cleanup();
+  }
+});

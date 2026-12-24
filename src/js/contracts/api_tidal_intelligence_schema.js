@@ -8,7 +8,8 @@
  *
  * Sections (wire names are snake_case to match existing API conventions):
  *   coastal_nowcast   (#78)  Ilfracombe E72439 peak detection -> ~50-60 min Dunball/Bridgwater peak estimate.
- *   dunball_tide_lock (#79)  Next lock window, 48-72h lock-hours budget (+ per-day bars), 2-active-factor Watch (+ deferred rainfall).
+ *   dunball_tide_lock (#79)  Next lock window, 48-72h lock-hours budget (+ per-day bars), 2-active-factor Watch (+ Met Office Spot rainfall, #110),
+ *                            and advisory coastal_weather_context (#110; never alters tide heights or lock minutes).
  *   ksd_tidal_ratchet (#79/#93) Per-M2-cycle E9094 / E9531 ebb-floor and lock-peak deltas + cross-station consensus.
  *
  * Governance enforced here:
@@ -49,6 +50,7 @@ export const TIDAL_INTELLIGENCE_SCHEMA_VERSION = '2.9.0';
 export const TIDAL_INTELLIGENCE_FORBIDDEN_KEYS = Object.freeze([
   ...FORBIDDEN_CALC_KEYS,
   'discharge',
+  'discharge_m3_s',
   'm3_s',
   'runoff_m3',
   'volume',
@@ -58,7 +60,16 @@ export const TIDAL_INTELLIGENCE_FORBIDDEN_KEYS = Object.freeze([
   'gate_opening',
   'gate_aperture',
   'pump_status',
-  'cumec'
+  'cumec',
+  // Issue #110: coastal_weather_context is advisory only; synthetic surge heights / weather lock minutes are banned.
+  'surge_m',
+  'surge_height',
+  'surge_height_m',
+  'predicted_surge_m',
+  'storm_surge_m',
+  'forecast_surge_m',
+  'surge_lock_min',
+  'weather_lock_min'
 ]);
 
 // ---------------------------------------------------------------------------
@@ -70,14 +81,16 @@ export const COASTAL_REFERENCE_IDS = Object.freeze([COASTAL_REFERENCE_PRIMARY_ID
 export const NOWCAST_TARGET_IDS = Object.freeze(['52163', '52124']); // Dunball, West Quay Bridgwater
 export const EXCLUDED_STATION_IDS = Object.freeze(['52118']);        // Hookbridge: no tidal peak forecast (coastal_nowcast scope only)
 export const ANTECEDENT_STATION_IDS = Object.freeze(['E9094', '52127', '52118']); // KSD, Curry Moor, Hookbridge (observed stage only)
-export const RAINFALL_FORECAST_CATCHMENT_IDS = Object.freeze(['tone_upland', 'parrett_upland']);
+/** Issue #110: Met Office DataHub Spot forecast zones (max of 4 zone 48h spatial means). */
+export const RAINFALL_FORECAST_CATCHMENT_IDS = Object.freeze(['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland']);
+export const ADVISORY_THRESHOLD_TIERS = Object.freeze(['TIER_4_ADVISORY_HEURISTIC']);
 export const KSD_STATION_IDS = Object.freeze(['E9094', 'E9531']);    // Dunball Inland KSD, Bradney KSD
 export const DUNBALL_ASSET = Object.freeze({ asset_type: 'tidal_gate', asset_id: 'dunball_outfall' });
 export const TIDE_LOCK_STATES = Object.freeze(['DISCHARGING', 'TIDE_LOCKED']); // canonical tidal_gate states
 /** Issue #79 compound setup (+24h -> +72h): 3 canonical conditions (rainfall forecast deferred to Met Office DataHub in v2.9.0). */
 export const COMPOUND_CONDITION_IDS = Object.freeze([
   'high_antecedent_storage',          // E9094, 52127 (Curry Moor) and 52118 (Hookbridge, observed stage) already elevated
-  'heavy_catchment_rainfall_forecast', // Deferred to Met Office DataHub in v2.9.0 (or canonical 48h max(tone_upland, parrett_upland) mm)
+  'heavy_catchment_rainfall_forecast', // Issue #110: max of 4 zone 48h Met Office Spot spatial means (mm), TIER_4_ADVISORY_HEURISTIC
   'restricted_tidal_exit'             // 48h Dunball lock-hours budget showing consecutive spring/surge squeeze
 ]);
 
@@ -252,8 +265,11 @@ export const compoundConditionSchema = object({
   unit: enumValues(['stations', 'mm', 'h']),
   /** Source of the threshold. */
   threshold_source: enumValues(['STATION_REGISTRY', 'TIDAL_CONSTANTS', 'ENGINE_CONSTANT_PROPOSED']),
-  /** Where the underlying data comes from (DEFERRED_MET_OFFICE_DATAHUB for deferred rainfall in v2.9.0). */
-  data_source: enumValues(['EA_TELEMETRY', 'POL45_ASTRONOMICAL_ONLY', 'DEFERRED_MET_OFFICE_DATAHUB', 'OPEN_METEO', 'POL45_PLUS_OPEN_METEO']),
+  /** Where the underlying data comes from (MET_OFFICE_DATAHUB_SPOT for Issue #110 rainfall; DEFERRED kept for legacy payloads). */
+  data_source: enumValues(['EA_TELEMETRY', 'POL45_ASTRONOMICAL_ONLY', 'MET_OFFICE_DATAHUB_SPOT', 'DEFERRED_MET_OFFICE_DATAHUB', 'OPEN_METEO', 'POL45_PLUS_OPEN_METEO']),
+  /** Issue #110: advisory heuristic tier for non-statutory thresholds. */
+  threshold_tier: optional(enumValues(ADVISORY_THRESHOLD_TIERS)),
+  advisory_only: optional(boolean()),
   evidence: array(compoundEvidenceSchema, { maxLength: 6 })
 });
 
@@ -271,6 +287,29 @@ export const compoundSetupSchema = object({
   provenance_text: string({ minLength: 1, maxLength: 240 })
 });
 
+/**
+ * Issue #110: advisory Dunball coastal weather context (Met Office Spot 52163 rows within
+ * +/- hw_window_hours of astronomical high water). Pure context: never alters tide heights,
+ * lock windows or the POL45_ASTRONOMICAL_ONLY budget. No synthetic surge heights.
+ */
+export const coastalWeatherContextSchema = object({
+  advisory_only: boolean(),
+  threshold_tier: enumValues(ADVISORY_THRESHOLD_TIERS),
+  data_source: enumValues(['MET_OFFICE_DATAHUB_SPOT']),
+  window_h: optional(enumValues([48])),
+  hw_window_hours: optional(number({ min: 0, max: 6 })),
+  /** null = Dunball forecast missing/stale (never silently false). */
+  surge_weather_risk: nullable(boolean()),
+  min_mslp_hpa: nullable(number({ min: 900, max: 1100 })),
+  peak_onshore_wind_ms: nullable(number({ min: 0, max: 80 })),
+  peak_onshore_gust_ms: nullable(number({ min: 0, max: 100 })),
+  peak_onshore_wind_dir_deg: nullable(number({ min: 0, max: 360 })),
+  wind_dir_label: optional(nullable(string({ minLength: 1, maxLength: 4 }))),
+  coincident_hw_at: nullable(utcDate()),
+  model_run_time: optional(nullable(string({ minLength: 1 }))),
+  advisory_text: string({ minLength: 1, maxLength: 300 })
+});
+
 export const dunballTideLockSchema = object({
   asset_type: enumValues([DUNBALL_ASSET.asset_type]),
   asset_id: enumValues([DUNBALL_ASSET.asset_id]),
@@ -279,6 +318,7 @@ export const dunballTideLockSchema = object({
   next_lock: nullable(lockWindowSchema),
   budget: nullable(lockBudgetSchema),
   compound_overtopping_setup: compoundSetupSchema,
+  coastal_weather_context: optional(nullable(coastalWeatherContextSchema)),
   constants_version: nullable(string({ minLength: 1 }))
 });
 
@@ -558,17 +598,27 @@ function checkLock(l, p, errors) {
     } else if (cond.id === 'heavy_catchment_rainfall_forecast') {
       if (cond.unit !== 'mm') errors.push(`${cp}.unit must be mm`);
       if (cond.window_h !== 48) errors.push(`${cp}.window_h must be 48 (single canonical 48h scalar rule)`);
-      if (cond.data_source !== 'DEFERRED_MET_OFFICE_DATAHUB' && cond.data_source !== 'OPEN_METEO') {
-        errors.push(`${cp}.data_source must be DEFERRED_MET_OFFICE_DATAHUB or OPEN_METEO`);
+      if (!['DEFERRED_MET_OFFICE_DATAHUB', 'MET_OFFICE_DATAHUB_SPOT', 'OPEN_METEO'].includes(cond.data_source)) {
+        errors.push(`${cp}.data_source must be MET_OFFICE_DATAHUB_SPOT, DEFERRED_MET_OFFICE_DATAHUB or OPEN_METEO`);
       }
       if (cond.data_source === 'DEFERRED_MET_OFFICE_DATAHUB') {
         if (cond.met !== null) errors.push(`${cp}.met must be null when data_source is DEFERRED_MET_OFFICE_DATAHUB`);
         if (cond.observed_value !== null) errors.push(`${cp}.observed_value must be null when data_source is DEFERRED_MET_OFFICE_DATAHUB`);
       }
+      if (cond.data_source === 'MET_OFFICE_DATAHUB_SPOT') {
+        if (cond.advisory_only !== true) errors.push(`${cp}.advisory_only must be true for MET_OFFICE_DATAHUB_SPOT rainfall`);
+        if (cond.threshold_tier !== 'TIER_4_ADVISORY_HEURISTIC') errors.push(`${cp}.threshold_tier must be TIER_4_ADVISORY_HEURISTIC`);
+        if (cond.met !== null) {
+          const seen = new Set(evIds);
+          if (seen.size !== RAINFALL_FORECAST_CATCHMENT_IDS.length || !RAINFALL_FORECAST_CATCHMENT_IDS.every((id) => seen.has(id))) {
+            errors.push(`${cp}.evidence: non-null met requires all 4 zones (${RAINFALL_FORECAST_CATCHMENT_IDS.join(', ')})`);
+          }
+        }
+      }
       for (const id of evIds) if (!RAINFALL_FORECAST_CATCHMENT_IDS.includes(id)) errors.push(`${cp}.evidence: unexpected id ${id} (allowed ${RAINFALL_FORECAST_CATCHMENT_IDS.join(', ')})`);
       if (cond.evidence.some((e) => e.unit !== 'mm')) errors.push(`${cp}.evidence: units must be mm`);
       const vals = cond.evidence.map((e) => e.value).filter((v) => v !== null);
-      if (cond.data_source === 'OPEN_METEO' && cond.observed_value !== null && vals.length > 0 && Math.abs(cond.observed_value - Math.max(...vals)) > 0.1) {
+      if ((cond.data_source === 'OPEN_METEO' || cond.data_source === 'MET_OFFICE_DATAHUB_SPOT') && cond.observed_value !== null && vals.length > 0 && Math.abs(cond.observed_value - Math.max(...vals)) > 0.1) {
         errors.push(`${cp}.observed_value (${cond.observed_value}) must equal max 48h catchment forecast (${Math.max(...vals)})`);
       }
     } else if (cond.id === 'restricted_tidal_exit') {
@@ -603,6 +653,26 @@ function checkLock(l, p, errors) {
     const expectWatch = ant?.met === true && exit?.met === true;
     if (c.watch_active !== expectWatch) {
       errors.push(`${p}.compound_overtopping_setup.watch_active (${c.watch_active}) must equal (high_antecedent_storage.met === true && restricted_tidal_exit.met === true)`);
+    }
+  }
+
+  const cw = l.coastal_weather_context;
+  if (cw) {
+    const wp = `${p}.coastal_weather_context`;
+    if (cw.advisory_only !== true) errors.push(`${wp}.advisory_only must be true`);
+    if (cw.surge_weather_risk === true) {
+      if (cw.coincident_hw_at === null) errors.push(`${wp}: surge_weather_risk true requires coincident_hw_at`);
+      if (cw.min_mslp_hpa === null) errors.push(`${wp}: surge_weather_risk true requires min_mslp_hpa`);
+      if (cw.peak_onshore_wind_ms === null && cw.peak_onshore_gust_ms === null) {
+        errors.push(`${wp}: surge_weather_risk true requires an onshore wind or gust value`);
+      }
+    }
+    if (cw.surge_weather_risk === null && (cw.min_mslp_hpa !== null || cw.peak_onshore_wind_ms !== null || cw.coincident_hw_at !== null)) {
+      errors.push(`${wp}: surge_weather_risk null (forecast unavailable) requires null weather values`);
+    }
+    // Advisory context never alters the astronomical lock budget ([RULE-CALC-01]).
+    if (l.budget && l.budget.data_source === 'POL45_ASTRONOMICAL_ONLY' && Math.abs(l.budget.weather_added_lock_h) > 0.05) {
+      errors.push(`${wp}: coastal weather context must not add weather lock hours to a POL45_ASTRONOMICAL_ONLY budget`);
     }
   }
 }
