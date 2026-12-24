@@ -15,6 +15,7 @@
 
 import { escapeHTML, escapeAttr } from './dom_utils.js';
 import { renderJargonTerm } from '../jargon_popover.js';
+import { formatDunballWeatherNote } from './met_office_ui.js';
 
 const CLOCK_FMT = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
@@ -155,6 +156,10 @@ export function renderTideWatchStrip(tidalIntelligence, options = {}) {
   const backupChipHtml = (isT3 && isAmber)
     ? `<span class="tide-watch-backup-chip">↪ BACKUP GAUGE: Ilfracombe (E72439)</span>`
     : '';
+  const weatherNote = formatDunballWeatherNote(tidalIntelligence);
+  const weatherNoteHtml = weatherNote
+    ? `<div class="tide-weather-advisory-note" role="note">${escapeHTML(weatherNote)}</div>`
+    : '';
 
   const ctaHtml = useButton
     ? `<button type="button" class="tide-watch-cta" data-action="inspect-dunball">Dunball details →</button>`
@@ -166,6 +171,7 @@ export function renderTideWatchStrip(tidalIntelligence, options = {}) {
         <div class="tide-watch-strip-headline">${escapeHTML(headline)}</div>
         ${subline ? `<div class="tide-watch-strip-subline">${escapeHTML(subline)}</div>` : ''}
         ${backupChipHtml}
+        ${weatherNoteHtml}
       </div>
       ${ctaHtml}
     </div>
@@ -670,8 +676,14 @@ export function renderTideOutlookPanel(tidalIntelligence, options = {}) {
        <div class="tide-ref-line">Hinkley Point (52106) has stopped updating. Estimates now use the next gauge along the coast. Treat them with extra care.</div>`
     : `<div class="tide-ref-line">Sea reference: Hinkley Point gauge (52106).</div>`;
 
+  const weatherNote = formatDunballWeatherNote(tidalIntelligence);
+  const weatherNoteHtml = weatherNote
+    ? `<div class="tide-weather-advisory-note" role="note">${escapeHTML(weatherNote)}</div>`
+    : '';
+
   const row4Html = `
     <div class="tide-row4-source">
+      ${weatherNoteHtml}
       ${refBlockHtml}
       <div class="tide-attribution-line">Estimated from astronomical tides alone (UK National Tide Gauge Network, EA / NTSLF / BODC, OGL v3.0). Strong onshore winds or low air pressure can keep the doors closed longer. Not an official flood warning.</div>
     </div>

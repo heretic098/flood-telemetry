@@ -700,6 +700,19 @@
           <li><strong>Unified 5-Stop Precipitation Scale &amp; 1h Burst Pips (<code>DAILY_SOAK_PALETTE</code>):</strong> Live 1 km radar, 30d/90d history tiles, and <code>API_30</code> regimes share a single orthogonal Indigo&ndash;Violet&ndash;Orchid ramp (<code>#334155</code>, <code>#6366f1</code>, <code>#a78bfa</code>, <code>#f0abfc</code>, <code>#fdf4ff</code>) with zero semantic collision against estuarine blue (<code>#0284c7</code>) or river safety alerts. Daily EA gauge tiles use <code>classifyDailySoakTier()</code> thresholds (<code>&lt;1</code>, <code>1&ndash;10</code>, <code>10&ndash;20</code>, <code>20&ndash;35</code>, <code>35+ mm/day</code>), track sliding 60-minute raw tipping-bucket peaks (<code>peak_1h_mm</code>), and overlay a high-contrast corner pip whenever <code>peak_1h_mm &ge; 5.0 mm/h</code> without masking offline/null gauges as <code>0.0 mm</code>.</li>
         </ul>
       </div>
+
+      <div class="equation-card" id="met-office-datahub-methodology">
+        <h4>🌦️ K. UK Met Office Weather DataHub: NSWWS Warnings &amp; 16-Point 48h Forecast (Issues #81, #82 &amp; #83)</h4>
+        <p>
+          Two segregated feeds from the <a href="https://datahub.metoffice.gov.uk/" target="_blank" rel="noopener noreferrer" class="table-link">UK Met Office Weather DataHub ↗</a> provide forward-looking weather context alongside observed Environment Agency gauges and 1 km rain radar:
+        </p>
+        <ul class="doc-list">
+          <li><strong>Three-Way Licence Segregation (Met Office Weather DataHub Terms):</strong> <em>Powered by Met Office data.</em> Weather DataHub feeds (<code>weather_warnings</code>, <code>rainfall_forecasts</code>, <code>/api/warnings/weather</code>, <code>/api/forecast</code>) are strictly separated from Environment Agency telemetry (<strong>OGL v3.0</strong>) and Met Office 1 km AWS Open Data rain radar (<strong>CC BY-SA 4.0</strong> — no ShareAlike propagation onto warnings or point forecasts).</li>
+          <li><strong>NSWWS Weather Warnings (<code>/nswws/v1.1/objects/feed</code>):</strong> Polled every 10 minutes with conditional HTTP caching (<code>If-None-Match</code> / <code>If-Modified-Since</code>). Each GeoJSON warning feature is intersected against all 1,770 1 km Somerset basin cells (Airy 1830 OSGB36 &rarr; WGS84 Helmert transform) and surfaced only when covering <code>&ge; 5%</code> of any Somerset zone or <code>&ge; 15 km&sup2;</code> of the basin. Yellow and &ge;24h upcoming warnings stay in a calm compact tile; active or imminent (&lt;24h) Amber and Red warnings stand out visually without changing river/road status counts.</li>
+          <li><strong>16-Point Global Spot 48h Forecast (<code>/sitespecific/v0/point/hourly</code>):</strong> Polled every 3 hours (128/360 free daily calls) across 14 co-located EA rain-gauge locations plus Dunball (<code>52163</code>) and Midelney (<code>52153</code>) into immutable vintage rows (<code>PRIMARY KEY (point_id, model_run_time, target_time)</code>). Daily housekeeping retains <code>00Z</code>/<code>12Z</code> archive runs beyond 30 days. Displays whole-millimetre spatial ranges, stepped horizons (<code>0&ndash;6h</code>, <code>6&ndash;24h</code>, <code>24&ndash;48h outlook</code>), peak rate (<code>mm/h</code>), peak rain chance (<code>%</code>), and hilltop freeze/snow notes (<code>&le; 1&deg;C</code>).</li>
+          <li><strong>Weather Guidance Only (Not River Level Predictions):</strong> Neither warnings nor 48h rainfall totals calculate river stages, runoff volume, or discharge rates (<code>m&sup3;/s</code>). Hilltop rainfall and local downpours can vary between forecast points; when a dry forecast coincides with active EA alerts or elevated moors, the dashboard explicitly reminds residents that existing upland water is still moving downstream.</li>
+        </ul>
+      </div>
     </section>
 
     <!-- Section 5: Dynamic Spillway Crest Tracking & Future Innovations -->

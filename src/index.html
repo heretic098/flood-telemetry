@@ -59,7 +59,26 @@
             "encodingFormat": "text/markdown",
             "contentUrl": "https://floodtelemetry.uk/api/summary.md"
           }
-        ]
+        ],
+        "isBasedOn": {
+          "@type": "Dataset",
+          "name": "UK Met Office Weather DataHub (NSWWS Warnings & Site-Specific Global Spot 48h Forecast)",
+          "url": "https://datahub.metoffice.gov.uk/",
+          "license": "https://datahub.metoffice.gov.uk/terms-and-conditions",
+          "creditText": "Powered by Met Office data (Met Office Weather DataHub Terms)",
+          "distribution": [
+            {
+              "@type": "DataDownload",
+              "encodingFormat": "application/json",
+              "contentUrl": "https://floodtelemetry.uk/api/warnings/weather"
+            },
+            {
+              "@type": "DataDownload",
+              "encodingFormat": "application/json",
+              "contentUrl": "https://floodtelemetry.uk/api/forecast"
+            }
+          ]
+        }
       },
       {
         "@type": "SpecialAnnouncement",
@@ -158,6 +177,8 @@
         </button>
       </div>
 
+      <div id="met-office-warnings-slot" class="met-office-warnings-slot" role="region" aria-label="Met Office Weather Warnings" hidden></div>
+
       <div id="rainfall-summary-banner" class="rainfall-summary-banner precip-dry" role="region" aria-label="Catchment Rainfall Summary">
         <div class="rainfall-banner-inner" id="rainfall-banner-inner">
           <span class="rainfall-banner-text" id="rainfall-banner-text"><a href="/rainfall.html" class="rainfall-banner-main-link">🌧️ <strong>Catchment Rainfall:</strong> -- (1h) | -- (24h)</a></span>
@@ -165,8 +186,6 @@
         </div>
       </div>
     </div>
-
-    <div id="met-office-warnings-slot" class="met-office-warnings-slot" role="region" aria-label="Met Office Weather Warnings" hidden></div>
   </header>
 
   <section class="cards-toolbar" id="cards-toolbar" aria-label="Chart timeframe, synchronized inspection, and terminology guide">
@@ -301,6 +320,27 @@
 
       <div class="drawer-footer-note">
         <p>Contains public sector information licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer">Open Government Licence v3.0</a> (UK Environment Agency Flood Monitoring API).</p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Met Office Weather Warnings Briefing Modal Drawer [Issue #83] -->
+  <dialog class="sys-health-backdrop met-office-warnings-dialog" id="met-office-warnings-dialog" aria-labelledby="met-office-warnings-modal-title" aria-modal="true">
+    <div class="sys-health-drawer met-office-warnings-drawer">
+      <div class="drawer-header">
+        <div>
+          <h3 id="met-office-warnings-modal-title">Met Office Weather Warnings</h3>
+          <p class="drawer-subtitle">Weather warning only — separate from official Environment Agency Flood Warnings</p>
+        </div>
+        <button type="button" class="close-drawer-btn" id="met-office-warnings-close" aria-label="Close Met Office weather warnings">✕</button>
+      </div>
+
+      <div id="met-office-warnings-modal-body" class="met-office-warnings-modal-body" aria-live="polite">
+        <p class="mo-dialog-empty">Loading Met Office weather warnings...</p>
+      </div>
+
+      <div class="drawer-footer-note">
+        <p>Powered by Met Office data (Met Office Weather DataHub Terms — segregated from Environment Agency OGL v3.0 flood warnings).</p>
       </div>
     </div>
   </dialog>

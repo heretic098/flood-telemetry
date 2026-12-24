@@ -17,6 +17,12 @@ import { getStaffGaugeCameraForStation } from './staff_gauge_cameras.js';
 import { loadFrame, getStaffGaugePanelCopy, getStaffGaugePanelMode, createStaffGaugeSourceCaption } from './modules/staff_gauge_panel.js';
 import { updateEAWarningSummaryBanner, buildCardEAWarningStripHtml, initEAWarningsDialog, loadUpstreamContextIntoDetails } from './modules/ea_warnings_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
+import {
+  getRainfallBadgeMeta,
+  formatOverviewForecastCue,
+  mountMetOfficeWarnings
+} from './modules/met_office_ui.js';
+export { getRainfallBadgeMeta };
 import { formatPlainEnglishTransition, classifyVisualEvidenceFreshness } from './modules/state_labels.js';
 import { bindTimeRangeButtons } from './time_window.js';
 
@@ -114,6 +120,8 @@ export function renderHeroSpillwayBanner(opts) {
 let hydroConfig = null;
 let activeCatchmentId = 'somerset';
 let latestRainfallData = null;
+let latestWeatherWarningsData = null;
+let latestForecastData = null;
 let latestTidalIntelligence = null;
 let latestWaveLag = null;
 
@@ -398,6 +406,8 @@ async function handleCopyUpdateClick() {
           measures: latestDbData?.measures,
           latestEaReadingAt: latestSystemTimestamps?.latest_ea_reading_at ?? latestDbData?.system_timestamps?.latest_ea_reading_at,
           eaWarnings: latestActiveEAWarnings,
+          weatherWarnings: latestWeatherWarningsData?.warnings,
+          forecast: latestForecastData,
           roads: roadCorridors,
           rainfall: latestRainfallData,
           changedInWindow: latestEventsPayload?.changed_in_window,
@@ -1410,13 +1420,21 @@ export async function refreshLiveDashboard() {
     const statusTidalPromise = (currentActiveRange !== '24h' && (!latestTidalIntelligence || !latestWaveLag))
       ? fetch('/api/status').then(r => (r.ok ? r.json() : null)).catch(() => null)
       : Promise.resolve(null);
-    const [dbData, fetchedRainfall, statusFallbackData] = await Promise.all([
+    const [dbData, fetchedRainfall, fetchedWeatherWarnings, fetchedForecast, statusFallbackData] = await Promise.all([
       fetchAllTelemetryFromDB(),
       fetchRainfallFromDB(),
+      fetchWeatherWarningsFromDB(),
+      fetchForecastFromDB(),
       statusTidalPromise
     ]);
     if (fetchedRainfall) {
       latestRainfallData = fetchedRainfall;
+    }
+    if (fetchedWeatherWarnings) {
+      latestWeatherWarningsData = fetchedWeatherWarnings;
+    }
+    if (fetchedForecast) {
+      latestForecastData = fetchedForecast;
     }
     if (dbData && Object.prototype.hasOwnProperty.call(dbData, 'tidal_intelligence')) {
       latestTidalIntelligence = dbData.tidal_intelligence ?? null;
@@ -1438,10 +1456,21 @@ export async function refreshLiveDashboard() {
       latestTidalIntelligence,
       { targetHref: 'topology.html?station=52163' }
     );
+    mountMetOfficeWarnings(
+      document.getElementById('met-office-warnings-slot'),
+      document.getElementById('met-office-warnings-dialog'),
+      latestWeatherWarningsData,
+      { getLatestWarnings: () => latestWeatherWarningsData }
+    );
     const effectiveRainfallData = fetchedRainfall || latestRainfallData;
     const fallbackSaturation = dbData?.catchment_saturation || statusFallbackData?.catchment_saturation || null;
     updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation);
-    updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation);
+    updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation, latestForecastData, {
+      eaActiveCount: dbData?.ea_warnings?.active_count || 0,
+      eaWarnings: latestActiveEAWarnings,
+      activeEvents: Array.isArray(dbData?.active_events) ? dbData.active_events : [],
+      hasUpstreamPrecursor: Boolean(latestWaveLag?.active_transits?.length > 0)
+    });
     const dbMeasures = dbData ? dbData.measures : null;
     const sysTimestamps = dbData ? dbData.system_timestamps : null;
     const measuresSummary = dbData ? dbData.measures_summary : null;
@@ -4264,106 +4293,28 @@ export async function fetchRainfallFromDB() {
   return null;
 }
 
-function safeRainfallNumber(val) {
-  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : 0.0;
+export async function fetchWeatherWarningsFromDB() {
+  try {
+    const res = await fetch('/api/warnings/weather');
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    if (data && data.status === 'ok') return data;
+  } catch (err) {
+    console.warn('Failed to fetch from /api/warnings/weather:', err);
+  }
+  return null;
 }
 
-/**
- * Computes null-safe metadata, active/stale counts, and atmospheric palette tokens
- * for Level 0 header badge and Level 1 rainfall card.
- *
- * @param {object|null|undefined} rainfallData
- * @param {object|null|undefined} [fallbackSummary=null]
- */
-export function getRainfallBadgeMeta(rainfallData, fallbackSummary = null) {
-  const summary = (rainfallData && rainfallData.rainfall_summary) || fallbackSummary || {};
-  const catchments = (rainfallData && rainfallData.catchments) || {};
-  const stations = Array.isArray(rainfallData?.stations) ? rainfallData.stations : [];
-
-  let totalStations = 0;
-  let activeStations = 0;
-  let hasStationCounts = false;
-
-  const zoneValues = Object.values(catchments);
-  if (zoneValues.length > 0) {
-    hasStationCounts = true;
-    for (const z of zoneValues) {
-      if (!z || typeof z !== 'object') continue;
-      totalStations += Number(z.station_count) || 0;
-      activeStations += Number(z.active_station_count) || 0;
-    }
-  } else if (stations.length > 0) {
-    hasStationCounts = true;
-    totalStations = stations.length;
-    activeStations = stations.filter(s => s && !s.is_stale && (s.valid_reading_count ?? 1) > 0).length;
-  } else {
-    totalStations = Object.keys(RAINGAUGE_REGISTRY).length;
-    activeStations = 0;
+export async function fetchForecastFromDB() {
+  try {
+    const res = await fetch('/api/forecast');
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.status === 'string') return data;
+  } catch (err) {
+    console.warn('Failed to fetch from /api/forecast:', err);
   }
-
-  const staleStations = Math.max(0, totalStations - activeStations);
-  const basin1h = safeRainfallNumber(summary.basin_1h_mean_mm);
-  const basin6h = Math.max(basin1h, safeRainfallNumber(summary.basin_6h_mean_mm));
-  const basin24h = Math.max(basin6h, safeRainfallNumber(summary.basin_24h_mean_mm));
-  const basin48h = Math.max(basin24h, safeRainfallNumber(summary.basin_48h_mean_mm));
-
-  const hasSummaryData = Boolean(
-    summary &&
-    typeof summary === 'object' &&
-    (
-      (typeof summary.upland_peak_station === 'string' && summary.upland_peak_station.trim().length > 0) ||
-      (typeof summary.upland_peak_station_id === 'string' && summary.upland_peak_station_id.trim().length > 0) ||
-      basin1h > 0 ||
-      basin6h > 0 ||
-      basin24h > 0 ||
-      basin48h > 0 ||
-      (typeof summary.rate_category === 'string' && ['LIGHT', 'MODERATE', 'HEAVY', 'TORRENTIAL'].includes(summary.rate_category.toUpperCase()))
-    )
-  );
-
-  const isAllStale = hasStationCounts ? activeStations === 0 : !hasSummaryData;
-  const isSummaryOnly = !hasStationCounts && hasSummaryData;
-
-  if (isAllStale) {
-    return {
-      isAllStale: true,
-      isSummaryOnly: false,
-      totalStations,
-      activeStations: 0,
-      staleStations,
-      basin1h,
-      basin6h,
-      basin24h,
-      basin48h,
-      badgeClass: 'badge-precip-stale',
-      pillClass: 'precip-stale',
-      icon: '🕒',
-      label: 'AWAITING TBR',
-      headerSuffix: 'Awaiting Live TBR'
-    };
-  }
-
-  const tier = classifyRainfallIntensity(basin1h);
-  const icon = tier.code === 'TORRENTIAL'
-    ? '⛈️'
-    : (tier.code === 'HEAVY' || tier.code === 'MODERATE' ? '🌦️' : '🌧️');
-
-  return {
-    isAllStale: false,
-    isSummaryOnly,
-    totalStations,
-    activeStations: isSummaryOnly ? null : activeStations,
-    staleStations: isSummaryOnly ? null : staleStations,
-    basin1h,
-    basin6h,
-    basin24h,
-    basin48h,
-    badgeClass: tier.badge_class,
-    pillClass: `precip-${tier.code.toLowerCase()}`,
-    icon,
-    label: tier.code,
-    headerSuffix: tier.label
-  };
+  return null;
 }
 
 function formatOverviewSpongeMeta(saturation) {
@@ -4421,7 +4372,13 @@ export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null,
  * @param {object|null|undefined} [fallbackSummary=null]
  * @param {object|null|undefined} [fallbackSaturation=null]
  */
-export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null, fallbackSaturation = null) {
+export function updateRainfallSummaryBanner(
+  rainfallData,
+  fallbackSummary = null,
+  fallbackSaturation = null,
+  forecastData = latestForecastData,
+  alertContext = {}
+) {
   if (typeof document === 'undefined') return;
   const banner = document.getElementById('rainfall-summary-banner');
   const textEl = document.getElementById('rainfall-banner-text');
@@ -4433,14 +4390,32 @@ export function updateRainfallSummaryBanner(rainfallData, fallbackSummary = null
   const radarCue = radarLive
     ? ` • Radar: ${escapeHTML(radarLive.coverage_label)} (${Math.round(radarLive.wet_pct)}%)`
     : '';
+  const forecastCueObj = formatOverviewForecastCue(forecastData, alertContext);
+  const forecastCue = forecastCueObj?.text
+    ? ` <span class="rainfall-forecast-inline ${escapeAttr(forecastCueObj.cls)}">· ${escapeHTML(forecastCueObj.text)}</span>`
+    : '';
   const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
   const sponge = formatOverviewSpongeMeta(sat);
   const spongeCue = sponge ? ` ${sponge.pillHtml}` : '';
   const mainHref = '/rainfall.html';
   const mainContent = meta.isAllStale
-    ? `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}`
-    : `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}`;
+    ? `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}${forecastCue}`
+    : `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}${forecastCue}`;
   textEl.innerHTML = `<a href="${mainHref}" class="rainfall-banner-main-link">${mainContent}</a>${spongeCue}`;
+
+  const bannerInner = document.getElementById('rainfall-banner-inner');
+  if (bannerInner && !bannerInner.dataset.rainTapBound) {
+    bannerInner.dataset.rainTapBound = 'true';
+    bannerInner.addEventListener('click', (evt) => {
+      const target = evt.target;
+      if (target && typeof target.closest === 'function' && target.closest('a, button, .sponge-inline-pill')) {
+        return;
+      }
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.href = mainHref;
+      }
+    });
+  }
 }
 
 if (typeof document !== 'undefined') {

@@ -38,6 +38,8 @@ import {
   getRainfallTelemetrySnapshot,
   getCatchmentSaturationSnapshot
 } from '../js/api/rainfall_ingest.js';
+import { getWeatherWarningsSnapshot } from '../js/api/weather_warnings_ingest.js';
+import { getForecastSnapshot } from '../js/api/forecast_ingest.js';
 import {
   parseEventsWindow,
   parseTrailWindow,
@@ -990,12 +992,20 @@ export function renderSummaryMarkdownWithDeps(stored, dbInstance, options = {}) 
 
   let soilCtx = { cosmos_uk: { sites: [] }, dorset_boreholes: { stations: [] } };
   let satCtx = { is_cold_start: true, window_days_available: 0, api_30_mm: 0 };
+  let weatherWarningsList = [];
+  let forecastSnapshot = null;
   if (dbInstance) {
     try {
       soilCtx = getSoilAndGroundwaterContext(dbInstance, { nowMs });
     } catch { /* fallback empty */ }
     try {
       satCtx = getCatchmentSaturationSnapshot(dbInstance, { nowMs, measures });
+    } catch { /* fallback empty */ }
+    try {
+      weatherWarningsList = getWeatherWarningsSnapshot(dbInstance, { nowMs })?.warnings || [];
+    } catch { /* fallback empty */ }
+    try {
+      forecastSnapshot = getForecastSnapshot(dbInstance, { nowMs });
     } catch { /* fallback empty */ }
   }
 
@@ -1021,6 +1031,8 @@ export function renderSummaryMarkdownWithDeps(stored, dbInstance, options = {}) 
     roadNetwork,
     soilContext: soilCtx,
     catchmentSaturation: satCtx,
+    weatherWarnings: weatherWarningsList,
+    forecast: forecastSnapshot,
     stillActiveCarryover: eventsView.still_active_carryover,
     openedInWindow: eventsView.opened_in_window,
     closedInWindow: eventsView.closed_in_window,

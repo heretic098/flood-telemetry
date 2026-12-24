@@ -40,7 +40,26 @@
             "encodingFormat": "text/markdown",
             "contentUrl": "https://floodtelemetry.uk/api/summary.md"
           }
-        ]
+        ],
+        "isBasedOn": {
+          "@type": "Dataset",
+          "name": "UK Met Office Weather DataHub (NSWWS Warnings & Site-Specific Global Spot 48h Forecast)",
+          "url": "https://datahub.metoffice.gov.uk/",
+          "license": "https://datahub.metoffice.gov.uk/terms-and-conditions",
+          "creditText": "Powered by Met Office data (Met Office Weather DataHub Terms)",
+          "distribution": [
+            {
+              "@type": "DataDownload",
+              "encodingFormat": "application/json",
+              "contentUrl": "https://floodtelemetry.uk/api/warnings/weather"
+            },
+            {
+              "@type": "DataDownload",
+              "encodingFormat": "application/json",
+              "contentUrl": "https://floodtelemetry.uk/api/forecast"
+            }
+          ]
+        }
       }
     ]
   }
@@ -134,6 +153,11 @@
       <!-- Populated dynamically by radar_grid.js -->
     </section>
 
+    <!-- 48-Hour Met Office Global Spot Catchment Forecast (Issue #83) -->
+    <div id="forecast-panel-root" class="forecast-panel-root">
+      <!-- Populated dynamically by rainfall.js via met_office_ui.js -->
+    </div>
+
     <!-- Basin Rainfall Summary & Upland vs. Lowland Breakdown -->
     <section id="rainfall-overview-container" class="rainfall-overview-section" aria-label="Basin Rainfall Summary and Upland vs. Lowland Breakdown">
       <!-- Populated dynamically by rainfall.js -->
@@ -165,7 +189,8 @@
       <p class="rainfall-explainer-attribution">
         EA rain gauges: Contains Environment Agency data &copy; Crown copyright and database right 2026, <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer">Open Government Licence v3.0 ↗</a>.
         Soil moisture &amp; groundwater context: UKCEH COSMOS-UK data &copy; UK Centre for Ecology and Hydrology (NERC NE/R016429/1 (UK-SCAPE), <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer">OGL v3.0 ↗</a>; <code>NWYKE</code> &amp; <code>SYDLG</code>; <code>TADHM</code> excluded; Last 10 days unchecked / subject to routine UKCEH weekly quality control checks) and EA Dorset chalk boreholes (<code>44239</code>, <code>44240</code>, <code>44237</code>, <code>44236</code>; Contains Environment Agency data &copy; Crown copyright and database right 2026, OGL v3.0).
-        Rain radar: Contains Met Office data &copy; British Crown copyright 2026, the Met Office, via <a href="https://registry.opendata.aws/met-office-uk-radar-observations/" target="_blank" rel="noopener noreferrer">AWS Open Data ↗</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0 ↗</a> (adapted outputs under CC BY-SA 4.0). See <a href="methodology.html">Methodology &amp; Sensor Physics →</a> for full provenance details.
+        Rain radar: Contains Met Office data &copy; British Crown copyright 2026, the Met Office, via <a href="https://registry.opendata.aws/met-office-uk-radar-observations/" target="_blank" rel="noopener noreferrer">AWS Open Data ↗</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0 ↗</a> (adapted outputs under CC BY-SA 4.0).
+        Weather warnings &amp; 48h forecast: Powered by Met Office data (Met Office Weather DataHub Terms — NSWWS Warnings v1.1 &amp; 16-Point Site-Specific Global Spot, stored separately from OGL v3.0 gauges and CC BY-SA 4.0 radar). See <a href="methodology.html">Methodology &amp; Sensor Physics →</a> for full provenance details.
       </p>
     </section>
 
@@ -186,6 +211,27 @@
     </section>
 
   </main>
+
+  <!-- Met Office Weather Warnings Briefing Modal Drawer [Issue #83] -->
+  <dialog class="sys-health-backdrop met-office-warnings-dialog" id="met-office-warnings-dialog" aria-labelledby="met-office-warnings-modal-title" aria-modal="true">
+    <div class="sys-health-drawer met-office-warnings-drawer">
+      <div class="drawer-header">
+        <div>
+          <h3 id="met-office-warnings-modal-title">Met Office Weather Warnings</h3>
+          <p class="drawer-subtitle">Weather warning only — separate from official Environment Agency Flood Warnings</p>
+        </div>
+        <button type="button" class="close-drawer-btn" id="met-office-warnings-close" aria-label="Close Met Office weather warnings">✕</button>
+      </div>
+
+      <div id="met-office-warnings-modal-body" class="met-office-warnings-modal-body" aria-live="polite">
+        <p class="mo-dialog-empty">Loading Met Office weather warnings...</p>
+      </div>
+
+      <div class="drawer-footer-note">
+        <p>Powered by Met Office data (Met Office Weather DataHub Terms — segregated from Environment Agency OGL v3.0 flood warnings and CC BY-SA 4.0 radar).</p>
+      </div>
+    </div>
+  </dialog>
 
   <!-- INCLUDE: footer -->
 

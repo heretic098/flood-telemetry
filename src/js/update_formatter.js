@@ -760,9 +760,61 @@ export function formatPatchUpdateText(options = {}) {
   }
 
   lines.push(`• Rain (24h, EA gauges): ${rainfallDigest.text}`);
+
+  // Optional Met Office Weather Warnings & 48h Forecast lines (strictly attributed when included)
+  let includedMetOfficeData = false;
+  const rawWeatherWarnings = Array.isArray(options.weatherWarnings) ? options.weatherWarnings : [];
+  const urgentWeatherWarnings = rawWeatherWarnings.filter((w) => {
+    if (!w || (w.warning_status && w.warning_status !== 'ACTIVE')) return false;
+    const lvl = String(w.warning_level || '').toUpperCase();
+    const isUrgentLvl = lvl === 'AMBER' || lvl === 'RED';
+    const isActiveOrImminent = w.temporal_status === 'ACTIVE_NOW' ||
+      (typeof w.starts_in_hours === 'number' && w.starts_in_hours < 24);
+    return isUrgentLvl && isActiveOrImminent;
+  });
+  for (const w of urgentWeatherWarnings.slice(0, 2)) {
+    const lvl = String(w.warning_level || '').toUpperCase() === 'RED' ? 'Red' : 'Amber';
+    const hazards = Array.isArray(w.hazards) && w.hazards.length > 0 ? w.hazards.join(' & ') : 'Weather';
+    const timing = w.temporal_status === 'ACTIVE_NOW'
+      ? `Active Now until ${formatUkShortDateTime(w.valid_to)}`
+      : `Starts ${formatUkShortDateTime(w.valid_from)}`;
+    lines.push(`• Met Office ${lvl} Warning (${hazards}): ${timing}.`);
+    includedMetOfficeData = true;
+  }
+
+  const forecast = options.forecast;
+  if (forecast && forecast.status !== 'unavailable' && !forecast.stale && forecast.basin) {
+    const isPartial = Boolean(forecast.partial || forecast.partial_48h);
+    const zoneObjs = forecast.zones && typeof forecast.zones === 'object' ? Object.values(forecast.zones) : [];
+    const maxZoneMean = zoneObjs.reduce((mx, z) => {
+      const m = isPartial ? z?.next_24h_mm?.mean : z?.next_48h_mm?.mean;
+      return (typeof m === 'number' && Number.isFinite(m) && m > mx) ? m : mx;
+    }, typeof (isPartial ? forecast.basin?.next_24h_mm?.mean : forecast.basin?.next_48h_mm?.mean) === 'number'
+      ? (isPartial ? forecast.basin.next_24h_mm.mean : forecast.basin.next_48h_mm.mean)
+      : 0);
+    const mean24 = forecast.basin?.next_24h_mm?.mean;
+    const hasActiveContext = scopedWarnings.length > 0 || /(OVERTOPPING|NEAR_CREST|IMPASSABLE|ENCROACHING|MOBILE_|DUTY|ALERT)/i.test(keyAssetsSummary);
+
+    if (maxZoneMean >= 15) {
+      const bucket = isPartial ? forecast.basin.next_24h_mm : forecast.basin.next_48h_mm;
+      const lo = Math.round(Math.max(0, bucket?.min ?? bucket?.mean ?? 0));
+      const hi = Math.round(Math.max(lo, bucket?.max ?? bucket?.mean ?? lo));
+      const rangeStr = hi < 1 ? '< 1 mm' : (lo === hi ? `${hi} mm` : `${lo}–${hi} mm`);
+      const horizonLabel = isPartial ? '24h rain forecast (48h delayed)' : '48h rain forecast';
+      lines.push(`• ${horizonLabel}: ${rangeStr} across Somerset (weather guidance only).`);
+      includedMetOfficeData = true;
+    } else if (typeof mean24 === 'number' && Number.isFinite(mean24) && mean24 < 2.0 && hasActiveContext) {
+      lines.push('• Forecast: Dry ahead (< 2 mm), but existing upland water is still moving downstream.');
+      includedMetOfficeData = true;
+    }
+  }
+
   lines.push('Note: Stage-inferred statuses & third-party telemetry; informational only — no legal responsibility or duty of care is assumed. Not a flood forecast, weather warning, or official road closure. Never drive through floodwater.');
   lines.push('Official info: check-for-flooding.service.gov.uk | Floodline 0345 988 1188 | Road closures: travelsomerset.co.uk');
   lines.push('Attribution: Contains Environment Agency data © Crown copyright and database right 2026 (Open Government Licence v3.0).');
+  if (includedMetOfficeData) {
+    lines.push('Powered by Met Office data.');
+  }
 
   const baseUrl = String(options.baseUrl || 'https://floodtelemetry.uk').replace(/\/+$/, '');
   const queryParams = [];
@@ -969,6 +1021,43 @@ export function buildMarkdownSummary(options = {}) {
     whatChangedBody = sections.join('\n');
   }
 
+  const weatherWarningsList = Array.isArray(options.weatherWarnings)
+    ? options.weatherWarnings.filter((w) => w && w.warning_status === 'ACTIVE' && (w.temporal_status === 'ACTIVE_NOW' || w.temporal_status === 'UPCOMING'))
+    : [];
+  const forecastObj = options.forecast && typeof options.forecast === 'object' ? options.forecast : null;
+  const fmtRange = (triplet) => {
+    if (!triplet || typeof triplet !== 'object') return 'N/A';
+    const lo = Math.max(0, triplet.min ?? triplet.mean ?? 0);
+    const hi = Math.max(lo, triplet.max ?? triplet.mean ?? lo);
+    if (hi < 1) return '< 1 mm';
+    const loR = Math.round(lo);
+    const hiR = Math.round(hi);
+    return loR === hiR ? `${hiR} mm` : `${loR}–${hiR} mm`;
+  };
+  const moWarningLines = weatherWarningsList.length > 0
+    ? weatherWarningsList.map((w) => {
+        const lvl = w.warning_level || 'YELLOW';
+        const haz = Array.isArray(w.hazards) && w.hazards.length ? w.hazards.join(' & ') : 'Weather';
+        const timing = w.temporal_status === 'ACTIVE_NOW'
+          ? `Active Now until ${formatUtcShortDateTime(w.valid_to)}`
+          : `Upcoming from ${formatUtcShortDateTime(w.valid_from)}`;
+        return `- **${lvl} ${haz}:** ${timing} (Impact: ${w.impact || 'N/A'}, Likelihood: ${w.likelihood || 'N/A'})`;
+      }).join('\n')
+    : '- No active or upcoming Met Office weather warnings intersecting Somerset.';
+  let moForecastLine = '- **48h Rainfall Forecast:** Unavailable (live EA gauges remain active).';
+  if (forecastObj && forecastObj.status !== 'unavailable' && forecastObj.basin) {
+    const isPartial = Boolean(forecastObj.partial || forecastObj.partial_48h);
+    const label = isPartial ? 'Next 24h (48h delayed)' : 'Next 48h';
+    const val = isPartial
+      ? fmtRange(forecastObj.basin.next_24h_mm)
+      : fmtRange(forecastObj.basin.next_48h_mm);
+    const stalePrefix = forecastObj.stale ? 'cached / stale — ' : '';
+    const runTag = forecastObj.model_run_time
+      ? ` *(${stalePrefix}model run ${formatUtcShortDateTime(forecastObj.model_run_time)})*`
+      : (forecastObj.stale ? ' *(cached / stale)*' : '');
+    moForecastLine = `- **${label} Rainfall Forecast (16 Somerset points):** ${val}${runTag}`;
+  }
+
   return `# Somerset Levels & Moors Flood Telemetry — Live Situation Report
 
 > Generated: ${nowIso} | DB Synced: ${dbSyncedAt} | Latest EA Reading: ${latestEaReadingAt} | Scope: ${scope.label} (${windowHeading})
@@ -1018,6 +1107,11 @@ ${roadRows}
 - *EA Boreholes & Telemetry Attribution:* Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0) under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
 ${cosmosSummaryLines}
 ${boreholeSummaryLines}
+
+## Met Office Weather Warnings & 48h Forecast (DataHub Terms)
+${moWarningLines}
+${moForecastLine}
+- *Attribution & Boundary:* Powered by Met Office data (Met Office Weather DataHub Terms — segregated from OGL v3.0 EA telemetry and CC BY-SA 4.0 radar). Weather guidance only; not river level predictions or official Environment Agency flood warnings.
 
 ## Official Authorities & Emergency Information
 - Travel Somerset Road Closures & Live Traffic: https://www.travelsomerset.co.uk

@@ -27,6 +27,7 @@ import {
   getActiveEAWarningStatesMap
 } from '../../js/ea_warning_manager.js';
 import { getWeatherWarningsSnapshot } from '../../js/api/weather_warnings_ingest.js';
+import { getForecastSnapshot } from '../../js/api/forecast_ingest.js';
 import { parseSummaryWindow } from '../../js/time_window.js';
 import { normalizeToIsoString } from '../telemetry_service.js';
 import {
@@ -72,6 +73,10 @@ export function createEventsRouteHandler({
         const activeEvents = getActiveTelemetryEvents(db, nowMs);
         const eaWarningStates = getActiveEAWarningStatesMap(db);
         const roadNetwork = evaluateRoadNetwork(stored?.measures || {}, activeEvents, { nowMs, eaWarnings: eaWarningStates });
+        let weatherWarningsSnapshot = null;
+        let forecastSnapshot = null;
+        try { weatherWarningsSnapshot = getWeatherWarningsSnapshot(db, { nowMs }); } catch { /* degrade */ }
+        try { forecastSnapshot = getForecastSnapshot(db, { nowMs }); } catch { /* degrade */ }
         const updateText = formatPatchUpdateText({
           nowMs,
           generatedAt: nowMs,
@@ -82,6 +87,8 @@ export function createEventsRouteHandler({
           catchmentId,
           measures: stored?.measures || {},
           eaWarnings,
+          weatherWarnings: weatherWarningsSnapshot?.warnings || [],
+          forecast: forecastSnapshot,
           roads: roadNetwork.corridors_list || [],
           changedInWindow: eventsView.changed_in_window,
           openedInWindow: eventsView.opened_in_window,

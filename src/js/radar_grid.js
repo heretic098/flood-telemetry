@@ -85,6 +85,7 @@ const state = {
   pinnedSoakTier: null, // 0..4 | null
   replayTimer: null,
   replayIndex: null, // null = Live, integer = frame index in replay_frames_24h
+  lastForecastData: null,
   lastPayload: null,
   activeZone: 'all'
 };
@@ -103,6 +104,7 @@ export function resetRadarGridStateForTests() {
   state.pinnedSoakTier = null;
   state.replayIndex = null;
   state.lastPayload = null;
+  state.lastForecastData = null;
   state.activeZone = 'all';
 }
 
@@ -430,16 +432,82 @@ function buildCatchmentCardsHtml(payload, activeZone, activeFrame = null, isPast
 }
 
 /**
- * Renders Section 2: Rainfall Over Time dual-strip (Radar coverage + EA gauge mean)
- * with a subtle "Now" right-edge seam marker for future forecasts.
+ * Builds the Option 3 Forecast +48h track HTML (right of the blue NOW divider on 24h view).
+ * Refined Ghost Column (`#A78BFA` ~30% opacity from min->max + `#F0ABFC` top cap at max)
+ * renders strictly ONLY when `point_count >= 2 && (max - min) >= 0.1` mm/h.
+ * Uses `pt.mean_mm` (1-hour accumulation, equivalent to 1h mean mm/h) first so `min <= avg <= max`
+ * always holds consistently against `min_mm` and `max_mm`.
  */
-function buildRainfallTimelineHtml(payload, activeZone) {
+export function buildForecastTimelineColumns(series, maxRateScale, period) {
+  if (!Array.isArray(series) || series.length === 0) return '';
+  const scaleMax = Math.max(0.5, maxRateScale);
+  const capped = series.slice(0, 48);
+  const colsHtml = capped.map((pt, idx) => {
+    const hasMeanMm = typeof pt?.mean_mm === 'number' && Number.isFinite(pt.mean_mm);
+    const meanVal = hasMeanMm
+      ? Math.max(0, pt.mean_mm)
+      : (typeof pt?.mean_rate_mm_hr === 'number' && Number.isFinite(pt.mean_rate_mm_hr) ? Math.max(0, pt.mean_rate_mm_hr) : 0);
+    const minVal = hasMeanMm && typeof pt?.min_mm === 'number' && Number.isFinite(pt.min_mm)
+      ? Math.max(0, pt.min_mm)
+      : meanVal;
+    const maxVal = hasMeanMm && typeof pt?.max_mm === 'number' && Number.isFinite(pt.max_mm)
+      ? Math.max(minVal, pt.max_mm)
+      : meanVal;
+    const ptCount = Number(pt?.point_count) || 0;
+    const probPct = typeof pt?.max_prob_pct === 'number' && Number.isFinite(pt.max_prob_pct)
+      ? Math.round(pt.max_prob_pct)
+      : null;
+
+    const meanPct = Math.max(meanVal > 0 ? 6 : 3, Math.min(100, Math.round((meanVal / scaleMax) * 100)));
+    const showGhost = hasMeanMm && ptCount >= 2 && (maxVal - minVal) >= 0.1;
+    const minPct = Math.max(0, Math.min(100, Math.round((minVal / scaleMax) * 100)));
+    const maxPct = Math.max(minPct + 2, Math.min(100, Math.round((maxVal / scaleMax) * 100)));
+    const ghostHeightPct = Math.max(2, maxPct - minPct);
+    const tsLabel = formatFrameTimestamp(pt.timestamp, period);
+    const rangeTxt = showGhost
+      ? `Range across ${ptCount} points: ${minVal.toFixed(1)}–${maxVal.toFixed(1)} mm/h`
+      : '';
+    const probTxt = probPct !== null ? `${probPct}% chance` : '';
+    const aria = [
+      `${tsLabel} UTC forecast`,
+      `avg ${meanVal.toFixed(1)} mm/h`,
+      rangeTxt,
+      probTxt
+    ].filter(Boolean).join(', ');
+
+    const ghostHtml = showGhost
+      ? `<span class="forecast-ghost-col" style="bottom:${minPct}%;height:${ghostHeightPct}%;" aria-hidden="true"><span class="forecast-ghost-cap"></span></span>`
+      : '';
+
+    return `<button type="button" class="timeline-bar-col is-forecast" data-ts="${escapeHtml(pt.timestamp)}" data-lead-h="${idx + 1}" data-avg="${meanVal.toFixed(1)}" data-min="${minVal.toFixed(1)}" data-max="${maxVal.toFixed(1)}" data-pt-count="${ptCount}" data-has-ghost="${showGhost ? 'true' : 'false'}" data-prob="${probPct !== null ? probPct : ''}" aria-label="${escapeHtml(aria)}">${ghostHtml}<span class="timeline-forecast-bar" style="height:${meanPct}%;"></span></button>`;
+  }).join('');
+
+  const spacerCount = Math.max(0, 48 - capped.length);
+  const spacersHtml = spacerCount > 0
+    ? '<span class="timeline-bar-col is-forecast-spacer" aria-hidden="true"></span>'.repeat(spacerCount)
+    : '';
+  return colsHtml + spacersHtml;
+}
+
+/**
+ * Renders Section 2: Rainfall Over Time dual-strip (Radar coverage + EA gauge mean)
+ * with continuous `-24h -> NOW -> +48h` Met Office forecast bridge on live `24h` view.
+ */
+function buildRainfallTimelineHtml(payload, activeZone, forecastData = null) {
   const radar = payload.radar;
   const radarLive = radar && !radar.is_stale;
   const zoneIds = activeZone === 'all' ? ZONE_ORDER : [activeZone];
   const scopeLabel = activeZone === 'all'
     ? 'All Somerset (14 gauges)'
     : `${RAINFALL_CATCHMENT_ZONES[activeZone]?.pill_label || activeZone}`;
+
+  const forecastSeriesSrc = (payload.period === '24h' && forecastData && forecastData.status !== 'unavailable')
+    ? (activeZone !== 'all' && forecastData.zones?.[activeZone]?.hourly_series
+      ? forecastData.zones[activeZone].hourly_series
+      : forecastData.basin?.hourly_series)
+    : null;
+  const hasForecastTrack = Array.isArray(forecastSeriesSrc) && forecastSeriesSrc.length > 0;
+  const forecastSeries = hasForecastTrack ? forecastSeriesSrc.slice(0, 48) : [];
 
   // Build EA gauge mean buckets from active stations in scope
   const scopedStations = (payload.stations || []).filter(
@@ -466,6 +534,20 @@ function buildRainfallTimelineHtml(payload, activeZone) {
     }));
 
   const maxEaMm = Math.max(0.5, ...eaBuckets.map((b) => b.mean_mm));
+  const rateScaleFactor = 60 / Math.max(15, payload.bucket_minutes || 15);
+  const maxObservedRate = Math.max(0.5, ...eaBuckets.map((b) => b.mean_mm * rateScaleFactor));
+  const maxForecastRate = hasForecastTrack
+    ? Math.max(
+        0.5,
+        ...forecastSeries.map((pt) => {
+          const avg = typeof pt?.mean_mm === 'number' && Number.isFinite(pt.mean_mm)
+            ? pt.mean_mm
+            : Number(pt?.mean_rate_mm_hr || 0);
+          return Math.max(avg, Number(pt?.max_mm || 0));
+        })
+      )
+    : 0.5;
+  const sharedRateMax = Math.max(maxObservedRate, maxForecastRate, 0.5);
 
   // Build radar coverage strip aligned by timestamp
   let radarStripHtml = '';
@@ -498,7 +580,25 @@ function buildRainfallTimelineHtml(payload, activeZone) {
         return `<button type="button" class="timeline-bar-col" data-ts="${escapeHtml(b.timestamp)}" data-idx="${idx}" data-wet="${wetPct.toFixed(0)}" data-rate="${avgRate.toFixed(1)}" data-peak="${b.peakMax.toFixed(1)}" aria-label="${formatFrameTimestamp(b.timestamp, payload.period)} UTC: ${wetPct.toFixed(0)}% wet, avg ${avgRate.toFixed(1)} mm/h"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
       }).join('');
 
-      radarStripHtml = `
+      radarStripHtml = hasForecastTrack
+        ? `
+        <div class="timeline-strip-row">
+          <div class="timeline-strip-label">
+            <span>Radar coverage (%)</span>
+            <small>Hover or tap bars to replay map ↑</small>
+          </div>
+          <div class="timeline-continuous-wrap is-radar-paired">
+            <div class="timeline-bars-track timeline-past-track" id="radar-timeline-track">
+              ${bars}
+            </div>
+            <div class="timeline-now-seam is-paired-seam" aria-hidden="true"></div>
+            <div class="timeline-observed-only-slot" aria-hidden="true">
+              <span>Radar is past-only (no forecast radar)</span>
+            </div>
+          </div>
+        </div>
+        `
+        : `
         <div class="timeline-strip-row">
           <div class="timeline-strip-label">
             <span>Radar coverage (%)</span>
@@ -509,45 +609,90 @@ function buildRainfallTimelineHtml(payload, activeZone) {
             <div class="timeline-now-marker" title="Now (latest observation)"><span>Now</span></div>
           </div>
         </div>
-      `;
+        `;
     }
   }
 
   const eaBars = eaBuckets.length > 0
     ? eaBuckets.map((b) => {
-      const hPct = Math.max(b.mean_mm > 0 ? 10 : 4, Math.round((b.mean_mm / maxEaMm) * 100));
-      const rateApprox = b.mean_mm * (60 / Math.max(15, payload.bucket_minutes || 15));
+      const rateApprox = b.mean_mm * rateScaleFactor;
+      const denom = hasForecastTrack ? sharedRateMax : maxEaMm;
+      const valForHeight = hasForecastTrack ? rateApprox : b.mean_mm;
+      const hPct = Math.max(valForHeight > 0 ? 10 : 4, Math.min(100, Math.round((valForHeight / denom) * 100)));
       const tier = classifyRateTier(rateApprox);
       const hex = RADAR_RATE_PALETTE[tier].hex;
       return `<button type="button" class="timeline-bar-col is-ea" data-ts="${escapeHtml(b.timestamp)}" data-mm="${b.mean_mm.toFixed(2)}" aria-label="${formatFrameTimestamp(b.timestamp, payload.period)} UTC: ${b.mean_mm.toFixed(2)} mm"><span class="timeline-bar-fill" style="height:${hPct}%;background:${hex};"></span></button>`;
     }).join('')
     : '<p class="timeline-empty-note">No recent EA gauge readings in this window.</p>';
 
+  const nowChipText = hasForecastTrack
+    ? 'Past 24h observed · Next 48h forecast'
+    : 'Observations up to Now';
+  const subtitleText = hasForecastTrack
+    ? 'Observed Past 24h (EA gauges & 1 km radar) bridged continuously with Met Office 48h forecast.'
+    : 'Synchronised Met Office radar coverage and Environment Agency rain gauge averages.';
+
+  const eaTrackHtml = hasForecastTrack
+    ? `
+      <div class="timeline-continuous-wrap">
+        <div class="timeline-bars-track timeline-past-track" id="ea-timeline-track">
+          ${eaBars}
+        </div>
+        <div class="timeline-now-seam" aria-hidden="true"><span>NOW</span></div>
+        <div class="timeline-bars-track timeline-forecast-track" id="forecast-timeline-track">
+          ${buildForecastTimelineColumns(forecastSeries, sharedRateMax, payload.period)}
+        </div>
+      </div>
+      <div class="timeline-continuous-axis" aria-hidden="true">
+        <span class="t-axis-obs">
+          <span class="t-tick-start">-24h</span>
+          <span class="t-tick-mid">-12h</span>
+        </span>
+        <span class="t-axis-now">NOW</span>
+        <span class="t-axis-fc">
+          <span class="t-tick-6h">+6h</span>
+          <span class="t-tick-24h">+24h</span>
+          <span class="t-tick-48h">+48h</span>
+        </span>
+      </div>
+      <div class="timeline-continuous-legend">
+        <span class="timeline-leg-item"><i class="t-leg-swatch is-solid"></i>Past 24h measured (solid)</span>
+        <span class="timeline-leg-item"><i class="t-leg-swatch is-hatched"></i>Next 48h forecast (hatched)</span>
+        <span class="timeline-leg-item"><i class="t-leg-swatch is-ghost"></i>Min–max spread across catchment (cap = wettest point)</span>
+        <span class="timeline-leg-attr">Powered by Met Office data</span>
+      </div>
+    `
+    : `
+      <div class="timeline-bars-track" id="ea-timeline-track">
+        ${eaBars}
+        <div class="timeline-now-marker" title="Now (latest observation)"><span>Now</span></div>
+      </div>
+    `;
+
   return `
     <section class="radar-panel-card radar-timeline-section" id="radar-timeline-section" aria-label="Rainfall over time">
         <div class="radar-section-head">
         <div>
           <h2 class="radar-section-title">Rainfall over time — ${escapeHtml(scopeLabel)}</h2>
-          <p class="radar-section-subtitle">Synchronised Met Office radar coverage and Environment Agency rain gauge averages.</p>
+          <p class="radar-section-subtitle">${escapeHtml(subtitleText)}</p>
         </div>
         <div class="timeline-head-chips">
           ${radarLive ? '<span class="timeline-scrub-hint-pill" aria-hidden="true">↔ Hover or tap bars to replay map ↑</span>' : ''}
-          <span class="timeline-now-chip">Observations up to Now</span>
+          <span class="timeline-now-chip">${escapeHtml(nowChipText)}</span>
         </div>
       </div>
       ${radarStripHtml}
       <div class="timeline-strip-row">
         <div class="timeline-strip-label">
-          <span>EA rain gauges (mm)</span>
-          <small>Bucket: ${escapeHtml(payload.bucket_label || '15m')}</small>
+          <span>${hasForecastTrack ? 'Past 24h / +48h' : 'EA rain gauges (mm)'}</span>
+          <small>${hasForecastTrack ? 'Observed mm vs. forecast mm/h' : `Bucket: ${escapeHtml(payload.bucket_label || '15m')}`}</small>
         </div>
-        <div class="timeline-bars-track" id="ea-timeline-track">
-          ${eaBars}
-          <div class="timeline-now-marker" title="Now (latest observation)"><span>Now</span></div>
+        <div class="timeline-strip-content">
+          ${eaTrackHtml}
         </div>
       </div>
       <div class="radar-readout-bar" id="timeline-readout-bar" role="status" aria-live="polite">
-        Hover or tap any time bar above to inspect radar coverage and replay the 1 km grid.
+        ${hasForecastTrack ? 'Hover or tap any observed bar to replay the 1 km grid, or any forecast bar to inspect the +48h range and rain chance.' : 'Hover or tap any time bar above to inspect radar coverage and replay the 1 km grid.'}
       </div>
     </section>
   `;
@@ -1063,12 +1208,16 @@ function buildRainfallHistoryHtml(payload, activeZone) {
  * @param {string} [activeZone='all']
  * @param {(zoneId: string) => void} [onSelectZone]
  */
-export function renderSpatialRadarSections(payload, activeZone = 'all', onSelectZone = null) {
+export function renderSpatialRadarSections(payload, activeZone = 'all', onSelectZone = null, forecastData = undefined) {
   const root = document.getElementById('radar-spatial-root');
   if (!root || !payload) return;
 
   state.lastPayload = payload;
   state.activeZone = activeZone || 'all';
+  if (forecastData !== undefined) {
+    state.lastForecastData = forecastData;
+  }
+  const effectiveForecast = state.lastForecastData;
 
   const radar = payload.radar;
   const radarLive = Boolean(radar && !radar.is_stale && radar.latest_frame);
@@ -1158,7 +1307,7 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
       </div>
     </section>
 
-    ${buildRainfallTimelineHtml(payload, state.activeZone)}
+    ${buildRainfallTimelineHtml(payload, state.activeZone, effectiveForecast)}
     ${buildRainfallHistoryHtml(payload, state.activeZone)}
   `;
 
@@ -1385,11 +1534,21 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
   let activeRadarBarEl = null;
   let activeEaBarEl = null;
 
+  const forecastTrack = root.querySelector('#forecast-timeline-track');
+
+  const clearForecastActive = () => {
+    if (!forecastTrack) return;
+    forecastTrack.querySelectorAll('.timeline-bar-col.is-forecast.is-active').forEach((b) => {
+      b.classList.remove('is-active');
+    });
+  };
+
   const clearScrubHighlights = () => {
     if (activeRadarBarEl) activeRadarBarEl.classList.remove('is-scrub-active');
     if (activeEaBarEl) activeEaBarEl.classList.remove('is-scrub-active');
     activeRadarBarEl = null;
     activeEaBarEl = null;
+    clearForecastActive();
     if (gridCard) gridCard.classList.remove('is-timeline-scrubbing');
   };
 
@@ -1473,6 +1632,45 @@ function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZon
 
   bindTrackBars(radarTrack);
   bindTrackBars(eaTrack);
+
+  // Bind hover/tap/focus tooltip for +48h forecast bars
+  if (forecastTrack && timelineReadout) {
+    forecastTrack.querySelectorAll('.timeline-bar-col.is-forecast').forEach((bar) => {
+      const showForecastTip = () => {
+        if (!pinnedBarTs) {
+          if (activeRadarBarEl) activeRadarBarEl.classList.remove('is-scrub-active');
+          if (activeEaBarEl) activeEaBarEl.classList.remove('is-scrub-active');
+          activeRadarBarEl = null;
+          activeEaBarEl = null;
+          if (gridCard) gridCard.classList.remove('is-timeline-scrubbing');
+        }
+        forecastTrack.querySelectorAll('.timeline-bar-col.is-forecast').forEach((b) => b.classList.toggle('is-active', b === bar));
+        const tsTxt = formatFrameTimestamp(bar.dataset.ts, payload.period);
+        const avgTxt = bar.dataset.avg ?? '0.0';
+        const ptCount = Number(bar.dataset.ptCount) || 0;
+        const hasGhost = bar.dataset.hasGhost === 'true';
+        const prob = bar.dataset.prob;
+        const parts = [`${tsTxt} UTC (forecast +${bar.dataset.leadH}h): avg ${avgTxt} mm/h`];
+        if (hasGhost) {
+          parts.push(`Range across ${ptCount} points: ${bar.dataset.min}–${bar.dataset.max} mm/h`);
+        }
+        if (prob !== '' && prob !== undefined) {
+          parts.push(`Peak rain chance: ${prob}%`);
+        }
+        parts.push('Powered by Met Office data');
+        timelineReadout.textContent = parts.join(' • ');
+      };
+      bar.addEventListener('mouseenter', showForecastTip);
+      bar.addEventListener('focus', showForecastTip);
+      bar.addEventListener('click', showForecastTip);
+    });
+    forecastTrack.addEventListener('mouseleave', () => {
+      clearForecastActive();
+      if (!pinnedBarTs) {
+        timelineReadout.textContent = 'Hover or tap any time bar above to inspect radar coverage and replay the 1 km grid.';
+      }
+    });
+  }
 }
 
 function swapRadarGridFrameInPlace(root, payload, frame, isPast, onSelectZone = null) {

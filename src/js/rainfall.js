@@ -32,6 +32,12 @@ import { setupOfflineBanner as setupResilienceBanner } from './modules/network_r
 import { escapeHTML, escapeAttr, applyFreshnessPill } from './modules/dom_utils.js';
 import { renderHyetographSparkline, bindHyetographEvents } from './sparkline.js';
 import { renderSpatialRadarSections } from './radar_grid.js';
+import {
+  getRainfallBadgeMeta,
+  mountMetOfficeWarnings,
+  renderForecastPanelHtml
+} from './modules/met_office_ui.js';
+export { getRainfallBadgeMeta };
 
 const RAINFALL_ZONE_ORDER = RAINFALL_ZONE_DISPLAY_ORDER;
 const STATION_DISPLAY_RANK = new Map(RAINGAUGE_STATION_DISPLAY_ORDER.map((id, idx) => [id, idx]));
@@ -40,6 +46,9 @@ let currentZoneFilter = 'all';
 let currentPeriod = '24h';
 let latestRequestSeq = 0;
 let latestRainfallData = null;
+let latestWeatherWarningsData = null;
+let latestForecastData = null;
+let latestStatusData = null;
 let lastSuccessfulSyncTime = null;
 let isRefreshing = false;
 let activeHyetographTeardowns = [];
@@ -54,6 +63,9 @@ export function resetRainfallPageStateForTests() {
   currentPeriod = '24h';
   latestRequestSeq = 0;
   latestRainfallData = null;
+  latestWeatherWarningsData = null;
+  latestForecastData = null;
+  latestStatusData = null;
   lastSuccessfulSyncTime = null;
   isRefreshing = false;
 }
@@ -105,6 +117,45 @@ export async function fetchRainfallFromDB(period = currentPeriod) {
     }
   } catch (err) {
     console.warn(`[Rainfall View] Failed to fetch /api/rainfall?period=${normalizedPeriod}:`, err);
+  }
+  return null;
+}
+
+export async function fetchWeatherWarningsFromDB() {
+  try {
+    const res = await fetch('/api/warnings/weather');
+    if (res && res.ok) {
+      const data = await res.json();
+      if (data && data.status === 'ok') return data;
+    }
+  } catch (err) {
+    console.warn('[Rainfall View] Failed to fetch /api/warnings/weather:', err);
+  }
+  return null;
+}
+
+export async function fetchForecastFromDB() {
+  try {
+    const res = await fetch('/api/forecast');
+    if (res && res.ok) {
+      const data = await res.json();
+      if (data && typeof data.status === 'string') return data;
+    }
+  } catch (err) {
+    console.warn('[Rainfall View] Failed to fetch /api/forecast:', err);
+  }
+  return null;
+}
+
+export async function fetchStatusContextFromDB() {
+  try {
+    const res = await fetch('/api/status');
+    if (res && res.ok) {
+      const data = await res.json();
+      if (data && typeof data === 'object') return data;
+    }
+  } catch (err) {
+    console.warn('[Rainfall View] Failed to fetch /api/status for forecast alert context:', err);
   }
   return null;
 }
@@ -170,104 +221,6 @@ export function buildPillarAggregateSeries(stations, pillar) {
       cumulative_mm: runningCum
     };
   });
-}
-
-/**
- * Computes null-safe metadata, active/stale counts, and atmospheric palette tokens
- * for the rainfall status banner and overview KPI strip.
- *
- * @param {object|null|undefined} rainfallData
- * @param {object|null|undefined} [fallbackSummary=null]
- */
-export function getRainfallBadgeMeta(rainfallData, fallbackSummary = null) {
-  const summary = (rainfallData && rainfallData.rainfall_summary) || fallbackSummary || {};
-  const catchments = (rainfallData && rainfallData.catchments) || {};
-  const stations = Array.isArray(rainfallData?.stations) ? rainfallData.stations : [];
-
-  let totalStations = 0;
-  let activeStations = 0;
-  let hasStationCounts = false;
-
-  const zoneValues = Object.values(catchments);
-  if (zoneValues.length > 0) {
-    hasStationCounts = true;
-    for (const z of zoneValues) {
-      if (!z || typeof z !== 'object') continue;
-      totalStations += Number(z.station_count) || 0;
-      activeStations += Number(z.active_station_count) || 0;
-    }
-  } else if (stations.length > 0) {
-    hasStationCounts = true;
-    totalStations = stations.length;
-    activeStations = stations.filter(s => s && !s.is_stale && (s.valid_reading_count ?? 1) > 0).length;
-  } else {
-    totalStations = Object.keys(RAINGAUGE_REGISTRY).length;
-    activeStations = 0;
-  }
-
-  const staleStations = Math.max(0, totalStations - activeStations);
-  const basin1h = safeRainfallNumber(summary.basin_1h_mean_mm);
-  const basin6h = Math.max(basin1h, safeRainfallNumber(summary.basin_6h_mean_mm));
-  const basin24h = Math.max(basin6h, safeRainfallNumber(summary.basin_24h_mean_mm));
-  const basin48h = Math.max(basin24h, safeRainfallNumber(summary.basin_48h_mean_mm));
-
-  const hasSummaryData = Boolean(
-    summary &&
-    typeof summary === 'object' &&
-    (
-      (typeof summary.upland_peak_station === 'string' && summary.upland_peak_station.trim().length > 0) ||
-      (typeof summary.upland_peak_station_id === 'string' && summary.upland_peak_station_id.trim().length > 0) ||
-      basin1h > 0 ||
-      basin6h > 0 ||
-      basin24h > 0 ||
-      basin48h > 0 ||
-      (typeof summary.rate_category === 'string' && ['LIGHT', 'MODERATE', 'HEAVY', 'TORRENTIAL'].includes(summary.rate_category.toUpperCase()))
-    )
-  );
-
-  const isAllStale = hasStationCounts ? activeStations === 0 : !hasSummaryData;
-  const isSummaryOnly = !hasStationCounts && hasSummaryData;
-
-  if (isAllStale) {
-    return {
-      isAllStale: true,
-      isSummaryOnly: false,
-      totalStations,
-      activeStations: 0,
-      staleStations,
-      basin1h,
-      basin6h,
-      basin24h,
-      basin48h,
-      badgeClass: 'badge-precip-stale',
-      pillClass: 'precip-stale',
-      icon: '🕒',
-      label: 'AWAITING TBR',
-      headerSuffix: 'Awaiting Live TBR'
-    };
-  }
-
-  const tier = classifyRainfallIntensity(basin1h);
-  const icon = tier.code === 'TORRENTIAL'
-    ? '⛈️'
-    : (tier.code === 'HEAVY' || tier.code === 'MODERATE' ? '🌦️' : '🌧️');
-
-  return {
-    isAllStale: false,
-    isSummaryOnly,
-    totalStations,
-    activeStations: isSummaryOnly ? null : activeStations,
-    staleStations: isSummaryOnly ? null : staleStations,
-    basin1h,
-    basin6h,
-    basin24h,
-    basin48h,
-    badgeClass: tier.badge_class,
-    pillClass: `precip-${tier.code.toLowerCase()}`,
-    icon,
-    label: tier.code,
-    headerSuffix: tier.label
-  };
 }
 
 /**
@@ -862,7 +815,25 @@ function renderRainfallPageDom(rainfallData) {
     activeHyetographTeardowns.push(...overviewTeardowns);
   }
 
-  renderSpatialRadarSections(rainfallData, currentZoneFilter, setCatchmentZoneFilter);
+  renderSpatialRadarSections(rainfallData, currentZoneFilter, setCatchmentZoneFilter, latestForecastData);
+
+  mountMetOfficeWarnings(
+    document.getElementById('met-office-warnings-slot'),
+    document.getElementById('met-office-warnings-dialog'),
+    latestWeatherWarningsData,
+    { getLatestWarnings: () => latestWeatherWarningsData }
+  );
+
+  const forecastRoot = document.getElementById('forecast-panel-root');
+  if (forecastRoot) {
+    forecastRoot.innerHTML = renderForecastPanelHtml(latestForecastData, rainfallData, {
+      activeZone: currentZoneFilter,
+      eaActiveCount: latestStatusData?.ea_warnings?.active_count || 0,
+      eaWarnings: latestStatusData?.ea_warnings?.warnings || [],
+      activeEvents: latestStatusData?.active_events || [],
+      hasUpstreamPrecursor: Boolean(latestStatusData?.wave_lag?.active_transits?.length > 0)
+    });
+  }
 
   const stationsEl = document.getElementById('rainfall-stations-container');
   if (stationsEl) {
@@ -995,11 +966,25 @@ export async function refreshRainfallView(period = currentPeriod, options = {}) 
   if (refreshBtn) refreshBtn.setAttribute('aria-busy', 'true');
 
   try {
-    const fetched = await fetchRainfallFromDB(targetPeriod);
+    const [fetched, fetchedWarnings, fetchedForecast, fetchedStatus] = await Promise.all([
+      fetchRainfallFromDB(targetPeriod),
+      fetchWeatherWarningsFromDB(),
+      fetchForecastFromDB(),
+      fetchStatusContextFromDB()
+    ]);
     // Discard stale out-of-order responses when a newer period switch has already fired
     if (seq !== latestRequestSeq) return;
     if (fetched) {
       latestRainfallData = fetched;
+    }
+    if (fetchedWarnings) {
+      latestWeatherWarningsData = fetchedWarnings;
+    }
+    if (fetchedForecast) {
+      latestForecastData = fetchedForecast;
+    }
+    if (fetchedStatus) {
+      latestStatusData = fetchedStatus;
     }
     renderRainfallPageDom(latestRainfallData);
   } finally {

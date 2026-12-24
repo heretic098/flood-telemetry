@@ -4371,10 +4371,8 @@ svg.inspector-sparkline-svg {
 .rainfall-banner-main-link {
   color: inherit;
   text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
+  display: inline;
+  line-height: 1.35;
 }
 
 .rainfall-banner-main-link:hover {
@@ -10215,4 +10213,911 @@ a.sponge-inline-pill:hover {
   .rainfall-station-inspector-card.is-compact .rainfall-station-links {
     justify-content: flex-start;
   }
+}
+
+/* ============================================================================
+ * Stage 2 (v2.12.x, #83): Met Office Weather Warnings (Option 2 Adaptive Row),
+ * Compact Mobile Tap-Rows, Continuous -24h -> NOW -> +48h Timeline (Option 3
+ * Ghost Column), and 4-Zone 48h Forecast Panel
+ * ============================================================================ */
+
+/* Adaptive 3 -> 4 equal peer columns on desktop when Met Office warning active */
+.header-summary-row.has-met-office-warning {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 1025px) {
+  .header-summary-row.has-met-office-warning .road-banner-inner,
+  .header-summary-row.has-met-office-warning .ea-banner-inner,
+  .header-summary-row.has-met-office-warning .rainfall-banner-inner,
+  .header-summary-row.has-met-office-warning .met-office-banner {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.45rem;
+    height: 100%;
+    padding: 0.7rem 0.9rem;
+    text-align: left;
+  }
+
+  .header-summary-row.has-met-office-warning .road-banner-text,
+  .header-summary-row.has-met-office-warning .ea-banner-text,
+  .header-summary-row.has-met-office-warning .rainfall-banner-text,
+  .header-summary-row.has-met-office-warning .met-office-banner-body {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+  }
+
+  .header-summary-row.has-met-office-warning .road-banner-action,
+  .header-summary-row.has-met-office-warning .ea-banner-action,
+  .header-summary-row.has-met-office-warning .rainfall-banner-action,
+  .header-summary-row.has-met-office-warning .met-office-banner-action {
+    margin-top: auto;
+    align-self: flex-start;
+  }
+}
+
+.header-summary-row .met-office-warnings-slot {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+}
+
+.met-office-warnings-slot {
+  width: 100%;
+  margin: 0.45rem 0;
+}
+
+.met-office-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  transition: filter 0.15s ease, border-color 0.15s ease;
+}
+
+.met-office-banner:hover {
+  filter: brightness(1.12);
+}
+
+.met-office-banner:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Calm Yellow / >= 24h upcoming ("FYI only" — neutral dark card, muted yellow left accent) */
+.met-office-banner.is-yellow {
+  background: #161f33;
+  border: 1px solid #334155;
+  border-left: 4px solid #ca8a04;
+  color: #cbd5e1;
+}
+
+/* Active Amber / Red (< 24h or Active Now) */
+.met-office-banner.is-amber {
+  background: #2a1f0d;
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #f59e0b;
+  color: #fef3c7;
+}
+
+.met-office-banner.is-red {
+  background: #2d1219;
+  border: 1px solid #ef4444;
+  border-left: 4px solid #ef4444;
+  color: #fee2e2;
+}
+
+.met-office-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.met-office-banner-title {
+  font-weight: 600;
+  color: inherit;
+}
+
+.met-office-banner-meta {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.met-office-banner.is-amber .met-office-banner-meta {
+  color: #fde68a;
+}
+
+.met-office-banner.is-red .met-office-banner-meta {
+  color: #fecaca;
+}
+
+.met-office-banner-action {
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.met-office-banner-chevron {
+  display: none;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* Overview compact inline 48h forecast cue inside #rainfall-summary-banner */
+.rainfall-forecast-inline {
+  font-weight: 600;
+  color: #e0e7ff;
+  white-space: nowrap;
+}
+
+.rainfall-forecast-inline.is-partial {
+  color: #fde68a;
+}
+
+.rainfall-forecast-inline.is-unavailable,
+.rainfall-forecast-inline.is-stale {
+  color: #cbd5e1;
+}
+
+.rainfall-forecast-inline.is-dry-alert {
+  color: #7dd3fc;
+}
+
+/* Defensive Dunball weather advisory note (hidden unless surge_weather_risk === true) */
+.tide-weather-advisory-note {
+  margin-top: 0.45rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.4rem;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-left: 3px solid #f59e0b;
+  background: rgba(42, 31, 13, 0.65);
+  color: #fde68a;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+/* Tablet / stacked row */
+@media (max-width: 1024px) {
+  .header-summary-row.has-met-office-warning {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Compact mobile tap-rows (<= 640px): ~54px full-tile rows with chevron, saving ~200px scroll */
+@media (max-width: 640px) {
+  .header-summary-row {
+    gap: 0.45rem;
+  }
+
+  .header-summary-row .road-banner-inner,
+  .header-summary-row .ea-banner-inner,
+  .header-summary-row .rainfall-banner-inner,
+  .header-summary-row .met-office-banner {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 52px;
+    padding: 0.55rem 0.8rem;
+  }
+
+  .header-summary-row .road-banner-text,
+  .header-summary-row .ea-banner-text,
+  .header-summary-row .rainfall-banner-text,
+  .header-summary-row .met-office-banner-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .header-summary-row .road-banner-action,
+  .header-summary-row .ea-banner-action,
+  .header-summary-row .rainfall-banner-action,
+  .met-office-banner-action {
+    display: none;
+  }
+
+  .met-office-banner {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 52px;
+    padding: 0.55rem 0.8rem;
+  }
+
+  .met-office-banner-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .met-office-banner-chevron {
+    display: inline-block;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .header-summary-row .road-banner-inner::after,
+  .header-summary-row .ea-banner-inner::after,
+  .header-summary-row .rainfall-banner-inner::after {
+    content: '›';
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1;
+    margin-left: auto;
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+
+  .rainfall-forecast-inline {
+    white-space: normal;
+  }
+}
+
+/* Shared Met Office Warnings Dialog */
+.met-office-warnings-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.mo-warning-card {
+  padding: 1rem;
+  border-radius: 0.6rem;
+  background: #161f33;
+  border: 1px solid #334155;
+  border-left: 4px solid #ca8a04;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.mo-warning-card.is-amber {
+  background: #2a1f0d;
+  border-color: rgba(245, 158, 11, 0.55);
+  border-left-color: #f59e0b;
+}
+
+.mo-warning-card.is-red {
+  background: #2d1219;
+  border-color: rgba(239, 68, 68, 0.55);
+  border-left-color: #ef4444;
+}
+
+.mo-warning-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mo-warning-level-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: rgba(202, 138, 4, 0.14);
+  border: 1px solid #ca8a04;
+  color: #e2e8f0;
+}
+
+.mo-warning-level-pill.is-amber {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.mo-warning-level-pill.is-red {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+.mo-warning-temporal-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #475569;
+  color: #f8fafc;
+}
+
+.mo-warning-temporal-pill.is-active-now {
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+.mo-warning-valid {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.mo-warning-coverage,
+.mo-warning-matrix,
+.mo-warning-summary {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #f1f5f9;
+}
+
+.mo-warning-matrix-src {
+  color: #cbd5e1;
+  font-size: 0.8rem;
+}
+
+.mo-warning-ext-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  margin-top: 0.25rem;
+  border-radius: 0.5rem;
+  background: #0284c7;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.88rem;
+  text-decoration: none;
+}
+
+.mo-warning-ext-link:hover {
+  filter: brightness(1.12);
+}
+
+.mo-dialog-empty,
+.mo-dialog-attribution {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+/* Continuous -24h -> NOW -> +48h Timeline & Option 3 Refined Ghost Column */
+.timeline-strip-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.timeline-continuous-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 36fr) auto minmax(0, 64fr);
+  align-items: stretch;
+  gap: 0;
+  min-height: 76px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid #334155;
+  border-radius: 0.45rem;
+  padding: 0.65rem 0.45rem 0.35rem;
+  margin-top: 0.35rem;
+  box-sizing: border-box;
+}
+
+.timeline-past-track {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  padding: 0;
+  min-height: 64px;
+  gap: 1px;
+}
+
+.timeline-past-track .timeline-bar-col.is-ea {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+
+.timeline-now-seam {
+  width: 2px;
+  background: #38bdf8;
+  position: relative;
+  margin: 0 0.35rem;
+}
+
+.timeline-now-seam span {
+  position: absolute;
+  top: -0.95rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0c4a6e;
+  border: 1px solid #38bdf8;
+  color: #f8fafc;
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0.05rem 0.28rem;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.timeline-forecast-track {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  padding: 0;
+  min-height: 64px;
+  gap: 1px;
+}
+
+.timeline-bar-col.is-forecast {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 64px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-end;
+}
+
+@media (max-width: 640px) {
+  .timeline-past-track,
+  .timeline-forecast-track {
+    gap: 0;
+  }
+
+  .timeline-now-seam {
+    margin: 0 0.25rem;
+  }
+}
+
+.timeline-bar-col.is-forecast:focus-visible,
+.timeline-bar-col.is-forecast.is-active {
+  outline: 1px solid #f0abfc;
+  outline-offset: 1px;
+}
+
+.forecast-ghost-col {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(167, 139, 250, 0.30);
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+}
+
+.forecast-ghost-cap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #f0abfc;
+  border-radius: 2px 2px 0 0;
+}
+
+.timeline-forecast-bar {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  border: 1px solid var(--precip-2);
+  border-bottom: none;
+  border-radius: 2px 2px 0 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(99, 102, 241, 0.42),
+    rgba(99, 102, 241, 0.42) 3px,
+    rgba(167, 139, 250, 0.22) 3px,
+    rgba(167, 139, 250, 0.22) 6px
+  );
+  box-sizing: border-box;
+}
+
+.timeline-continuous-axis {
+  display: grid;
+  grid-template-columns: minmax(0, 36fr) auto minmax(0, 64fr);
+  align-items: center;
+  margin-top: 0.25rem;
+  font-size: 0.68rem;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-continuous-wrap.is-radar-paired {
+  min-height: 68px;
+  padding: 0.35rem 0.45rem;
+  margin-top: 0;
+}
+
+.timeline-now-seam.is-paired-seam {
+  opacity: 0.7;
+}
+
+.timeline-observed-only-slot {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.5rem;
+  border-radius: 0.3rem;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(30, 41, 59, 0.35),
+    rgba(30, 41, 59, 0.35) 4px,
+    rgba(15, 23, 42, 0.35) 4px,
+    rgba(15, 23, 42, 0.35) 8px
+  );
+  color: #94a3b8;
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.timeline-bar-col.is-forecast-spacer {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 64px;
+  pointer-events: none;
+}
+
+.timeline-continuous-axis .t-axis-obs {
+  position: relative;
+  min-width: 0;
+  height: 1rem;
+}
+
+.timeline-continuous-axis .t-axis-obs .t-tick-start {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.timeline-continuous-axis .t-axis-obs .t-tick-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.timeline-continuous-axis .t-axis-now {
+  color: #7dd3fc;
+  font-weight: 700;
+  padding: 0 0.25rem;
+  white-space: nowrap;
+}
+
+.timeline-continuous-axis .t-axis-fc {
+  position: relative;
+  min-width: 0;
+  height: 1rem;
+}
+
+.timeline-continuous-axis .t-axis-fc .t-tick-6h {
+  position: absolute;
+  left: 12.5%;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.timeline-continuous-axis .t-axis-fc .t-tick-24h {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.timeline-continuous-axis .t-axis-fc .t-tick-48h {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.timeline-continuous-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+  margin-top: 0.45rem;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+
+.timeline-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.t-leg-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+.t-leg-swatch.is-solid {
+  background: var(--precip-2);
+}
+
+.t-leg-swatch.is-hatched {
+  border: 1px solid var(--precip-2);
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(99, 102, 241, 0.5),
+    rgba(99, 102, 241, 0.5) 2px,
+    rgba(167, 139, 250, 0.2) 2px,
+    rgba(167, 139, 250, 0.2) 4px
+  );
+}
+
+.t-leg-swatch.is-ghost {
+  background: rgba(167, 139, 250, 0.32);
+  border-top: 2px solid #f0abfc;
+}
+
+.timeline-leg-attr {
+  margin-left: auto;
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+/* 4-Zone 48h Forecast Panel (rainfall.html) */
+.forecast-panel-section {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #334155;
+  border-radius: 0.75rem;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.forecast-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.forecast-panel-title {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #f8fafc;
+}
+
+.forecast-panel-subtitle {
+  margin: 0.2rem 0 0 0;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.forecast-attribution-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #475569;
+  color: #e0e7ff;
+  white-space: nowrap;
+}
+
+.forecast-status-notice {
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 0.85rem;
+  border: 1px solid #334155;
+  background: #161f33;
+  color: #f1f5f9;
+}
+
+.forecast-status-notice.is-partial {
+  background: #2a1f0d;
+  border-color: rgba(245, 158, 11, 0.55);
+  border-left: 4px solid #f59e0b;
+  color: #fde68a;
+}
+
+.forecast-status-notice.is-dry-alert {
+  background: rgba(12, 74, 110, 0.45);
+  border-color: rgba(56, 189, 248, 0.55);
+  border-left: 4px solid #38bdf8;
+  color: #e0f2fe;
+}
+
+.forecast-zones-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 767px) {
+  .forecast-zones-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .timeline-leg-attr {
+    margin-left: 0;
+  }
+
+  .forecast-attribution-chip {
+    white-space: normal;
+    max-width: 100%;
+    border-radius: 0.5rem;
+    line-height: 1.3;
+  }
+}
+
+.forecast-zone-card {
+  background: #0f172a;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 0.6rem;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.forecast-zone-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.forecast-zone-name {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #f8fafc;
+}
+
+.forecast-zone-pts {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.forecast-zone-hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.forecast-zone-hero {
+  font-size: 1.15rem;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-rev-note {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.forecast-rev-note.is-rev-up {
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.forecast-rev-note.is-rev-down {
+  color: #7dd3fc;
+}
+
+.forecast-horizons-strip {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid #334155;
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-zone-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.forecast-zone-stats strong {
+  color: #f8fafc;
+}
+
+.forecast-freeze-badge {
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.4rem;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(12, 74, 110, 0.35);
+  color: #e0f2fe;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.forecast-zone-antecedent {
+  margin: 0.1rem 0 0 0;
+  font-size: 0.76rem;
+  color: #94a3b8;
+}
+
+.forecast-caveats-details {
+  margin-top: 0.9rem;
+  border: 1px solid #334155;
+  border-radius: 0.5rem;
+  background: #161f33;
+}
+
+.forecast-caveats-summary {
+  padding: 0.65rem 0.9rem;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e0e7ff;
+  list-style: none;
+}
+
+.forecast-caveats-summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 0.5rem;
+  transition: transform 0.15s ease;
+}
+
+.forecast-caveats-details[open] .forecast-caveats-summary::before {
+  transform: rotate(90deg);
+}
+
+.forecast-caveats-body {
+  padding: 0 0.9rem 0.8rem 0.9rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.forecast-caveats-body p {
+  margin: 0 0 0.45rem 0;
+}
+
+.forecast-caveats-body p:last-child {
+  margin-bottom: 0;
 }
