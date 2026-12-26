@@ -82,6 +82,16 @@ export const topologyNodeSchema = object({
   crest_mAOD: optional(nullable(number())),
   sill_elevation_mAOD: optional(nullable(number())),
   ground_elevation_mAOD: optional(nullable(number())),
+  max_on_record_mAOD: optional(nullable(number())),
+  max_on_record_local_m: optional(nullable(number())),
+  max_on_record_at: optional(nullable(isoDate({ allowSqlite: true }))),
+  sensor_anomaly: optional(nullable(object({
+    station_id: string({ minLength: 1 }),
+    type: enumValues(['SENSOR_SLOPE_ANOMALY', 'SENSOR_STEP_RESET']),
+    pill_text: string({ minLength: 1 }),
+    headline: string({ minLength: 1 }),
+    message: string({ minLength: 1 })
+  }))),
   status: optional(string({ minLength: 1 })),
   status_code: optional(string({ minLength: 1 })),
   badge_class: optional(string({ minLength: 1 })),
@@ -109,6 +119,29 @@ export const apiTopologySchema = object({
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
   monks_clyse_headroom: optional(monksClyseHeadroomSchema),
+  sowy_corroboration: optional(nullable(object({
+    station_id: string({ minLength: 1 }),
+    station_name: string({ minLength: 1 }),
+    ea_gauged_value: nullable(number()),
+    unit: string({ minLength: 1 }),
+    is_fresh: boolean(),
+    is_corroborating_diversion: boolean()
+  }))),
+  sensor_integrity: optional(nullable(object({
+    anomalies: record(object({
+      station_id: string({ minLength: 1 }),
+      type: enumValues(['SENSOR_SLOPE_ANOMALY', 'SENSOR_STEP_RESET']),
+      pill_text: string({ minLength: 1 }),
+      headline: string({ minLength: 1 }),
+      message: string({ minLength: 1 })
+    })),
+    upstream_references: optional(record(object({
+      station_id: string({ minLength: 1 }),
+      name: string({ minLength: 1 }),
+      stage_mAOD: number(),
+      is_fresh: boolean()
+    })))
+  }))),
   wave_lag: waveLagFieldSchema,
   station_flatline_hours: optional(record(number({ min: 0 })))
 });

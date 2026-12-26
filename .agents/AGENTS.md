@@ -34,9 +34,10 @@ The platform is a community-driven flood telemetry tool coded by autonomous AI a
    - Inferred operational states (e.g. "Mobile Pumps Ordered") must be explicitly qualified: *"Inferred from moor water stage relative to the EA Somerset Levels Trigger Point Plan."*
 
 4. **[RULE-CALC-01] Strict Ban on Volumetric & Discharge Speculation (No Cumecs):**
-   - Environment Agency telemetry provides **water stage ($m$)**. It does **NOT** provide open-channel river rating curves ($Q(h)$), sluice gate apertures ($w$), or SCADA pump electrical run telemetry.
-   - Any attempt to calculate, integrate, or store volumetric discharge ($m^3/s$, cumecs, Megalitres/day, or volume $m^3$) as authoritative ground-truth or event triggers is **STRICTLY PROHIBITED**.
-   - All assets, event triggers, and alerts are governed strictly by **Water Stage ($mAOD$ / $m$ depth), Structural Clearance ($m$), Duration ($h$), and Normalized Entity States**.
+   - Environment Agency Flood Monitoring telemetry provides **water stage ($m$)**. It does **NOT** provide open-channel river rating curves ($Q(h)$), sluice gate apertures ($w$), or SCADA pump electrical run telemetry.
+   - Any attempt to **calculate, integrate, or speculate** volumetric discharge ($m^3/s$, cumecs, Megalitres/day, or volume $m^3$) from river stage is **STRICTLY PROHIBITED**.
+   - Direct third-party **EA Hydrology API gauged flow sensors** (e.g. `520618` Aller Drove Bridge, OGL v3.0, explicitly tagged `Unchecked`) are raw observational telemetry under `[RULE-SUB-01]` and may be ingested solely as downstream corroboration (never as stage-derived discharge, and stage CSV exports remain strictly cumec-free).
+   - All asset triggers and alerts remain governed by **Water Stage ($mAOD$ / $m$ depth), Structural Clearance ($m$), Duration ($h$), and Normalized Entity States** (with direct EA flow corroboration only when a co-located stage sensor is degraded).
 
 5. **[RULE-ENT-01] Canonical Tripartite Entity Invariant (Asset Type -> Asset Name -> Status):**
    $$\forall \text{ entity, UI component, database record, or event } E, \quad E \equiv \langle \text{asset\_type}, \text{asset\_name}, \text{status} \rangle$$

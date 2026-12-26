@@ -2580,6 +2580,80 @@ function inspectNode(nodeId, restoreFocus = false) {
 
   const provSection = document.getElementById('node-provenance-section');
   document.getElementById('node-dunball-provenance')?.remove();
+  document.getElementById('node-integrity-advisory')?.remove();
+  document.getElementById('node-all-time-peak')?.remove();
+  document.getElementById('node-sowy-corroboration')?.remove();
+  if (provSection) {
+    // #128 Sensor Integrity Advisory (plain-English resident copy)
+    const anomaly = node.sensor_anomaly || topologyData?.sensor_integrity?.anomalies?.[node.id] || null;
+    if (anomaly) {
+      const adv = document.createElement('div');
+      adv.id = 'node-integrity-advisory';
+      adv.className = 'sensor-integrity-advisory';
+      adv.setAttribute('role', 'status');
+      adv.innerHTML = `
+        <div class="sensor-integrity-advisory-title">⚠️ ${escapeHTML(anomaly.headline)}</div>
+        <p class="sensor-integrity-advisory-body">${escapeHTML(anomaly.message)}</p>
+      `;
+      provSection.prepend(adv);
+    }
+
+    // #129 EA Hydrology 520618 Sowy Flow & 52230 Langport Great Bow Reference
+    if (node.id === '52233' || node.id === '52234') {
+      const sc = topologyData?.sowy_corroboration || statusData?.sowy_corroboration || null;
+      const upRef = topologyData?.sensor_integrity?.upstream_references?.['52230']
+        || statusData?.sensor_integrity?.upstream_references?.['52230']
+        || null;
+      if ((sc && sc.is_fresh && typeof sc.ea_gauged_value === 'number') || upRef) {
+        const sowyBox = document.createElement('div');
+        sowyBox.id = 'node-sowy-corroboration';
+        sowyBox.className = 'all-time-peak-card';
+        const parts = [];
+        if (sc && sc.is_fresh && typeof sc.ea_gauged_value === 'number') {
+          const flowTone = sc.is_corroborating_diversion ? '#38bdf8' : '#cbd5e1';
+          parts.push(`
+            <div class="all-time-peak-label">SOWY FLOW · ALLER DROVE BRIDGE (EA 520618)</div>
+            <div class="all-time-peak-val"><span style="color:${flowTone};">${sc.ea_gauged_value.toFixed(1)} m³/s</span> <small style="color:#94a3b8; font-weight:400;">3.8 km downstream · ${escapeHTML(sc.quality || 'Unchecked')}</small></div>
+          `);
+        }
+        if (upRef && node.id === '52233') {
+          parts.push(`
+            <div class="all-time-peak-label" style="margin-top:0.45rem;">1 KM UPSTREAM REFERENCE (LANGPORT GREAT BOW · 52230)</div>
+            <div class="all-time-peak-sub">${upRef.stage_mAOD.toFixed(2)} mAOD</div>
+          `);
+        }
+        sowyBox.innerHTML = parts.join('');
+        provSection.appendChild(sowyBox);
+      }
+    }
+
+    // #112 All-Time Recorded Peak (EA stageScale.maxOnRecord)
+    const hasPeak = (typeof node.max_on_record_mAOD === 'number' || typeof node.max_on_record_local_m === 'number') && node.max_on_record_at;
+    if (hasPeak) {
+      const peakCard = document.createElement('div');
+      peakCard.id = 'node-all-time-peak';
+      peakCard.className = 'all-time-peak-card';
+      const isMaodPeak = typeof node.max_on_record_mAOD === 'number';
+      const peakValText = isMaodPeak
+        ? `${node.max_on_record_mAOD.toFixed(2)} mAOD`
+        : `${node.max_on_record_local_m.toFixed(2)} m (local depth)`;
+      const peakDt = new Date(node.max_on_record_at);
+      const peakDateText = Number.isFinite(peakDt.getTime())
+        ? peakDt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+        : String(node.max_on_record_at).slice(0, 10);
+      const marginLine = (isMaodPeak && typeof node.stage_mAOD === 'number')
+        ? (node.max_on_record_mAOD >= node.stage_mAOD
+          ? `Currently ${(node.max_on_record_mAOD - node.stage_mAOD).toFixed(2)}m below highest recorded level (EA OGL v3.0)`
+          : `Currently ${(node.stage_mAOD - node.max_on_record_mAOD).toFixed(2)}m above prior EA record`)
+        : 'EA OGL v3.0 · stageScale.maxOnRecord';
+      peakCard.innerHTML = `
+        <div class="all-time-peak-label">ALL-TIME RECORDED PEAK (EA)</div>
+        <div class="all-time-peak-val">${escapeHTML(peakValText)} <small style="color:#94a3b8; font-weight:400;">· ${escapeHTML(peakDateText)}</small></div>
+        <div class="all-time-peak-sub">${escapeHTML(marginLine)}</div>
+      `;
+      provSection.appendChild(peakCard);
+    }
+  }
   if (provSection && isDunballTidalNode) {
     const isFailover = ti?.coastal_nowcast?.reference?.mode === 'FAILOVER';
     const refText = isFailover
@@ -2661,11 +2735,16 @@ function inspectNode(nodeId, restoreFocus = false) {
       <a href="https://thecfh.org/parretttonewsom.php#Beerwall" target="_blank" rel="noopener noreferrer" class="ext-link-btn" style="border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" title="View Beer Wall Box Culverts &amp; Beazeley Spillway Camera at thecfh.org">📷 Beer Wall Culverts &amp; Beazeley Camera ↗</a>
     ` : '');
 
+    const csvDownloadHtml = `
+      <a href="/api/history?format=csv&amp;station_id=${encodeURIComponent(node.id)}&amp;range=30d" download class="ext-link-btn csv-download-btn" id="node-csv-download" title="Download 30-day stage telemetry as CSV (EA OGL v3.0)">⬇ Download CSV (30d)</a>
+    `;
+
     footerLinks.innerHTML = `
       ${visualEvidenceBtnHtml}
       ${dashboardCardBtn}
       ${cameraHtml}
       ${camGuideHtml}
+      ${csvDownloadHtml}
       <a href="${escapeAttr(mainGovUkUrl)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn" id="node-govuk-link">${escapeHTML(mainGovUkText)}</a>
     `;
 

@@ -42,6 +42,12 @@ import {
   pollMetOfficeForecasts,
   isForecastSyncActive
 } from './src/js/api/forecast_ingest.js';
+import {
+  syncSowyFlowTelemetry,
+  getSowyCorroborationSnapshot,
+  isHydrologyFlowSyncActive,
+  SOWY_FLOW_POLL_INTERVAL_MS
+} from './src/js/api/hydrology_flow_ingest.js';
 
 import {
   createHtmlRenderer,
@@ -224,6 +230,17 @@ pollerRegistry.register({
   trackExternalSync: true,
   logPrefix: '[Spot Forecast Poller]',
   run: () => pollMetOfficeForecasts(db, { shouldAbort: () => isShuttingDown })
+});
+
+// Fault-isolated EA Hydrology API Sowy River flow poller (Issue #129, 15-min cadence, Aller Drove Bridge 520618)
+pollerRegistry.register({
+  id: 'ea_hydrology_sowy',
+  intervalMs: SOWY_FLOW_POLL_INTERVAL_MS,
+  runOnStart: true,
+  deferInitial: true,
+  trackExternalSync: true,
+  logPrefix: '[EA Hydrology 520618]',
+  run: () => syncSowyFlowTelemetry(db)
 });
 
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
@@ -448,7 +465,8 @@ export async function gracefulShutdown(signal) {
     { id: 'ea_warnings', isActive: () => isWarningSyncActive() },
     { id: 'cosmos_boreholes', isActive: () => isCosmosBoreholeSyncActive() },
     { id: 'met_office_nswws', isActive: () => isWeatherWarningSyncActive() },
-    { id: 'met_office_spot', isActive: () => isForecastSyncActive() }
+    { id: 'met_office_spot', isActive: () => isForecastSyncActive() },
+    { id: 'ea_hydrology_sowy', isActive: () => isHydrologyFlowSyncActive() }
   ]);
 
   // Checkpoint WAL and close SQLite handle cleanly
@@ -510,5 +528,7 @@ export {
   getRainfallMeasureIds,
   getRainfallTelemetrySnapshot,
   syncCosmosAndBoreholes,
-  getSoilAndGroundwaterContext
+  getSoilAndGroundwaterContext,
+  syncSowyFlowTelemetry,
+  getSowyCorroborationSnapshot
 };

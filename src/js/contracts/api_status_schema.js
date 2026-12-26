@@ -195,6 +195,48 @@ export const apiStatusSchema = object({
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
   monks_clyse_headroom: optional(monksClyseHeadroomSchema),
+  sowy_corroboration: optional(nullable(object({
+    station_id: string({ minLength: 1 }),
+    station_name: string({ minLength: 1 }),
+    measure_id: string({ minLength: 1 }),
+    source: string({ minLength: 1 }),
+    licence: optional(string({ minLength: 1 })),
+    distance_downstream_km: optional(number({ min: 0 })),
+    quality: nullable(string()),
+    ea_gauged_value: nullable(number()),
+    unit: string({ minLength: 1 }),
+    date_time: nullable(isoDate({ allowSqlite: true })),
+    age_hours: nullable(number({ min: 0 })),
+    is_fresh: boolean(),
+    is_corroborating_diversion: boolean(),
+    threshold_value: number({ min: 0 }),
+    clear_threshold_value: optional(number({ min: 0 })),
+    consecutive_above_count: number({ min: 0, integer: true })
+  }))),
+  sensor_integrity: optional(nullable(object({
+    anomalies: record(object({
+      station_id: string({ minLength: 1 }),
+      type: enumValues(['SENSOR_SLOPE_ANOMALY', 'SENSOR_STEP_RESET']),
+      severity: string({ minLength: 1 }),
+      pill_text: string({ minLength: 1 }),
+      headline: string({ minLength: 1 }),
+      message: string({ minLength: 1 }),
+      observed_mAOD: number(),
+      detected_at: isoDate({ allowSqlite: true })
+    })),
+    upstream_references: optional(record(object({
+      station_id: string({ minLength: 1 }),
+      name: string({ minLength: 1 }),
+      stage_mAOD: number(),
+      date_time: isoDate({ allowSqlite: true }),
+      is_fresh: boolean()
+    })))
+  }))),
+  station_records: optional(record(nullable(object({
+    mAOD: nullable(number()),
+    local_m: nullable(number()),
+    dateTime: isoDate({ allowSqlite: true })
+  })))),
   wave_lag: waveLagFieldSchema,
   station_flatline_hours: optional(record(number({ min: 0 }))),
   active_events: array(activeEventSchema),

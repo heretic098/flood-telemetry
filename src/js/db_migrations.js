@@ -10,6 +10,7 @@
 import { ASSET_DEFINITIONS, resolveStationCatchmentId } from './hydro_engine.js';
 import { WEATHER_WARNINGS_DDL, WEATHER_WARNING_REVISIONS_DDL } from './api/weather_warnings_ingest.js';
 import { RAINFALL_FORECASTS_DDL } from './api/forecast_ingest.js';
+import { HYDROLOGY_FLOW_READINGS_DDL } from './api/hydrology_flow_ingest.js';
 
 export const CANONICAL_ASSET_TYPES = Object.freeze([
   'road',
@@ -681,6 +682,13 @@ export const MIGRATIONS = [
     name: 'provision_weather_warning_revisions',
     up(db) {
       db.exec(WEATHER_WARNING_REVISIONS_DDL);
+    }
+  },
+  {
+    version: 20,
+    name: 'provision_hydrology_flow_readings',
+    up(db) {
+      db.exec(HYDROLOGY_FLOW_READINGS_DDL);
     }
   }
 ];

@@ -2299,12 +2299,17 @@ export async function refreshLiveDashboard() {
   try {
     const sowyTrigger = hydroConfig?.moors?.sowy_channel?.sluices?.[0]?.diversion_threshold_mAOD ?? HYDRO_THRESHOLDS.MONKS_LEAZE.TRIGGER_MAOD;
     const monksSill = hydroConfig?.moors?.sowy_channel?.sluices?.[0]?.sill_elevation_mAOD ?? HYDRO_THRESHOLDS.MONKS_LEAZE.SILL_MAOD;
+    const sowyCorroboration = dbData?.sowy_corroboration || null;
+    const sensorIntegrity = dbData?.sensor_integrity || null;
+    const monksAnomaly = sensorIntegrity?.anomalies?.['52233'] || null;
+    const langportRef = sensorIntegrity?.upstream_references?.['52230'] || null;
     const sowyEval = evaluateSowyChannel(monksUpLevel, monksDownLevel, sowyTrigger, {
       sillM: monksSill,
       isDownstreamFlatlined: monksDownFreshness.isFlatlined,
       isDownstreamStale: monksDownFreshness.isStale || monksDownFreshness.isOffline,
       beerwallRate1h: beerWallRates.rate_1h_m_per_hr,
-      beerwallStage: beerWallLevel
+      beerwallStage: beerWallLevel,
+      sowyCorroboration
     });
   if (sowyIsStale && (sowyEval.badgeClass === 'badge-secure' || sowyEval.badgeClass === 'badge-open' || sowyEval.code === 'CLOSED' || sowyEval.code === 'GRAVITY_OPEN')) {
     sowyEval.badgeClass = sowyStaleInfo.badgeClass || 'badge-stale';
@@ -2312,6 +2317,8 @@ export async function refreshLiveDashboard() {
     sowyEval.label = `${sowyEval.label} • ${sowyStaleInfo.isOffline ? 'OFFLINE' : 'STALE'}`;
   }
   const hasHealthyDownstream = Boolean(sowyEval.isDownstreamHealthy);
+  const hasFreshSowyFlow = Boolean(sowyCorroboration && sowyCorroboration.is_fresh && typeof sowyCorroboration.ea_gauged_value === 'number');
+  const isCorroboratedFlow = Boolean(sowyEval.confidence === 'CORROBORATED_DOWNSTREAM_FLOW');
   const headDropMeters = hasHealthyDownstream ? Number((monksUpLevel - monksDownLevel).toFixed(2)) : null;
   const headDropFormatted = hasHealthyDownstream
     ? formatHeadDelta(headDropMeters)
@@ -2330,11 +2337,33 @@ export async function refreshLiveDashboard() {
       ? `⚠️ Crest pending EA Asset Survey • Parrett is above the ~${allermoorProxyText}m AOD guidance proxy`
       : `⚠️ Crest pending EA Asset Survey • Parrett is ${Number((allermoorProxy - monksUpLevel).toFixed(2)).toFixed(2)}m below the ~${allermoorProxyText}m AOD guidance proxy`);
 
-  const sowyHeroBanner = renderHeroSpillwayBanner({
+  const sowyHeroStats = [
+    { label: 'Inferred Clyse State', htmlValue: getSluiceHeroStateText(sowyEval.status) }
+  ];
+  if (!hasHealthyDownstream && hasFreshSowyFlow) {
+    const flowColor = sowyCorroboration.is_corroborating_diversion ? '#38bdf8' : '#cbd5e1';
+    const flowSub = sowyCorroboration.is_corroborating_diversion
+      ? 'EA 520618 · 3.8 km downstream · Unchecked'
+      : 'EA 520618 · Quiet (< 2 m³/s)';
+    sowyHeroStats.push({
+      label: 'Sowy Flow (Aller Drove)',
+      htmlValue: `<span style="color:${flowColor}; font-weight:700;">${sowyCorroboration.ea_gauged_value.toFixed(1)} m³/s</span><br><small style="color:#94a3b8; font-weight:400;">${flowSub}</small>`
+    });
+  }
+
+  const monksAnomalyBannerHtml = monksAnomaly ? `
+    <div class="sensor-integrity-advisory" role="status" aria-live="polite">
+      <div class="sensor-integrity-advisory-title">⚠️ ${escapeHTML(monksAnomaly.headline)}</div>
+      <p class="sensor-integrity-advisory-body">${escapeHTML(monksAnomaly.message)}</p>
+      ${langportRef ? `<div class="sensor-integrity-ref-chip">1 km upstream · Langport Great Bow (52230): <strong>${langportRef.stage_mAOD.toFixed(2)} mAOD</strong></div>` : ''}
+    </div>
+  ` : '';
+
+  const sowyHeroBanner = monksAnomalyBannerHtml + renderHeroSpillwayBanner({
     icon: '🚰',
     title: "Monk's Leaze Clyse Intake Control",
     mainMetricValue: hasHealthyDownstream ? headDropFormatted : `${monksUpLevel.toFixed(2)}m`,
-    mainMetricUnit: hasHealthyDownstream ? 'Head Drop (Parrett ➔ Sowy)' : 'Parrett Stage (52234 Degraded)',
+    mainMetricUnit: hasHealthyDownstream ? 'Head Drop (Parrett ➔ Sowy)' : (isCorroboratedFlow ? 'Parrett Upstream (52233)' : 'Parrett Stage (52234 Degraded)'),
     clearanceText: `Intake Sill: ${monksSill.toFixed(2)}m AOD • Trigger: ${sowyTrigger.toFixed(2)}m AOD`,
     minLevel: monksSill,
     maxLevel: Number((STATION_REGISTRY['52233'].alert_level_mAOD + 0.10).toFixed(2)),
@@ -2343,9 +2372,7 @@ export async function refreshLiveDashboard() {
     maxLabel: `Parrett Stage: ${monksUpLevel.toFixed(2)}m AOD`,
     isAlert: false,
     staleInfo: sowyStaleInfo,
-    stats: [
-      { label: 'Inferred Clyse State', htmlValue: getSluiceHeroStateText(sowyEval.status) }
-    ]
+    stats: sowyHeroStats
   });
 
   const sowyPumpGauge = renderSluiceOperationalGauge(sowyEval, {
@@ -2374,8 +2401,9 @@ export async function refreshLiveDashboard() {
     riverTag: `Diverts: Parrett ➔ Sedgemoor Drain <span class="nowrap-tag">(${renderJargonTerm('KSD')})</span> (${regime.label})`,
     eval: sowyEval,
     staleInfo: sowyStaleInfo,
-    provenanceTag: hasHealthyDownstream ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED",
-    provenanceClass: hasHealthyDownstream ? "prov-high" : "prov-med",
+    provenanceTag: hasHealthyDownstream ? "📡 DEDICATED SENSORS" : (isCorroboratedFlow ? "📡 520618" : "⚠️ 52234 DEGRADED"),
+    provenanceClass: (hasHealthyDownstream || isCorroboratedFlow) ? "prov-high" : "prov-med",
+    upstreamRef: langportRef,
     metricText: hasHealthyDownstream ? `Sowy Level: ${monksDownLevel.toFixed(2)}m AOD` : `Parrett Level: ${monksUpLevel.toFixed(2)}m AOD`,
     clearanceText: hasHealthyDownstream
       ? `Head Drop Across ${renderJargonTerm('Clyse')}: ${headDropFormatted} (${monksUpLevel.toFixed(3)}m ➔ ${monksDownLevel.toFixed(3)}m)`
@@ -3600,11 +3628,32 @@ export function createMoorCard(opts) {
           <span>EA Sync Cadence</span>
           <strong>15 min</strong>
         </div>
-        ${opts.extLinks ? `
-        <div class="ext-validation-links">
-          ${opts.extLinks.map(l => `<a href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn">${escapeHTML(l.label)}</a>`).join('')}
+        ${(() => {
+          const stReg = opts.stationId ? STATION_REGISTRY[opts.stationId] : null;
+          if (!stReg || (stReg.max_on_record_mAOD === null && stReg.max_on_record_local_m === null) || !stReg.max_on_record_at) return '';
+          const peakVal = stReg.max_on_record_mAOD !== null
+            ? `${Number(stReg.max_on_record_mAOD).toFixed(2)} mAOD`
+            : `${Number(stReg.max_on_record_local_m).toFixed(2)} m (local depth)`;
+          const dt = new Date(stReg.max_on_record_at);
+          const dateLabel = Number.isFinite(dt.getTime())
+            ? dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+            : String(stReg.max_on_record_at).slice(0, 10);
+          return `
+        <div class="sub-station-row all-time-peak-row">
+          <span>All-Time Recorded Peak (EA)</span>
+          <strong>${escapeHTML(peakVal)} <small style="color:#94a3b8; font-weight:400;">(${escapeHTML(dateLabel)})</small></strong>
+        </div>`;
+        })()}
+        ${opts.upstreamRef ? `
+        <div class="sub-station-row">
+          <span>1 km Upstream Reference</span>
+          <strong>${escapeHTML(opts.upstreamRef.name)} (${escapeHTML(opts.upstreamRef.station_id)}): ${opts.upstreamRef.stage_mAOD.toFixed(2)} mAOD</strong>
         </div>
         ` : ''}
+        <div class="ext-validation-links">
+          ${opts.stationId ? `<a href="/api/history?format=csv&amp;station_id=${encodeURIComponent(opts.stationId)}&amp;range=30d" download class="ext-link-btn csv-download-btn" title="Download 30-day stage telemetry as CSV (EA OGL v3.0)">⬇ Download CSV (30d)</a>` : ''}
+          ${opts.extLinks ? opts.extLinks.map(l => `<a href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn">${escapeHTML(l.label)}</a>`).join('') : ''}
+        </div>
       </div>
     </div>
   `;

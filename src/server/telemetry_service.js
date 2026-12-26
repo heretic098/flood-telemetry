@@ -86,7 +86,10 @@ export const MEASURE_IDS = [
   '52106-level-tidal_level-i-15_min-mAOD',
   // Ilfracombe Tide Gauge (v2.9.0, Issue #78): coastal nowcast & Hinkley failover reference (ingest-only).
   // Live EA Flood Monitoring API publishes Ilfracombe as Mean 15-min mAOD (`-Mean-15_min-mAOD`), not `-i-`.
-  'E72439-level-tidal_level-Mean-15_min-mAOD'
+  'E72439-level-tidal_level-Mean-15_min-mAOD',
+  // Langport Great Bow (v2.12.4, Issue #129 / #128): main River Parrett 1 km upstream of Monk's Leaze (52233).
+  // Ingest-only upstream reference gauge for cross-gauge uphill-drift detection and drawer cross-check.
+  '52230-level-stage-i-15_min-mAOD'
 ];
 
 export const TIDAL_INTELLIGENCE_MEASURES = Object.freeze([

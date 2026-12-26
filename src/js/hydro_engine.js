@@ -462,13 +462,48 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       isDownstreamHealthy,
       deltaH,
       isWaveConfirmed: false,
+      sowyCorroboration: options.sowyCorroboration || null,
       allermoor_spillway,
       metricText: `Head Drop: +${deltaH.toFixed(2)}m`,
       clearanceText: `Intake Sill Margin: +${(h_up - sillM).toFixed(2)}m`,
       narrative: `Monk's Leaze Clyse gravity diversion active. Upstream Parrett stage (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD trigger (${sillM.toFixed(2)}m sill) with a +${deltaH.toFixed(2)}m head drop into the Sowy Relief Channel.${allermoorNote}`
     };
+  } else if (
+    !isDownstreamHealthy
+    && h_up >= cleanTrigger
+    && options.sowyCorroboration
+    && options.sowyCorroboration.is_corroborating_diversion === true
+  ) {
+    const flowVal = typeof options.sowyCorroboration.ea_gauged_value === 'number'
+      ? options.sowyCorroboration.ea_gauged_value
+      : null;
+    const flowText = flowVal !== null ? `${flowVal.toFixed(1)} m³/s` : 'active flow';
+    return {
+      asset_type: 'sluice',
+      asset_id: 'monks_leaze_clyse',
+      status: 'DIVERTING',
+      code: "GRAVITY_OPEN",
+      label: "GRAVITY FLOW",
+      badgeClass: "badge-open",
+      symbol: "➔",
+      pillText: "🔵 ACTIVE DIVERSION (CORROBORATED)",
+      confidence: "CORROBORATED_DOWNSTREAM_FLOW",
+      confidenceTag: "📡 520618",
+      isDownstreamHealthy: false,
+      deltaH: null,
+      isWaveConfirmed: false,
+      sowyCorroboration: options.sowyCorroboration,
+      allermoor_spillway,
+      metricText: `Sowy Flow (Aller Drove): ${flowText}`,
+      clearanceText: `+${(h_up - cleanTrigger).toFixed(2)}m Above ${cleanTrigger.toFixed(2)}m Trigger`,
+      narrative: `Monk's Leaze Clyse is actively diverting Parrett floodwater into the Sowy Relief Channel. Corroborated downstream at Aller Drove Bridge (${flowText}, EA Hydrology 520618, 3.8 km downstream, Unchecked) while intake gauge 52234 is ${isDownstreamFlatlined ? 'flatlined/ponded' : 'stale/unavailable'}.${allermoorNote}`
+    };
   } else {
     const isUnconfirmedAboveTrigger = h_up >= cleanTrigger && !isDownstreamHealthy;
+    const hasFreshQuietFlow = !isDownstreamHealthy
+      && options.sowyCorroboration
+      && options.sowyCorroboration.is_fresh === true
+      && options.sowyCorroboration.is_corroborating_diversion === false;
     return {
       asset_type: 'sluice',
       asset_id: 'monks_leaze_clyse',
@@ -478,20 +513,29 @@ export function evaluateSowyChannel(h_up, h_down, thresholdTrigger = 7.20, optio
       badgeClass: "badge-closed",
       symbol: "🔒",
       pillText: isUnconfirmedAboveTrigger
-        ? "⚪ PENNING / CLOSED (UNCONFIRMED — 52234 DEGRADED)"
-        : (isDownstreamHealthy ? "⚪ PENNING / CLOSED (DUAL GAUGE)" : "⚪ PENNING / CLOSED (UPSTREAM 52233)"),
-      confidence: isDownstreamHealthy ? "HIGH_DUAL_SENSOR" : "DEGRADED_SINGLE_SENSOR",
-      confidenceTag: isDownstreamHealthy ? "📡 DEDICATED SENSORS" : "⚠️ 52234 DEGRADED",
+        ? (hasFreshQuietFlow ? "⚪ PENNING / CLOSED (NO SOWY FLOW AT 520618)" : "⚪ GATE POSITION UNCONFIRMED")
+        : (isDownstreamHealthy ? "⚪ PENNING / CLOSED (DUAL GAUGE)" : (hasFreshQuietFlow ? "⚪ PENNING / CLOSED" : "⚪ PENNING / CLOSED (UPSTREAM 52233)")),
+      confidence: isDownstreamHealthy
+        ? "HIGH_DUAL_SENSOR"
+        : (hasFreshQuietFlow ? "CORROBORATED_DOWNSTREAM_FLOW" : "DEGRADED_SINGLE_SENSOR"),
+      confidenceTag: isDownstreamHealthy
+        ? "📡 DEDICATED SENSORS"
+        : (hasFreshQuietFlow ? "📡 520618" : "⚠️ 52234 DEGRADED"),
       isDownstreamHealthy,
       deltaH,
       isWaveConfirmed: false,
+      sowyCorroboration: options.sowyCorroboration || null,
       allermoor_spillway,
-      metricText: isUnconfirmedAboveTrigger ? "Gate Unverified (52234 Degraded)" : "Penning / No Diversion",
+      metricText: isUnconfirmedAboveTrigger
+        ? (hasFreshQuietFlow ? "No Sowy Flow at Aller Drove" : "Gate Unverified (52234 Degraded)")
+        : "Penning / No Diversion",
       clearanceText: isUnconfirmedAboveTrigger
-        ? `Upstream +${(h_up - cleanTrigger).toFixed(2)}m Above Trigger (Unconfirmed)`
+        ? `Upstream +${(h_up - cleanTrigger).toFixed(2)}m Above Trigger (${hasFreshQuietFlow ? '520618 Quiet' : 'Unconfirmed'})`
         : `${(cleanTrigger - h_up).toFixed(2)}m Below Trigger`,
       narrative: isUnconfirmedAboveTrigger
-        ? `Upstream Parrett (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD reference trigger, but downstream intake 52234 is ${isDownstreamFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and EA gate-position SCADA is not broadcast. Check the Monk's Leaze Gate optical camera to visually confirm whether the gate is raised.${allermoorNote}`
+        ? (hasFreshQuietFlow
+          ? `Upstream Parrett (${h_up.toFixed(2)}m AOD) is above the ${cleanTrigger.toFixed(2)}m AOD diversion trigger, but Aller Drove Bridge (520618, 3.8 km downstream) shows no sustained Sowy flow (${typeof options.sowyCorroboration.ea_gauged_value === 'number' ? options.sowyCorroboration.ea_gauged_value.toFixed(1) + ' m³/s' : 'quiet'}). Check the live Monk's Leaze camera for immediate gate movement.${allermoorNote}`
+          : `Upstream Parrett (${h_up.toFixed(2)}m AOD) exceeds ${cleanTrigger.toFixed(2)}m AOD reference trigger, but downstream intake 52234 is ${isDownstreamFlatlined ? 'flatlined/ponded' : 'stale/unavailable'} and EA gate-position SCADA is not broadcast. Check the Monk's Leaze Gate optical camera to visually confirm whether the gate is raised.${allermoorNote}`)
         : `Monk's Leaze Clyse in penning mode. River level (${h_up.toFixed(2)}m AOD) is below diversion threshold (${cleanTrigger.toFixed(2)}m AOD; concrete sill ${sillM.toFixed(2)}m AOD).`
     };
   }
@@ -1437,6 +1481,338 @@ export const STATION_REGISTRY = {
     }
   }
 };
+
+/**
+ * Verified EA Flood Monitoring `stageScale.maxOnRecord` peaks & timestamps (Issue #112, OGL v3.0).
+ * Converted to mAOD using surveyed `datum_offset_mAOD`, or kept as `max_on_record_local_m` for
+ * relative-datum stations (`52113`, `52117`). Stations without published EA `stageScale` (`52233`, `52234`)
+ * remain `null` ([RULE-THRESH-01]).
+ */
+export const STATION_MAX_ON_RECORD = Object.freeze({
+  '52108': Object.freeze({ mAOD: 77.885, local_m: 2.195, dateTime: '2000-12-07T20:00:00Z' }),
+  '52109': Object.freeze({ mAOD: 19.172, local_m: 2.592, dateTime: '2000-10-30T08:59:00Z' }),
+  '52111': Object.freeze({ mAOD: 14.306, local_m: 1.836, dateTime: '2012-11-21T14:15:00Z' }),
+  '52112': Object.freeze({ mAOD: 13.291, local_m: 3.991, dateTime: '2000-10-30T19:15:00Z' }),
+  '52113': Object.freeze({ mAOD: null, local_m: 2.860, dateTime: '2023-05-09T18:45:00Z' }),
+  '52114': Object.freeze({ mAOD: 16.932, local_m: 2.202, dateTime: '2008-12-13T09:30:00Z' }),
+  '52115': Object.freeze({ mAOD: 37.632, local_m: 2.632, dateTime: '2000-12-31T23:00:00Z' }),
+  '52116': Object.freeze({ mAOD: 23.625, local_m: 2.925, dateTime: '1979-05-30T14:30:00Z' }),
+  '52117': Object.freeze({ mAOD: null, local_m: 4.565, dateTime: '1979-12-28T05:00:00Z' }),
+  '52118': Object.freeze({ mAOD: 8.099, local_m: 8.099, dateTime: '2008-03-10T09:45:00Z' }),
+  '52119': Object.freeze({ mAOD: 13.843, local_m: 3.843, dateTime: '1999-09-13T11:15:00Z' }),
+  '52120': Object.freeze({ mAOD: 9.920, local_m: 4.920, dateTime: '2008-10-21T16:00:00Z' }),
+  '52121': Object.freeze({ mAOD: 59.588, local_m: 0.388, dateTime: '2012-07-08T02:30:00Z' }),
+  '52124': Object.freeze({ mAOD: 8.085, local_m: 8.085, dateTime: '2014-01-03T08:00:00Z' }),
+  '52125': Object.freeze({ mAOD: 7.947, local_m: 7.947, dateTime: '2024-10-19T20:30:00Z' }),
+  '52127': Object.freeze({ mAOD: 8.049, local_m: 8.049, dateTime: '2014-02-06T01:00:00Z' }),
+  '52130': Object.freeze({ mAOD: 65.292, local_m: 2.342, dateTime: '2012-07-07T10:15:00Z' }),
+  '52152': Object.freeze({ mAOD: 8.876, local_m: 3.876, dateTime: '2014-01-07T08:00:00Z' }),
+  '52153': Object.freeze({ mAOD: 9.115, local_m: 3.930, dateTime: '2001-01-01T11:30:00Z' }),
+  '52155': Object.freeze({ mAOD: 6.675, local_m: 6.675, dateTime: '2014-02-15T00:30:00Z' }),
+  '52157': Object.freeze({ mAOD: 5.065, local_m: 5.065, dateTime: '2014-01-07T07:00:00Z' }),
+  '52158': Object.freeze({ mAOD: 6.103, local_m: 6.103, dateTime: '2014-02-16T06:50:00Z' }),
+  '52159': Object.freeze({ mAOD: 5.889, local_m: 5.889, dateTime: '2009-08-14T11:15:00Z' }),
+  '52162': Object.freeze({ mAOD: 11.028, local_m: 11.028, dateTime: '2023-12-04T22:15:00Z' }),
+  '52163': Object.freeze({ mAOD: 7.094, local_m: 7.094, dateTime: '2019-02-21T00:00:00Z' }),
+  '52233': null,
+  '52234': null,
+  'E9531': Object.freeze({ mAOD: 4.438, local_m: 4.438, dateTime: '2014-01-09T00:00:00Z' }),
+  'E9094': Object.freeze({ mAOD: 4.071, local_m: 4.071, dateTime: '2012-11-29T06:15:00Z' })
+});
+
+// Attach verified max_on_record_* fields onto STATION_REGISTRY entries [RULE-SSOT-01, Issue #112]
+for (const [stId, regEntry] of Object.entries(STATION_REGISTRY)) {
+  const rec = STATION_MAX_ON_RECORD[stId] || null;
+  regEntry.max_on_record_mAOD = rec ? rec.mAOD : null;
+  regEntry.max_on_record_local_m = rec ? rec.local_m : null;
+  regEntry.max_on_record_at = rec ? rec.dateTime : null;
+}
+
+/**
+ * Ingest-only upstream/reach reference gauges (not rendered as separate Overview cards or Topology SVG nodes).
+ * Used for cross-gauge sensor integrity bracketing (#128) and detail drawer cross-checks (#129).
+ */
+export const REFERENCE_GAUGES = Object.freeze({
+  '52230': Object.freeze({
+    id: '52230',
+    name: 'Langport Great Bow',
+    river: 'River Parrett',
+    measure_id: '52230-level-stage-i-15_min-mAOD',
+    datum_offset_mAOD: 0.00,
+    reference_for_station: '52233',
+    distance_upstream_km: 1.0,
+    ea_link: 'https://environment.data.gov.uk/flood-monitoring/id/stations/52230.html'
+  })
+});
+
+const STEP_RESET_EXCLUDED_STATIONS = new Set([
+  '52124', '52163', '52106', 'E72439', 'E73039', // tidal
+  '52155', // West Sedgemoor pump sump
+  '52234'  // Monk's Leaze downstream gate apron (legitimate gate-lift jumps)
+]);
+
+const STEP_RESET_NEIGHBOURS = Object.freeze({
+  '52233': ['52230', '52125', '52120'],
+  '52125': ['52233', '52158'],
+  '52120': ['52230', '52233', '52153'],
+  '52153': ['52120', '52233'],
+  '52119': ['52116', '52230'],
+  '52118': ['52162', '52127'],
+  '52162': ['52111', '52118'],
+  '52108': ['52109'],
+  '52109': ['52108', '52111'],
+  '52114': ['52115', '52153'],
+  '52115': ['52114'],
+  '52112': ['52120']
+});
+
+/**
+ * Evaluates cross-gauge hydraulic slope drift (`SENSOR_SLOPE_ANOMALY`) and abrupt
+ * recalibration/servicing step discontinuities (`SENSOR_STEP_RESET`) without altering
+ * raw EA telemetry ([RULE-PROV-01], Issue #128).
+ *
+ * @param {object} measures - Map of measure_id -> readings array (newest-first)
+ * @param {object} [options]
+ * @param {number} [options.nowMs=Date.now()]
+ * @param {object} [options.registry=STATION_REGISTRY]
+ * @returns {{ anomalies: Record<string, object>, upstream_references: Record<string, object> }}
+ */
+export function evaluateSensorIntegrity(measures = {}, options = {}) {
+  const safeMeasures = (measures && typeof measures === 'object') ? measures : {};
+  const registry = options.registry || STATION_REGISTRY;
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const anomalies = {};
+  const upstream_references = {};
+
+  const getCalibratedSeries = (stationId) => {
+    const reg = registry[stationId] || REFERENCE_GAUGES[stationId];
+    if (!reg || reg.datum_offset_mAOD === null) return [];
+    const rawArr = safeMeasures[reg.measure_id]
+      || (Array.isArray(reg.alt_measure_ids) ? reg.alt_measure_ids.map(k => safeMeasures[k]).find(Array.isArray) : null)
+      || safeMeasures[stationId]
+      || [];
+    if (!Array.isArray(rawArr)) return [];
+    const offset = Number(reg.datum_offset_mAOD) || 0;
+    const out = [];
+    for (const item of rawArr) {
+      if (!item || typeof item !== 'object') continue;
+      const val = sanitizeStageValue(item.value);
+      const dtStr = item.dateTime || item.date;
+      const ms = dtStr ? Date.parse(dtStr) : NaN;
+      if (val === null || !Number.isFinite(ms)) continue;
+      out.push({ ms, dateTime: new Date(ms).toISOString(), mAOD: Number((val + offset).toFixed(3)) });
+    }
+    out.sort((a, b) => b.ms - a.ms); // newest first
+    return out;
+  };
+
+  const toTimeMap = (series) => {
+    const m = new Map();
+    for (const pt of series) {
+      if (!m.has(pt.ms)) m.set(pt.ms, pt.mAOD);
+    }
+    return m;
+  };
+
+  // Extract 52230 (Langport Great Bow) upstream reference snapshot
+  const s30 = getCalibratedSeries('52230');
+  const s33 = getCalibratedSeries('52233');
+  const s25 = getCalibratedSeries('52125');
+  const s20 = getCalibratedSeries('52120');
+  const s53 = getCalibratedSeries('52153');
+
+  if (s30.length > 0) {
+    const latest30 = s30[0];
+    const latest33 = s33.length > 0 ? s33[0] : null;
+    const ageHours = Number((Math.max(0, nowMs - latest30.ms) / 3600000).toFixed(2));
+    const isFresh = ageHours <= 6;
+    const diffVs33 = (latest33 && Math.abs(latest33.ms - latest30.ms) <= 30 * 60 * 1000)
+      ? Number((latest33.mAOD - latest30.mAOD).toFixed(3))
+      : null;
+    upstream_references['52230'] = {
+      station_id: '52230',
+      name: REFERENCE_GAUGES['52230'].name,
+      river: REFERENCE_GAUGES['52230'].river,
+      reference_for_station: '52233',
+      distance_upstream_km: 1.0,
+      stage_mAOD: latest30.mAOD,
+      date_time: latest30.dateTime,
+      age_hours: ageHours,
+      is_fresh: isFresh,
+      diff_52233_minus_52230_m: diffVs33
+    };
+  }
+
+  // 1. Cross-Gauge Hydraulic Slope Anomaly for 52233 (Monk's Leaze Upstream)
+  if (s33.length >= 2) {
+    const map30 = toTimeMap(s30);
+    const map20 = toTimeMap(s20);
+    const map53 = toTimeMap(s53);
+    const map25 = toTimeMap(s25);
+
+    // Primary tight bracket: 52233 vs 52230 (1 km upstream on main Parrett; threshold > +0.20m sustained >= 2)
+    let consec30 = 0;
+    let latestDiff30 = null;
+    let latest30Val = null;
+    for (const pt of s33.slice(0, 6)) {
+      const v30 = map30.get(pt.ms);
+      if (v30 === undefined) continue;
+      const diff = Number((pt.mAOD - v30).toFixed(3));
+      if (latestDiff30 === null) { latestDiff30 = diff; latest30Val = v30; }
+      if (diff > 0.20) {
+        consec30++;
+      } else {
+        break;
+      }
+    }
+
+    if (consec30 >= 2 && latestDiff30 !== null) {
+      anomalies['52233'] = {
+        station_id: '52233',
+        type: 'SENSOR_SLOPE_ANOMALY',
+        severity: 'advisory',
+        pill_text: '⚠️ GAUGE READING MAY BE OFF',
+        headline: "Monk's Leaze gauge may be reading high",
+        message: `This gauge reads ${s33[0].mAOD.toFixed(2)} m — ${latestDiff30.toFixed(2)} m higher than the river at Langport Great Bow (${latest30Val.toFixed(2)} m) 1 km upstream, which shouldn't happen. Trend forecasts are paused.`,
+        observed_mAOD: s33[0].mAOD,
+        reference_station_id: '52230',
+        reference_station_name: 'Langport Great Bow',
+        reference_mAOD: latest30Val,
+        discrepancy_m: latestDiff30,
+        consecutive_readings: consec30,
+        detected_at: s33[0].dateTime
+      };
+    } else if (s30.length === 0) {
+      // Secondary fallback when 52230 is unavailable: 52233 vs max(52120, 52153) > +0.25m OR 52233 - 52125 > 1.00m
+      let consecTrib = 0;
+      let latestDiffTrib = null;
+      let latestTribVal = null;
+      let refTribId = '52120';
+      for (const pt of s33.slice(0, 6)) {
+        const v20 = map20.get(pt.ms);
+        const v53 = map53.get(pt.ms);
+        if (v20 === undefined && v53 === undefined) continue;
+        const upMax = (v20 !== undefined && v53 !== undefined) ? Math.max(v20, v53) : (v20 ?? v53);
+        const diff = Number((pt.mAOD - upMax).toFixed(3));
+        if (latestDiffTrib === null) {
+          latestDiffTrib = diff;
+          latestTribVal = upMax;
+          refTribId = (v20 !== undefined && (v53 === undefined || v20 >= v53)) ? '52120' : '52153';
+        }
+        if (diff > 0.25) consecTrib++;
+        else break;
+      }
+
+      if (consecTrib >= 2 && latestDiffTrib !== null) {
+        const refName = refTribId === '52120' ? 'Huish Episcopi (River Yeo)' : 'Midelney (River Isle)';
+        anomalies['52233'] = {
+          station_id: '52233',
+          type: 'SENSOR_SLOPE_ANOMALY',
+          severity: 'advisory',
+          pill_text: '⚠️ GAUGE READING MAY BE OFF',
+          headline: "Monk's Leaze gauge may be reading high",
+          message: `This gauge reads ${s33[0].mAOD.toFixed(2)} m — ${latestDiffTrib.toFixed(2)} m higher than upstream ${refName} (${latestTribVal.toFixed(2)} m), which shouldn't happen. Trend forecasts are paused.`,
+          observed_mAOD: s33[0].mAOD,
+          reference_station_id: refTribId,
+          reference_station_name: refName,
+          reference_mAOD: latestTribVal,
+          discrepancy_m: latestDiffTrib,
+          consecutive_readings: consecTrib,
+          detected_at: s33[0].dateTime
+        };
+      } else {
+        let consecDown = 0;
+        let latestDiffDown = null;
+        let latest25Val = null;
+        for (const pt of s33.slice(0, 6)) {
+          const v25 = map25.get(pt.ms);
+          if (v25 === undefined) continue;
+          const diff = Number((pt.mAOD - v25).toFixed(3));
+          if (latestDiffDown === null) { latestDiffDown = diff; latest25Val = v25; }
+          if (diff > 1.00) consecDown++;
+          else break;
+        }
+        if (consecDown >= 2 && latestDiffDown !== null) {
+          anomalies['52233'] = {
+            station_id: '52233',
+            type: 'SENSOR_SLOPE_ANOMALY',
+            severity: 'advisory',
+            pill_text: '⚠️ GAUGE READING MAY BE OFF',
+            headline: "Monk's Leaze gauge may be reading high",
+            message: `This gauge reads ${s33[0].mAOD.toFixed(2)} m — ${latestDiffDown.toFixed(2)} m above West Sedgemoor (${latest25Val.toFixed(2)} m) ~2 km downstream. Trend forecasts are paused.`,
+            observed_mAOD: s33[0].mAOD,
+            reference_station_id: '52125',
+            reference_station_name: 'West Sedgemoor PS (River Parrett)',
+            reference_mAOD: latest25Val,
+            discrepancy_m: latestDiffDown,
+            consecutive_readings: consecDown,
+            detected_at: s33[0].dateTime
+          };
+        }
+      }
+    }
+  }
+
+  // 2. Abrupt Step / Likely Maintenance Recalibration Discontinuity (SENSOR_STEP_RESET)
+  // Checks exact 15-min steps |Δ15m| >= 0.40m within last 6h while available neighbours moved < 0.05m
+  const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+  for (const stationId of Object.keys(registry)) {
+    if (STEP_RESET_EXCLUDED_STATIONS.has(stationId) || anomalies[stationId]) continue;
+    const series = getCalibratedSeries(stationId);
+    if (series.length < 2) continue;
+    const refTimeMs = series[0].ms;
+    const cutoffMs = Math.max(nowMs - SIX_HOURS_MS, refTimeMs - SIX_HOURS_MS);
+
+    const neighbourIds = STEP_RESET_NEIGHBOURS[stationId] || [];
+    const neighbourMaps = neighbourIds.map(nid => toTimeMap(getCalibratedSeries(nid)));
+
+    for (let i = 0; i < series.length - 1; i++) {
+      const cur = series[i];
+      const prev = series[i + 1];
+      if (cur.ms < cutoffMs) break;
+      if (cur.ms - prev.ms !== 15 * 60 * 1000) continue; // exact 15-min step only
+      const delta = Number((cur.mAOD - prev.mAOD).toFixed(3));
+      if (Math.abs(delta) < 0.40) continue;
+
+      // Confirm at least one neighbour (if available at both timestamps) did NOT move >= 0.05m
+      let neighbourConfirmedSteady = neighbourMaps.length === 0;
+      let anyNeighbourMatched = false;
+      for (const nMap of neighbourMaps) {
+        const nCur = nMap.get(cur.ms);
+        const nPrev = nMap.get(prev.ms);
+        if (nCur !== undefined && nPrev !== undefined) {
+          anyNeighbourMatched = true;
+          if (Math.abs(nCur - nPrev) < 0.05) {
+            neighbourConfirmedSteady = true;
+          } else {
+            neighbourConfirmedSteady = false;
+            break;
+          }
+        }
+      }
+      if (!anyNeighbourMatched) neighbourConfirmedSteady = true;
+
+      if (neighbourConfirmedSteady) {
+        const stName = registry[stationId]?.name || stationId;
+        const jumpAbs = Math.abs(delta).toFixed(2);
+        anomalies[stationId] = {
+          station_id: stationId,
+          type: 'SENSOR_STEP_RESET',
+          severity: 'advisory',
+          pill_text: '⚠️ GAUGE READING MAY BE OFF',
+          headline: 'SUDDEN GAUGE JUMP (LIKELY MAINTENANCE)',
+          message: `${stName} jumped ${jumpAbs} m in 15 mins while nearby gauges barely moved — likely EA gauge servicing. Trend forecasts are paused.`,
+          observed_mAOD: cur.mAOD,
+          step_delta_m: delta,
+          detected_at: cur.dateTime
+        };
+        break;
+      }
+    }
+  }
+
+  return { anomalies, upstream_references };
+}
 
 /**
  * Resolves the structured threshold provenance record for a given station and threshold type.
@@ -3033,7 +3409,8 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
             isDownstreamFlatlined,
             isDownstreamStale,
             beerwallRate1h: verifyRates.rate_1h_m_per_hr,
-            beerwallStage
+            beerwallStage,
+            sowyCorroboration: safeOptions.sowyCorroboration || null
           });
           coupledClyseStatus[ruleId] = sowyEval.status;
           coupledState[ruleId] = sowyEval.status === 'DIVERTING';
@@ -3065,6 +3442,8 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
     }
   }
   const evalNowMs = safeOptions.nowMs ?? latestMeasureMs ?? Date.now();
+  const topologySensorIntegrity = safeOptions.sensorIntegrity
+    || evaluateSensorIntegrity(safeMeasures, { nowMs: evalNowMs, registry });
 
   const nodes = configNodes.map(nodeDef => {
     const baseNode = buildDefaultTopologyNode(nodeDef, registry);
@@ -3144,31 +3523,54 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
     }
 
     const nodeReadings = getStationReadingsFromMeasures(safeMeasures, baseNode.id, registry);
-    const nodeTrajectory = computeTrajectoryMetrics(nodeReadings, {
+    let nodeTrajectory = computeTrajectoryMetrics(nodeReadings, {
       stationId: baseNode.id,
       nowMs: evalNowMs,
       stageMAOD: stage,
       stageLocalM: stageLocal,
       registry
     });
+    const sensorAnomaly = topologySensorIntegrity.anomalies[baseNode.id] || null;
+    if (sensorAnomaly && nodeTrajectory) {
+      nodeTrajectory = {
+        ...nodeTrajectory,
+        suppressed: true,
+        suppression_reason: 'SENSOR_ANOMALY',
+        regime: 'SUPPRESSED',
+        label: 'Trend forecasts paused (gauge reading check)',
+        short_label: 'Trend forecasts paused',
+        detail: sensorAnomaly.message || 'Trend forecasts paused while gauge reading is checked.',
+        rate_m_per_hr: null,
+        rate_cm_per_hr: null,
+        prior_rate_cm_per_hr: null,
+        inflection_cm_per_hr: null,
+        runway: null
+      };
+    }
+    const regNode = registry[baseNode.id] || {};
 
     return {
       ...baseNode,
       gauge_id: baseNode.id,
       stage_mAOD: stage,
       ...(isRel ? { stage_local: stageLocal } : {}),
+      max_on_record_mAOD: regNode.max_on_record_mAOD ?? null,
+      max_on_record_local_m: regNode.max_on_record_local_m ?? null,
+      max_on_record_at: regNode.max_on_record_at ?? null,
+      sensor_anomaly: sensorAnomaly,
       status,
       ...(nodeDef.overrides || {}),
       ...dynamicFields,
       trajectory: nodeTrajectory,
       telemetry_source: hasLiveTelemetry(baseNode.id) ? 'live' : 'cached_fallback',
-      provenance: registry[baseNode.id]?.provenance || baseNode.provenance || null
+      provenance: regNode.provenance || baseNode.provenance || null
     };
   });
 
   const trajectorySummary = computeAllStationTrajectories(safeMeasures, {
     nowMs: evalNowMs,
-    registry
+    registry,
+    sensorIntegrity: topologySensorIntegrity
   });
   for (const n of nodes) {
     if (n && n.trajectory) {
@@ -3233,6 +3635,8 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
     trajectories: trajectorySummary.stations,
     huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
     monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
+    sensor_integrity: topologySensorIntegrity,
+    sowy_corroboration: safeOptions.sowyCorroboration || null,
     flanking_polders: configFlankingPolders.map(p => ({
       ...p,
       choke_point_nodes: Array.isArray(p.choke_point_nodes) ? [...p.choke_point_nodes] : [],
@@ -6309,18 +6713,19 @@ export function evaluateHuishCutoffMargin(measuresOrReadings, options = {}) {
     readingsAreMAOD: options.readingsAreMAOD
   });
 
-  if (traj.suppressed) {
+  const huishAnomaly = options.sensorIntegrity?.anomalies?.['52120'] || null;
+  if (traj.suppressed || huishAnomaly) {
     return {
       station_id: '52120',
       cutoff_mAOD: cutoffM,
-      stage_mAOD: traj.static_stage_mAOD,
+      stage_mAOD: huishAnomaly ? huishAnomaly.observed_mAOD : traj.static_stage_mAOD,
       headroom_m: null,
       is_cutoff: false,
       suppressed: true,
-      suppression_reason: traj.suppression_reason,
+      suppression_reason: huishAnomaly ? 'SENSOR_ANOMALY' : traj.suppression_reason,
       closing_rate_cm_per_hr: null,
       runway_hours: null,
-      status_label: traj.label,
+      status_label: huishAnomaly ? 'Trend forecasts paused (gauge reading check)' : traj.label,
       provenance_note: 'EA Huish Episcopi PS 8.20 mAOD receiving-river pump cut-off correlation (River Yeo 52120 -> Longload Drain 52152)'
     };
   }
@@ -6387,10 +6792,13 @@ export function evaluateMonksClyseHeadroom(measures, options = {}) {
   const downTraj = computeTrajectoryMetrics(downReadings, { stationId: '52234', nowMs, registry });
   const minDeltaH = HYDRO_THRESHOLDS.MONKS_LEAZE.MIN_DELTA_H;
 
-  if (upTraj.suppressed || downTraj.suppressed) {
-    const reason = downTraj.suppressed
-      ? `52234_${downTraj.suppression_reason}`
-      : `52233_${upTraj.suppression_reason}`;
+  const upAnomaly = options.sensorIntegrity?.anomalies?.['52233'] || null;
+  if (upTraj.suppressed || downTraj.suppressed || upAnomaly) {
+    const reason = upAnomaly
+      ? '52233_SENSOR_ANOMALY'
+      : (downTraj.suppressed
+        ? `52234_${downTraj.suppression_reason}`
+        : `52233_${upTraj.suppression_reason}`);
     return {
       upstream_station_id: '52233',
       downstream_station_id: '52234',
@@ -6400,9 +6808,11 @@ export function evaluateMonksClyseHeadroom(measures, options = {}) {
       delta_h_rate_cm_per_hr: null,
       min_delta_h_m: minDeltaH,
       shrinkage_warning: false,
-      status_label: downTraj.suppressed
-        ? `Head differential paused (52234 ${downTraj.short_label.toLowerCase()})`
-        : `Head differential paused (52233 ${upTraj.short_label.toLowerCase()})`
+      status_label: upAnomaly
+        ? 'Head differential paused (52233 gauge reading check)'
+        : (downTraj.suppressed
+          ? `Head differential paused (52234 ${downTraj.short_label.toLowerCase()})`
+          : `Head differential paused (52233 ${upTraj.short_label.toLowerCase()})`)
     };
   }
 
@@ -6452,6 +6862,7 @@ export function evaluateMonksClyseHeadroom(measures, options = {}) {
 export function computeAllStationTrajectories(measures = {}, options = {}) {
   const registry = options.registry || STATION_REGISTRY;
   const nowMs = options.nowMs ?? Date.now();
+  const sensorIntegrity = options.sensorIntegrity || evaluateSensorIntegrity(measures, { nowMs, registry });
   const stations = {};
   const stationIds = Object.keys(registry).sort();
   for (const stationId of stationIds) {
@@ -6460,18 +6871,35 @@ export function computeAllStationTrajectories(measures = {}, options = {}) {
     const readings = getStationReadingsFromMeasures(measures, stationId, registry);
     const stageMAOD = isRel ? null : extractStationStage(measures, stationId);
     const stageLocalM = isRel ? extractStationLocalStage(measures, stationId) : null;
-    stations[stationId] = computeTrajectoryMetrics(readings, {
+    let traj = computeTrajectoryMetrics(readings, {
       stationId,
       nowMs,
       stageMAOD,
       stageLocalM,
       registry
     });
+    if (sensorIntegrity?.anomalies?.[stationId] && traj) {
+      traj = {
+        ...traj,
+        suppressed: true,
+        suppression_reason: 'SENSOR_ANOMALY',
+        regime: 'SUPPRESSED',
+        label: 'Trend forecasts paused (gauge reading check)',
+        short_label: 'Trend forecasts paused',
+        detail: sensorIntegrity.anomalies[stationId].message || 'Trend forecasts paused while gauge reading is checked.',
+        rate_m_per_hr: null,
+        rate_cm_per_hr: null,
+        prior_rate_cm_per_hr: null,
+        inflection_cm_per_hr: null,
+        runway: null
+      };
+    }
+    stations[stationId] = traj;
   }
   return {
     stations,
-    huish_cutoff_margin: evaluateHuishCutoffMargin(measures, { nowMs, registry }),
-    monks_clyse_headroom: evaluateMonksClyseHeadroom(measures, { nowMs, registry })
+    huish_cutoff_margin: evaluateHuishCutoffMargin(measures, { nowMs, registry, sensorIntegrity }),
+    monks_clyse_headroom: evaluateMonksClyseHeadroom(measures, { nowMs, registry, sensorIntegrity })
   };
 }
 

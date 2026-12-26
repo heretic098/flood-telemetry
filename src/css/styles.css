@@ -11121,3 +11121,84 @@ a.sponge-inline-pill:hover {
 .forecast-caveats-body p:last-child {
   margin-bottom: 0;
 }
+
+/* v2.12.4: Sensor Integrity Advisory (#128), All-Time Peak (#112) & CSV Export (#113) */
+.sensor-integrity-advisory {
+  background: rgba(120, 53, 15, 0.42);
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 0.75rem;
+  color: #f8fafc;
+}
+
+.sensor-integrity-advisory-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fde68a;
+  margin-bottom: 0.3rem;
+}
+
+.sensor-integrity-advisory-body {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #f8fafc;
+  margin: 0;
+}
+
+.sensor-integrity-ref-chip {
+  margin-top: 0.45rem;
+  padding: 0.35rem 0.55rem;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.all-time-peak-card {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+  margin-top: 0.65rem;
+}
+
+.all-time-peak-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  text-transform: uppercase;
+  margin-bottom: 0.25rem;
+}
+
+.all-time-peak-val {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.all-time-peak-sub {
+  font-size: 0.76rem;
+  color: #38bdf8;
+  margin-top: 0.2rem;
+}
+
+.csv-download-btn {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #0f172a;
+  color: #f8fafc !important;
+  border-color: rgba(56, 189, 248, 0.6) !important;
+  font-weight: 600;
+}
+
+.csv-download-btn:hover,
+.csv-download-btn:focus-visible {
+  background: #1e293b;
+  border-color: #38bdf8 !important;
+}

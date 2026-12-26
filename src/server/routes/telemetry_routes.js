@@ -27,8 +27,13 @@ import {
   extractStationStage,
   evaluateRoadNetwork,
   computeAllStationTrajectories,
+  evaluateSensorIntegrity,
+  STATION_REGISTRY,
+  STATION_MAX_ON_RECORD,
+  REFERENCE_GAUGES,
   RAINGAUGE_PROVENANCE
 } from '../../js/hydro_engine.js';
+import { getSowyCorroborationSnapshot } from '../../js/api/hydrology_flow_ingest.js';
 import {
   validateApiStatusPayload,
   validateApiTopologyPayload,
@@ -90,17 +95,25 @@ export function createTelemetryRouteHandler({
     if (pathname === '/api/topology' || pathname === '/api/topology/') {
       const stored = getStoredTelemetry();
       const nowMs = Date.now();
-      const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, { nowMs });
+      const sowyCorroboration = getSowyCorroborationSnapshot(db, { nowMs });
+      const sensorIntegrity = evaluateSensorIntegrity(stored.measures, { nowMs });
+      const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, {
+        nowMs,
+        sowyCorroboration,
+        sensorIntegrity
+      });
       const stationFlatlineHours = computeStationFlatlineHours(stored.measures, db, {
         nowMs,
         dbSyncedAt: stored.db_synced_at
       });
       const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
       const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
-      const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs });
+      const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs, sensorIntegrity });
       topologyPayload.station_flatline_hours = stationFlatlineHours;
       topologyPayload.tidal_intelligence = tidalIntelligence;
       topologyPayload.catchment_saturation = catchmentSaturation;
+      topologyPayload.sowy_corroboration = sowyCorroboration;
+      topologyPayload.sensor_integrity = sensorIntegrity;
       topologyPayload.wave_lag = getWaveLagMemoized({
         nowMs,
         stored,
@@ -271,7 +284,7 @@ export function createTelemetryRouteHandler({
       return true;
     }
 
-    // API Route: Historical telemetry
+    // API Route: Historical telemetry (JSON default, or CSV via ?format=csv [Issue #113])
     if (pathname.startsWith('/api/history')) {
       try {
         const historyWindow = parseHistoryWindow(urlObj.searchParams.get('range'), {
@@ -280,13 +293,83 @@ export function createTelemetryRouteHandler({
         const range = historyWindow.preset;
         const days = historyWindow.days;
         const sinceTime = historyWindow.fromIso;
+        const format = (urlObj.searchParams.get('format') || 'json').toLowerCase().trim();
+        const stationFilter = (urlObj.searchParams.get('station_id') || '').trim();
+        const measureFilter = (urlObj.searchParams.get('measure_id') || '').trim();
 
-        const rows = db.prepare(`
-          SELECT measure_id, date_time, value 
-          FROM historical_telemetry 
-          WHERE date_time >= ? 
-          ORDER BY date_time DESC
-        `).all(sinceTime);
+        let sql = 'SELECT measure_id, date_time, value FROM historical_telemetry WHERE date_time >= ?';
+        const params = [sinceTime];
+
+        if (measureFilter) {
+          sql += ' AND measure_id = ?';
+          params.push(measureFilter);
+        } else if (stationFilter) {
+          const stReg = STATION_REGISTRY[stationFilter] || REFERENCE_GAUGES[stationFilter];
+          if (stReg) {
+            const candidateIds = [stReg.measure_id, ...(Array.isArray(stReg.alt_measure_ids) ? stReg.alt_measure_ids : [])].filter(Boolean);
+            sql += ` AND measure_id IN (${candidateIds.map(() => '?').join(', ')})`;
+            params.push(...candidateIds);
+          } else {
+            sql += ' AND measure_id LIKE ?';
+            params.push(`${stationFilter}-%`);
+          }
+        }
+        sql += ' ORDER BY date_time DESC';
+
+        const rows = db.prepare(sql).all(...params);
+
+        if (format === 'csv') {
+          const sanitizeCsvCell = (val) => {
+            if (val === null || val === undefined) return '';
+            let s = String(val);
+            if (/^[\s]*[=+\-@\t\r]/.test(s)) {
+              s = `'${s}`;
+            }
+            if (/[",\r\n]/.test(s)) {
+              return `"${s.replace(/"/g, '""')}"`;
+            }
+            return s;
+          };
+
+          const lines = [
+            '# Somerset Flood Telemetry Historical Stage Export (Open Government Licence v3.0 - Environment Agency)',
+            `# Window: ${range} (since ${sinceTime}) | Stage-only observational telemetry (no volumetric discharge)`,
+            'timestamp_utc,station_id,measure_id,stage_raw,stage_mAOD,unit'
+          ];
+
+          for (const r of rows) {
+            const stId = String(r.measure_id || '').split('-')[0];
+            const stReg = STATION_REGISTRY[stId] || REFERENCE_GAUGES[stId] || null;
+            const rawVal = typeof r.value === 'number' && Number.isFinite(r.value) ? r.value : null;
+            const isMeasureMaod = typeof r.measure_id === 'string' && r.measure_id.endsWith('-mAOD');
+            const isRel = stReg
+              ? (stReg.datum_offset_mAOD === null || Boolean(stReg.is_relative_datum))
+              : !isMeasureMaod;
+            const datumOffset = stReg ? (Number(stReg.datum_offset_mAOD) || 0) : 0;
+            const maodVal = (rawVal !== null && !isRel)
+              ? Number((rawVal + datumOffset).toFixed(3))
+              : '';
+            const unit = isRel ? (stReg?.stage_unit || 'm') : 'mAOD';
+            lines.push([
+              sanitizeCsvCell(r.date_time),
+              sanitizeCsvCell(stId),
+              sanitizeCsvCell(r.measure_id),
+              rawVal !== null ? rawVal.toFixed(3) : '',
+              maodVal !== '' ? maodVal.toFixed(3) : '',
+              sanitizeCsvCell(unit)
+            ].join(','));
+          }
+
+          const safeFileTag = (stationFilter || measureFilter || 'all_stations').replace(/[^a-zA-Z0-9_-]/g, '_');
+          const csvBody = `${lines.join('\r\n')}\r\n`;
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="somerset-flood-${safeFileTag}-${range}.csv"`,
+            'Cache-Control': 'public, max-age=300, s-maxage=300'
+          });
+          res.end(req.method === 'HEAD' ? undefined : csvBody);
+          return true;
+        }
 
         const measures = {};
         for (const r of rows) {
@@ -369,7 +452,9 @@ export function createTelemetryRouteHandler({
       const eaWarningStates = getActiveEAWarningStatesMap(db);
       const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
       const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs, measures: stored.measures });
-      const trajectorySummary = computeAllStationTrajectories(measures, { nowMs });
+      const sowyCorroboration = getSowyCorroborationSnapshot(db, { nowMs });
+      const sensorIntegrity = evaluateSensorIntegrity(measures, { nowMs });
+      const trajectorySummary = computeAllStationTrajectories(measures, { nowMs, sensorIntegrity });
 
       const statusPayload = {
         status: 'ok',
@@ -394,6 +479,9 @@ export function createTelemetryRouteHandler({
         trajectories: trajectorySummary.stations,
         huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
         monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
+        sowy_corroboration: sowyCorroboration,
+        sensor_integrity: sensorIntegrity,
+        station_records: STATION_MAX_ON_RECORD,
         wave_lag: getWaveLagMemoized({
           nowMs,
           stored,
