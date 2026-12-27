@@ -690,6 +690,16 @@ export const MIGRATIONS = [
     up(db) {
       db.exec(HYDROLOGY_FLOW_READINGS_DDL);
     }
+  },
+  {
+    version: 21,
+    name: 'add_historical_telemetry_date_time_index',
+    up(db) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_historical_telemetry_date_time
+          ON historical_telemetry(date_time DESC);
+      `);
+    }
   }
 ];
 

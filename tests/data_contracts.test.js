@@ -320,12 +320,19 @@ test('API Topology Contract: enforces 5 canonical structural classes and null ga
   assert.ok(invalidRes.errors.some(e => e.includes('must have null or undefined crest_mAOD')));
 });
 
-test('API History Contract: validates ranges 24h, 7d, 30d and rejects invalid ranges', () => {
+test('API History Contract: validates ranges 24h, 7d, 30d, 90d, custom with archive_bounds and rejects invalid ranges', () => {
   const validHistory = {
     status: 'ok',
-    range: '24h',
-    days: 1,
-    since: '2026-11-01T12:00:00Z',
+    range: '90d',
+    days: 90,
+    since: '2026-08-04T12:00:00Z',
+    until: '2026-11-02T12:00:00Z',
+    archive_bounds: {
+      earliest: '2026-07-01T00:00:00Z',
+      latest: '2026-11-02T12:00:00Z'
+    },
+    resolution: '3h',
+    downsampled: true,
     total_records: 2,
     measures: {
       '52118': [
@@ -337,6 +344,25 @@ test('API History Contract: validates ranges 24h, 7d, 30d and rejects invalid ra
 
   assert.equal(validateApiHistoryPayload(validHistory).valid, true);
 
-  const invalidRange = { ...validHistory, range: '90d', days: 90 };
+  const validCustom = {
+    ...validHistory,
+    range: 'custom',
+    days: 12.5,
+    from: '2026-10-10T00:00:00Z',
+    to: '2026-10-22T12:00:00Z',
+    resolution: '15m',
+    downsampled: false
+  };
+  assert.equal(validateApiHistoryPayload(validCustom).valid, true);
+
+  const invalidRange = { ...validHistory, range: '365d', days: 365 };
   assert.equal(validateApiHistoryPayload(invalidRange).valid, false);
+
+  const forbiddenCalc = {
+    ...validHistory,
+    measures: {
+      '52118': [{ dateTime: '2026-11-02T12:00:00Z', value: 4.52, cumecs: 12.1 }]
+    }
+  };
+  assert.equal(validateApiHistoryPayload(forbiddenCalc).valid, false);
 });

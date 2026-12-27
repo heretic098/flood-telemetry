@@ -9,6 +9,7 @@ import { CAMERA_CATALOG } from '../src/js/api/camera_buffer.js';
 
 // Load source files for automated static and heuristic analysis
 const topologyJsPath = path.resolve('src/js/topology.js');
+const topologyRenderersJsPath = path.resolve('src/js/modules/topology_inspector_renderers.js');
 const appJsPath = path.resolve('src/js/app.js');
 const sparklineJsPath = path.resolve('src/js/sparkline.js');
 const stylesCssPath = path.resolve('src/css/styles.css');
@@ -17,7 +18,7 @@ const indexHtmlPath = path.resolve('src/index.html');
 const methodologyHtmlPath = path.resolve('src/methodology.html');
 const jargonPopoverJsPath = path.resolve('src/js/jargon_popover.js');
 
-const topologyJs = fs.readFileSync(topologyJsPath, 'utf8');
+const topologyJs = fs.readFileSync(topologyJsPath, 'utf8') + '\n' + fs.readFileSync(topologyRenderersJsPath, 'utf8');
 const appJs = fs.readFileSync(appJsPath, 'utf8');
 const sparklineJs = fs.readFileSync(sparklineJsPath, 'utf8');
 const stylesCss = fs.readFileSync(stylesCssPath, 'utf8');
@@ -980,12 +981,13 @@ test('UI/UX Audit 6.7 (Issue #53): Sowy / KSD Control Chain Disambiguation, Beer
 
 
 test('UI/UX Audit (Issue #53 review): 52234 card is reachable while DIVERTING, Oath Lock is suppressed when 52234 is degraded, and 52233 events are priority-ordered', () => {
-  const topologyJs = fs.readFileSync(path.join(process.cwd(), 'src/js/topology.js'), 'utf8');
-  assert.match(topologyJs, /useControlStructureCard = isControlStructure && node\.id !== '52234'/);
-  assert.match(topologyJs, /else if \(useControlStructureCard\)/);
-  assert.match(topologyJs, /oathDegraded/);
-  assert.match(topologyJs, /'52233': \['monks_leaze_clyse', 'allermoor_spillway', 'west_sedgemoor'\]/);
-  assert.ok(!topologyJs.includes('hydro_engine.js?v='), 'topology.js must not import hydro_engine.js with a ?v= query (duplicate module load)');
+  const topologyCoreJs = fs.readFileSync(path.join(process.cwd(), 'src/js/topology.js'), 'utf8');
+  const topologyRenderersJs = fs.readFileSync(path.join(process.cwd(), 'src/js/modules/topology_inspector_renderers.js'), 'utf8');
+  assert.match(topologyCoreJs, /useControlStructureCard = isControlStructure && node\.id !== '52234'/);
+  assert.match(topologyRenderersJs, /if \(useControlStructureCard\) return 'spillway'/);
+  assert.match(topologyRenderersJs, /oathDegraded/);
+  assert.match(topologyCoreJs, /'52233': \['monks_leaze_clyse', 'allermoor_spillway', 'west_sedgemoor'\]/);
+  assert.ok(!topologyCoreJs.includes('hydro_engine.js?v='), 'topology.js must not import hydro_engine.js with a ?v= query (duplicate module load)');
   const panelJs = fs.readFileSync(path.join(process.cwd(), 'src/js/modules/staff_gauge_panel.js'), 'utf8');
   assert.ok(!panelJs.includes('?v=1.2.0'));
 });
@@ -1011,9 +1013,11 @@ test('UI/UX Audit (Issue #59 review): THROTTLED / REVERSE_LOCK clyse nodes never
     assert.doesNotMatch(text, /gates are raised/i);
   }
 
-  const topologyJs = fs.readFileSync(path.join(process.cwd(), 'src/js/topology.js'), 'utf8');
-  assert.match(topologyJs, /downFreshness\.isOffline \|\| downFreshness\.isStale \|\| downFreshness\.isFlatlined/);
-  assert.ok(!topologyJs.includes("Assumed to spill at about the same Parrett stage"), 'Allermoor copy must not assume a crest');
+  const topologyCoreJs = fs.readFileSync(path.join(process.cwd(), 'src/js/topology.js'), 'utf8');
+  const topologyRenderersJs = fs.readFileSync(path.join(process.cwd(), 'src/js/modules/topology_inspector_renderers.js'), 'utf8');
+  const combinedTopology = topologyCoreJs + '\n' + topologyRenderersJs;
+  assert.match(combinedTopology, /downFreshness\.isOffline \|\| downFreshness\.isStale \|\| downFreshness\.isFlatlined/);
+  assert.ok(!combinedTopology.includes("Assumed to spill at about the same Parrett stage"), 'Allermoor copy must not assume a crest');
 
   const { ASSET_DEFINITIONS } = await import('../src/js/hydro_engine.js');
   for (const [assetKey, asset] of Object.entries(ASSET_DEFINITIONS)) {

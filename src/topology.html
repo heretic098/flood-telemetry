@@ -172,13 +172,37 @@
           <span class="live-dot"></span>
           <span>RIVER NETWORK MAP</span>
         </div>
+        <button type="button" id="btn-enter-replay" class="replay-entry-btn" aria-pressed="false" title="Replay archived multi-day storm telemetry across the river network">
+          🕒 Storm Replay
+        </button>
       </div>
       <!-- INCLUDE: nav -->
       <div class="time-preset-group" id="time-preset-group" title="Select historical lookback window for sparklines and status evaluation">
         <span class="preset-label">Period:</span>
         <button class="preset-btn active" data-range="24h" id="btn-preset-24h">24h</button>
         <button class="preset-btn" data-range="7d" id="btn-preset-7d">7d</button>
-        <button class="preset-btn" data-range="30d" id="btn-preset-30d">30d Archive</button>
+        <button class="preset-btn" data-range="30d" id="btn-preset-30d">30d</button>
+        <button class="preset-btn" data-range="90d" id="btn-preset-90d">90d</button>
+        <button type="button" class="preset-btn preset-custom-btn" id="btn-preset-custom" aria-expanded="false" aria-controls="custom-range-popover">Custom Dates</button>
+        <div id="custom-range-popover" class="custom-range-popover hidden" role="dialog" aria-label="Custom date range">
+          <div class="custom-range-fields">
+            <label class="custom-range-field">
+              <span class="custom-range-field-label">From</span>
+              <input type="date" id="custom-range-from" class="custom-range-input" aria-label="Start date">
+            </label>
+            <label class="custom-range-field">
+              <span class="custom-range-field-label">To</span>
+              <input type="date" id="custom-range-to" class="custom-range-input" aria-label="End date">
+            </label>
+          </div>
+          <p id="custom-range-bounds-caption" class="custom-range-bounds-caption">Saved archive: checking…</p>
+          <div class="custom-range-note-pill">Daily high and low envelope (CSV stays 15-min raw)</div>
+          <div id="custom-range-warning" class="custom-range-warning hidden" role="alert"></div>
+          <div class="custom-range-actions">
+            <button type="button" id="custom-range-apply" class="custom-range-apply-btn">Apply</button>
+            <button type="button" id="custom-range-reset" class="custom-range-reset-btn">Reset to 24h</button>
+          </div>
+        </div>
       </div>
       <div class="header-right-group">
         <div class="counter-pill" id="counter-pill" role="status" aria-live="polite">[ Loading Topology... ]</div>
@@ -190,6 +214,15 @@
       </div>
     </div>
     
+    <div id="replay-safety-banner" class="replay-safety-banner hidden" role="status" aria-live="polite">
+      <div class="replay-safety-banner-text">
+        <span aria-hidden="true">⚠️</span>
+        <strong>ARCHIVED REPLAY (NOT LIVE / NOT A FORECAST)</strong>
+        <span id="replay-safety-timestamp" class="replay-safety-timestamp"></span>
+      </div>
+      <button type="button" id="btn-replay-return-live" class="replay-return-live-btn">Return to Live</button>
+    </div>
+
     <div class="alert-banner" id="alert-banner" role="status" aria-live="polite">
       INITIALIZING RIVER TOPOLOGY TELEMETRY...
     </div>
@@ -236,6 +269,78 @@
           <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Clyse">Clyse <span class="jargon-help-icon" aria-hidden="true">?</span></span>
           <span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="Penning">Penning <span class="jargon-help-icon" aria-hidden="true">?</span></span>
         </div>
+      </div>
+    </section>
+
+    <section id="storm-replay-bar" class="storm-replay-bar hidden" role="region" aria-label="Multi-Day Storm Replay Scrubber Controls">
+      <div class="replay-transport-row">
+        <div class="replay-transport-buttons" role="toolbar" aria-label="Replay Playback Controls">
+          <button type="button" id="replay-play-btn" class="replay-btn replay-play-btn" aria-label="Play archived storm replay">
+            <span aria-hidden="true">▶</span> Play
+          </button>
+          <button type="button" id="replay-step-back-btn" class="replay-btn" aria-label="Step back 15 minutes">
+            <span aria-hidden="true">◀</span> -15m
+          </button>
+          <button type="button" id="replay-step-fwd-btn" class="replay-btn" aria-label="Step forward 15 minutes">
+            +15m <span aria-hidden="true">▶</span>
+          </button>
+          <div class="replay-speed-group" role="group" aria-label="Replay Speed">
+            <button type="button" class="replay-btn replay-speed-btn active" data-replay-speed="1" aria-pressed="true">1×</button>
+            <button type="button" class="replay-btn replay-speed-btn" data-replay-speed="2" aria-pressed="false">2×</button>
+            <button type="button" class="replay-btn replay-speed-btn" data-replay-speed="4" aria-pressed="false">4×</button>
+          </div>
+          <div class="replay-window-group" role="group" aria-label="Replay Window">
+            <span class="replay-window-label">Window:</span>
+            <button type="button" class="replay-btn replay-window-btn" data-replay-window="24h" aria-pressed="false">24h</button>
+            <button type="button" class="replay-btn replay-window-btn active" data-replay-window="7d" aria-pressed="true">7d</button>
+            <button type="button" class="replay-btn replay-window-btn" data-replay-window="30d" aria-pressed="false">30d</button>
+          </div>
+        </div>
+
+        <div class="replay-jump-radar-group">
+          <label for="replay-event-jump" class="sr-only">Jump to Event</label>
+          <select id="replay-event-jump" class="replay-event-select" aria-label="Jump to Event">
+            <option value="">Jump to Event</option>
+          </select>
+          <span id="replay-radar-pill" class="replay-radar-pill" role="status" title="Met Office 1 km radar archive (CC BY-SA 4.0) keeps the last 7 days">
+            🌧️ 7d Radar available
+          </span>
+          <button type="button" id="btn-replay-bar-return-live" class="replay-return-live-btn">Return to Live</button>
+        </div>
+      </div>
+
+      <div class="replay-scrubber-row">
+        <div class="replay-scrubber-header">
+          <div class="replay-scrubber-title-group">
+            <span id="replay-current-time-label" class="replay-current-time-label" aria-live="polite">🕒 --</span>
+            <span id="replay-window-badge" class="replay-window-badge"></span>
+          </div>
+          <span id="replay-radar-attribution" class="replay-radar-attribution">Met Office 1 km radar archive (7-day rolling buffer, CC BY-SA 4.0) • EA gauges (OGL v3.0)</span>
+        </div>
+        <div class="replay-scrubber-track-wrap">
+          <div id="replay-scrubber-tooltip" class="replay-scrubber-tooltip hidden" aria-hidden="true"></div>
+          <div id="replay-event-markers" class="replay-markers-track" aria-hidden="true"></div>
+          <input type="range"
+                 id="replay-timeline-scrubber"
+                 class="replay-timeline-scrubber"
+                 min="0"
+                 max="0"
+                 step="1"
+                 value="0"
+                 aria-label="Scrub archived storm timeline" />
+        </div>
+        <div class="replay-scrubber-endpoints">
+          <span id="replay-bounds-start">--</span>
+          <span id="replay-bounds-end">--</span>
+        </div>
+      </div>
+
+      <div class="replay-camera-strip" id="replay-camera-strip" aria-label="Correlated Camera Photos (thecfh.org)">
+        <div class="replay-camera-strip-header">
+          <strong>📷 Correlated Camera Photos</strong>
+          <span class="replay-camera-strip-note">7-day rolling buffer • Source: thecfh.org ↗ (host copyright applies)</span>
+        </div>
+        <div class="replay-camera-tiles" id="replay-camera-tiles"></div>
       </div>
     </section>
 

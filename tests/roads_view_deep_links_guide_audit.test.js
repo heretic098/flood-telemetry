@@ -35,6 +35,7 @@ import { renderHtmlWithPartials } from '../server.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+const customRangePickerJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/modules/custom_range_picker.js'), 'utf8');
 
 // Load source documents with layout partial injection
 const indexHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/index.html'), 'utf8'), 'index.html');
@@ -45,7 +46,8 @@ const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src/css/styles.css'), 'ut
 const captureViewsJs = fs.readFileSync(path.join(ROOT_DIR, 'scripts/capture_views.js'), 'utf8');
 const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/app.js'), 'utf8');
 const navPartialHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/partials/nav.html'), 'utf8');
-const topologyJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/topology.js'), 'utf8');
+const topologyJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/topology.js'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(ROOT_DIR, 'src/js/modules/topology_inspector_renderers.js'), 'utf8');
 const timeWindowJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/time_window.js'), 'utf8');
 const roadsJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/roads.js'), 'utf8');
 const cameraGuideJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/camera_guide.js'), 'utf8');
@@ -295,12 +297,16 @@ test('Issue #17: River Topology Inspector Drawer provides direct link back to Da
 
 test('Issue #17: Shared time-preset preservation using sessionStorage across Dashboard and Topology', () => {
   assert.ok(
-    appJs.includes('bindTimeRangeButtons('),
-    'app.js must wire time-range presets via shared bindTimeRangeButtons helper'
+    appJs.includes('bindTimeRangeButtons(') || appJs.includes('initTimeRangeControls('),
+    'app.js must wire time-range presets via shared bindTimeRangeButtons/initTimeRangeControls helper'
   );
   assert.ok(
-    topologyJs.includes('bindTimeRangeButtons('),
-    'topology.js must wire time-range presets via shared bindTimeRangeButtons helper'
+    topologyJs.includes('bindTimeRangeButtons(') || topologyJs.includes('initTimeRangeControls('),
+    'topology.js must wire time-range presets via shared bindTimeRangeButtons/initTimeRangeControls helper'
+  );
+  assert.ok(
+    customRangePickerJs.includes('bindTimeRangeButtons('),
+    'custom_range_picker.js must delegate preset buttons to shared bindTimeRangeButtons helper'
   );
   assert.ok(
     timeWindowJs.includes("TIME_RANGE_STORAGE_KEY = 'somerset_time_range'"),

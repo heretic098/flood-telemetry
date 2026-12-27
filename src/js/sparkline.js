@@ -14,11 +14,12 @@ import { PRECIPITATION_PALETTE, classifyRainfallIntensity } from './hydro_engine
 export { escapeHTML, escapeAttr, formatRelativeAge, formatSpanUnit, PRECIPITATION_PALETTE };
 
 /**
- * Normalizes input telemetry points into numerical values and ISO timestamps.
- * Accepts arrays of numbers or objects ({ value, time | isoTime | dateTime }).
+ * Normalizes input telemetry points into numerical values (or `null` for missing
+ * readings / outage gaps) and ISO timestamps.
+ * Accepts arrays of numbers/nulls or objects ({ value, time | isoTime | dateTime }).
  *
- * @param {Array<number|Object>} pointsInput
- * @returns {{ values: number[], timestamps: string[], count: number, latestVal: number|null }}
+ * @param {Array<number|null|Object>} pointsInput
+ * @returns {{ values: Array<number|null>, timestamps: string[], count: number, latestVal: number|null }}
  */
 export function normalizePoints(pointsInput) {
   if (!Array.isArray(pointsInput) || pointsInput.length === 0) {
@@ -28,15 +29,22 @@ export function normalizePoints(pointsInput) {
   const timestamps = [];
   for (let i = 0; i < pointsInput.length; i++) {
     const item = pointsInput[i];
-    if (typeof item === 'number') {
+    if (item === null) {
+      values.push(null);
+      timestamps.push('');
+    } else if (typeof item === 'number') {
       if (!isNaN(item)) {
         values.push(item);
         timestamps.push('');
       }
     } else if (item && typeof item === 'object') {
-      if (typeof item.value === 'number' && !isNaN(item.value)) {
+      const ts = item.time || item.isoTime || item.dateTime || '';
+      if (item.value === null) {
+        values.push(null);
+        timestamps.push(ts);
+      } else if (typeof item.value === 'number' && !isNaN(item.value)) {
         values.push(item.value);
-        timestamps.push(item.time || item.isoTime || item.dateTime || '');
+        timestamps.push(ts);
       }
     }
   }
@@ -46,10 +54,11 @@ export function normalizePoints(pointsInput) {
 
 /**
  * Computes min/max bounds, vertical scaling span, and crest relevance.
- * Auto-scales tightly around active 24h readings so water movements are clearly visible (UI-DAT-02).
+ * Auto-scales tightly around active readings so water movements are clearly visible (UI-DAT-02).
+ * Ignores `null` outage sentinels when deriving numeric extrema.
  * Expands frame to include engineered crest only when water rises within 80cm of crest or is overtopping.
  *
- * @param {number[]} values
+ * @param {Array<number|null>} values
  * @param {Object} [options={}]
  * @param {number} [options.minSpan] - Minimum scale window (e.g. 0.50m for station cards, 1.0m for dual sparklines)
  * @param {number|null} [options.crestHeight] - Engineered crest elevation in mAOD (spillways only)
@@ -58,7 +67,7 @@ export function normalizePoints(pointsInput) {
  *   rawMin: number,
  *   rawMax: number,
  *   rawRange: number,
- *   latestVal: number,
+ *   latestVal: number|null,
  *   yMin: number,
  *   yMax: number,
  *   effectiveRange: number,
@@ -66,7 +75,10 @@ export function normalizePoints(pointsInput) {
  * }}
  */
 export function computeSparklineBounds(values, options = {}) {
-  if (!values || values.length === 0) {
+  const finiteValues = Array.isArray(values)
+    ? values.filter(v => typeof v === 'number' && Number.isFinite(v))
+    : [];
+  if (finiteValues.length === 0) {
     return {
       rawMin: 0,
       rawMax: 1,
@@ -79,10 +91,10 @@ export function computeSparklineBounds(values, options = {}) {
     };
   }
 
-  const rawMin = Math.min(...values);
-  const rawMax = Math.max(...values);
+  const rawMin = Math.min(...finiteValues);
+  const rawMax = Math.max(...finiteValues);
   const rawRange = rawMax - rawMin;
-  const latestVal = values[values.length - 1];
+  const latestVal = finiteValues[finiteValues.length - 1];
 
   let yMin = rawMin;
   let yMax = rawMax;
@@ -179,18 +191,23 @@ export function getSparklineDimensions(custom = {}) {
 }
 
 /**
- * Projects a sequence of telemetry values into SVG 2D coordinates.
+ * Projects a sequence of telemetry values into SVG 2D coordinates, preserving
+ * `null` outage gaps as `{ x, y: null, value: null }` so discontinuous gaps
+ * never bridge across missing intervals ([RULE-HUM-01], Gate 3 AMEND-H4).
  *
- * @param {number[]} values
+ * @param {Array<number|null>} values
  * @param {{ yMin: number, effectiveRange: number }} bounds
  * @param {{ width: number, height: number, marginTop: number, marginBottom: number, marginLeft: number, drawWidth: number, drawHeight: number }} dimensions
- * @returns {Array<{ x: number, y: number, value: number }>}
+ * @returns {Array<{ x: number, y: number|null, value: number|null }>}
  */
 export function projectCoordinates(values, bounds, dimensions) {
   if (!values || values.length === 0) return [];
   const len = Math.max(1, values.length - 1);
   return values.map((val, idx) => {
     const x = dimensions.marginLeft + (idx / len) * dimensions.drawWidth;
+    if (typeof val !== 'number' || !Number.isFinite(val)) {
+      return { x, y: null, value: null };
+    }
     const normalizedY = (val - bounds.yMin) / bounds.effectiveRange;
     const y = dimensions.height - dimensions.marginBottom - (normalizedY * dimensions.drawHeight);
     return { x, y, value: val };
@@ -198,24 +215,47 @@ export function projectCoordinates(values, bounds, dimensions) {
 }
 
 /**
- * Builds SVG polyline points string ("x1,y1 x2,y2 ...").
+ * Builds SVG polyline points string ("x1,y1 x2,y2 ...") for contiguous non-null points.
  *
- * @param {Array<{ x: number, y: number }>} projectedCoords
+ * @param {Array<{ x: number, y: number|null }>} projectedCoords
  * @returns {string}
  */
 export function buildSvgPoints(projectedCoords) {
-  return projectedCoords.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  return (projectedCoords || [])
+    .filter(p => p && typeof p.y === 'number' && Number.isFinite(p.y))
+    .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(' ');
 }
 
 /**
- * Builds SVG path definition ("M x1,y1 L x2,y2 ...").
+ * Builds SVG path definition ("M x1,y1 x2,y2 ..."), breaking into separate `M`
+ * subpaths whenever a `null` gap appears so outages render as honest visual gaps.
  *
- * @param {Array<{ x: number, y: number }>} projectedCoords
+ * @param {Array<{ x: number, y: number|null }>} projectedCoords
  * @returns {string}
  */
 export function buildSvgPath(projectedCoords) {
   if (!projectedCoords || projectedCoords.length === 0) return '';
-  return 'M ' + projectedCoords.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const segments = [];
+  let current = [];
+  for (const p of projectedCoords) {
+    if (p && typeof p.y === 'number' && Number.isFinite(p.y)) {
+      current.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+    } else if (current.length > 0) {
+      segments.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) {
+    segments.push(current);
+  }
+  if (segments.length === 0) return '';
+  return segments.map((seg) => {
+    if (seg.length === 1 && segments.length > 1) {
+      return `M ${seg[0]} L ${seg[0]}`;
+    }
+    return `M ${seg.join(' ')}`;
+  }).join(' ');
 }
 
 /**
@@ -232,10 +272,10 @@ export function calculatePointY(value, bounds, dimensions) {
 }
 
 /**
- * Identifies tide-locked intervals where sea stage >= inland stage.
+ * Identifies tide-locked intervals where sea stage >= inland stage (ignoring null gaps).
  *
- * @param {number[]} seaValues
- * @param {number[]} inlandValues
+ * @param {Array<number|null>} seaValues
+ * @param {Array<number|null>} inlandValues
  * @returns {Array<{ start: number, end: number }>}
  */
 export function computeTideLockIntervals(seaValues, inlandValues) {
@@ -244,7 +284,9 @@ export function computeTideLockIntervals(seaValues, inlandValues) {
   let startIdx = 0;
   const len = Math.min(seaValues.length, inlandValues.length);
   for (let i = 0; i < len; i++) {
-    const isLocked = seaValues[i] >= inlandValues[i];
+    const isLocked = typeof seaValues[i] === 'number' && Number.isFinite(seaValues[i])
+      && typeof inlandValues[i] === 'number' && Number.isFinite(inlandValues[i])
+      && seaValues[i] >= inlandValues[i];
     if (isLocked && !inLock) {
       inLock = true;
       startIdx = i;
@@ -470,7 +512,6 @@ export function renderCrestGuide(dimensions, bounds, crestHeight, latestVal) {
 /** Updates primary (and optional secondary) crosshair SVG attributes at target coordinates. */
 function updateCrosshairSvgElements(svg, targetX, targetY, secTargetY = null) {
   const xStr = targetX.toFixed(1);
-  const yStr = targetY.toFixed(1);
   const crosshairLine = svg.querySelector('.sparkline-crosshair');
   const dotHighlight = svg.querySelector('.sparkline-dot-highlight');
   const dotHalo = svg.querySelector('.sparkline-dot-halo');
@@ -478,19 +519,33 @@ function updateCrosshairSvgElements(svg, targetX, targetY, secTargetY = null) {
     crosshairLine.setAttribute('x1', xStr);
     crosshairLine.setAttribute('x2', xStr);
   }
+  const hasPrimary = typeof targetY === 'number' && Number.isFinite(targetY);
   if (dotHighlight) {
-    dotHighlight.setAttribute('cx', xStr);
-    dotHighlight.setAttribute('cy', yStr);
+    if (hasPrimary) {
+      dotHighlight.style.display = '';
+      dotHighlight.setAttribute('cx', xStr);
+      dotHighlight.setAttribute('cy', targetY.toFixed(1));
+    } else {
+      dotHighlight.style.display = 'none';
+    }
   }
   if (dotHalo) {
-    dotHalo.setAttribute('cx', xStr);
-    dotHalo.setAttribute('cy', yStr);
+    if (hasPrimary) {
+      dotHalo.style.display = '';
+      dotHalo.setAttribute('cx', xStr);
+      dotHalo.setAttribute('cy', targetY.toFixed(1));
+    } else {
+      dotHalo.style.display = 'none';
+    }
   }
-  if (secTargetY !== null) {
-    const secDot = svg.querySelector('.sparkline-dot-highlight-secondary');
-    if (secDot) {
+  const secDot = svg.querySelector('.sparkline-dot-highlight-secondary');
+  if (secDot) {
+    if (typeof secTargetY === 'number' && Number.isFinite(secTargetY)) {
+      secDot.style.display = '';
       secDot.setAttribute('cx', xStr);
       secDot.setAttribute('cy', secTargetY.toFixed(1));
+    } else {
+      secDot.style.display = 'none';
     }
   }
 }
@@ -514,6 +569,41 @@ export function bindInteractiveScrubbing(wrapper, options = {}) {
     if (options.onUpdate) options.onUpdate(ratio);
   };
 
+  const resolveClickPoint = (ratio) => {
+    if (typeof options.resolvePoint === 'function') {
+      return options.resolvePoint(ratio);
+    }
+    let pointsData = [];
+    let timestamps = [];
+    try {
+      pointsData = JSON.parse(svg.dataset.points || '[]');
+      timestamps = JSON.parse(svg.dataset.timestamps || '[]');
+    } catch {
+      // Ignore malformed dataset payloads
+    }
+    const len = Math.max(pointsData.length, timestamps.length);
+    const index = calculateSparklineScrubIndex(ratio, len);
+    return {
+      timestamp: timestamps[index] ?? null,
+      value: pointsData[index] ?? null,
+      index
+    };
+  };
+
+  const triggerPointClick = (ratio, event) => {
+    if (typeof options.onPointClick !== 'function') return;
+    const resolved = resolveClickPoint(ratio) || {};
+    options.onPointClick({
+      timestamp: resolved.timestamp ?? null,
+      value: resolved.value ?? null,
+      index: resolved.index ?? 0,
+      ratio,
+      wrapper,
+      svg,
+      event
+    });
+  };
+
   const handleMove = (e) => {
     if (timerRef.id) clearTimeout(timerRef.id);
     const ratio = options.getRatio ? options.getRatio(e) : calculateRatioFromEvent(e, svg, dimensions);
@@ -525,15 +615,29 @@ export function bindInteractiveScrubbing(wrapper, options = {}) {
     timerRef.id = setTimeout(() => setRatio(null), stickyDelay);
   };
 
+  const handleClick = (e) => {
+    if (typeof options.onPointClick !== 'function') return;
+    const ratio = options.getRatio ? options.getRatio(e) : calculateRatioFromEvent(e, svg, dimensions);
+    setRatio(ratio);
+    triggerPointClick(ratio, e);
+  };
+
   overlay.addEventListener('pointermove', handleMove);
   overlay.addEventListener('touchmove', handleMove, { passive: true });
   overlay.addEventListener('pointerleave', handleLeave);
+  overlay.addEventListener('click', handleClick);
 
   const handleKeyDown = (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(e.key)) return;
+    const isClickKey = (e.key === 'Enter' || e.key === ' ') && typeof options.onPointClick === 'function';
+    if (!isClickKey && !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(e.key)) return;
     e.preventDefault();
     const active = options.getActiveRatio ? options.getActiveRatio() : currentRatio;
     let ratio = active !== null && active !== undefined ? active : 1.0;
+    if (isClickKey) {
+      setRatio(ratio);
+      triggerPointClick(ratio, e);
+      return;
+    }
     const rawCount = typeof options.stepCount === 'function' ? options.stepCount() : options.stepCount;
     const step = 1 / Math.max(1, rawCount !== undefined ? rawCount : 95);
 
@@ -555,6 +659,7 @@ export function bindInteractiveScrubbing(wrapper, options = {}) {
     overlay.removeEventListener('pointermove', handleMove);
     overlay.removeEventListener('touchmove', handleMove);
     overlay.removeEventListener('pointerleave', handleLeave);
+    overlay.removeEventListener('click', handleClick);
     wrapper.removeEventListener('keydown', handleKeyDown);
   };
 }
@@ -569,12 +674,15 @@ export function bindInteractiveScrubbing(wrapper, options = {}) {
  */
 export function renderMicroSparkline(points, strokeColor = '#38bdf8', minSpan = 0.50) {
   if (!points || points.length < 2) return `<span class="micro-empty">--</span>`;
-  const rawValues = points.map(p => typeof p === 'object' ? p.value : p);
+  const rawValues = points.map(p => (p === null ? null : (typeof p === 'object' ? p.value : p)));
+  const finiteValues = rawValues.filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (finiteValues.length < 2) return `<span class="micro-empty">--</span>`;
+
   const width = 110;
   const height = 24;
 
-  const rawMin = Math.min(...rawValues);
-  const rawMax = Math.max(...rawValues);
+  const rawMin = Math.min(...finiteValues);
+  const rawMax = Math.max(...finiteValues);
   const rawRange = rawMax - rawMin;
 
   let yMin = rawMin;
@@ -587,16 +695,23 @@ export function renderMicroSparkline(points, strokeColor = '#38bdf8', minSpan = 
   }
 
   const effectiveRange = yMax - yMin || 1;
-
-  const pts = rawValues.map((p, i) => {
+  const hasNull = rawValues.some(v => typeof v !== 'number' || !Number.isFinite(v));
+  const coords = rawValues.map((p, i) => {
     const x = (i / (rawValues.length - 1)) * (width - 6) + 3;
+    if (typeof p !== 'number' || !Number.isFinite(p)) {
+      return { x, y: null };
+    }
     const y = height - 3 - (((p - yMin) / effectiveRange) * (height - 6));
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
+    return { x, y };
+  });
+
+  const shapeHtml = hasNull
+    ? `<path fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="${buildSvgPath(coords)}" />`
+    : `<polyline fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${buildSvgPoints(coords)}" />`;
 
   return `
-    <svg class="micro-sparkline" viewBox="0 0 ${width} ${height}" title="24h variation: ${(rawRange * 100).toFixed(1)}cm">
-      <polyline fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+    <svg class="micro-sparkline" viewBox="0 0 ${width} ${height}" title="Variation: ${(rawRange * 100).toFixed(1)}cm">
+      ${shapeHtml}
     </svg>
   `;
 }
@@ -604,7 +719,7 @@ export function renderMicroSparkline(points, strokeColor = '#38bdf8', minSpan = 
 /**
  * Renders a single stage sparkline SVG with dynamic statistics and accessible DOM scaffold.
  *
- * @param {Array<number|Object>} pointsInput
+ * @param {Array<number|null|Object>} pointsInput
  * @param {string} [strokeColor='#4ade80']
  * @param {Object} [options={}]
  * @returns {string}
@@ -612,15 +727,17 @@ export function renderMicroSparkline(points, strokeColor = '#38bdf8', minSpan = 
 export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', options = {}) {
   if (!pointsInput || pointsInput.length === 0) return `<div class="sparkline-empty">No telemetry data</div>`;
 
-  const { values, timestamps } = normalizePoints(pointsInput);
-  if (values.length === 0) return `<div class="sparkline-empty">No telemetry data</div>`;
+  const { values, timestamps, latestVal: rawLatest } = normalizePoints(pointsInput);
+  const finiteValues = values.filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (finiteValues.length === 0) return `<div class="sparkline-empty">No telemetry data</div>`;
 
   const width = options.width || 300;
   const height = options.height || 75;
   const minSpan = options.minSpan !== undefined ? options.minSpan : 0.50; // Enforce minimum 50cm scale window
 
   const bounds = computeSparklineBounds(values, { minSpan });
-  const { rawMin, rawMax, rawRange, latestVal, yMin, yMax } = bounds;
+  const { rawMin, rawMax, rawRange, yMin, yMax } = bounds;
+  const displayLatest = typeof rawLatest === 'number' && Number.isFinite(rawLatest) ? rawLatest : bounds.latestVal;
 
   const marginTop = 16;
   const marginBottom = 16;
@@ -631,7 +748,10 @@ export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', opti
   const dims = { width, height, marginTop, marginBottom, marginLeft, marginRight, drawWidth, drawHeight };
 
   const projected = projectCoordinates(values, bounds, dims);
-  const pts = buildSvgPoints(projected);
+  const hasNullGap = values.some(v => typeof v !== 'number' || !Number.isFinite(v));
+  const seriesShape = hasNullGap
+    ? `<path fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="${buildSvgPath(projected)}" />`
+    : `<polyline fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${buildSvgPoints(projected)}" />`;
 
   const topLabel = `Max ${rawMax.toFixed(2)}m`;
   const botLabel = `Min ${rawMin.toFixed(2)}m`;
@@ -651,7 +771,7 @@ export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', opti
       <div class="sparkline-header">
         <div class="sparkline-title-group">${streamHeader}</div>
         <div class="sparkline-stats-bar">
-          <span class="sparkline-stat-pill pill-current" title="Latest stage reading">Current: <strong>${typeof latestVal === 'number' ? latestVal.toFixed(2) : '--'}${options.unit || 'mAOD'}</strong></span>
+          <span class="sparkline-stat-pill pill-current" title="Latest stage reading">Current: <strong>${typeof displayLatest === 'number' ? displayLatest.toFixed(2) : '--'}${options.unit || 'mAOD'}</strong></span>
           <span class="sparkline-stat-pill" title="Minimum stage reading in active window">Min: <strong>${rawMin.toFixed(2)}m</strong></span>
           <span class="sparkline-stat-pill" title="Maximum stage reading in active window">Max: <strong>${rawMax.toFixed(2)}m</strong></span>
           <span class="sparkline-span-pill" title="Actual variation range">${spanText}</span>
@@ -666,7 +786,7 @@ export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', opti
            data-ymax="${yMax}"
            data-unit="${options.unit || 'mAOD'}">
         ${gridLinesHTML}
-        <polyline fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+        ${seriesShape}
         <line class="sparkline-crosshair" x1="${marginLeft}" y1="${marginTop}" x2="${marginLeft}" y2="${height - marginBottom}" />
         <circle class="sparkline-dot-halo" cx="0" cy="0" r="7" />
         <circle class="sparkline-dot-highlight" cx="0" cy="0" r="4.5" />
@@ -682,8 +802,8 @@ export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', opti
  * Renders dual sparkline SVG (Inland vs Sea Tide) with tide-locked window highlighting.
  * Strictly uses #0284c7 for sea tide stream, preventing warning orange semantic collisions (UI-COL-02).
  *
- * @param {Array<number|Object>} seaInput
- * @param {Array<number|Object>} inlandInput
+ * @param {Array<number|null|Object>} seaInput
+ * @param {Array<number|null|Object>} inlandInput
  * @param {boolean} isTideLocked
  * @param {Object} [options={}]
  * @returns {string}
@@ -703,8 +823,9 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
 
   const width = options.width || 300;
   const height = options.height || 75;
+  const hasFinite = [...seaValues, ...inlandValues].some(v => typeof v === 'number' && Number.isFinite(v));
 
-  if (n === 0) {
+  if (n === 0 || !hasFinite) {
     const streamHeader = options.streamLabel || 
       `<span class="sparkline-legend-item"><span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094)</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span></span>`;
     return `
@@ -734,8 +855,20 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
 
   const seaProjected = projectCoordinates(seaValues, bounds, dims);
   const inlandProjected = projectCoordinates(inlandValues, bounds, dims);
-  const seaPts = buildSvgPoints(seaProjected);
-  const inlandPts = buildSvgPoints(inlandProjected);
+  const seaHasNull = seaValues.some(v => typeof v !== 'number' || !Number.isFinite(v));
+  const inlandHasNull = inlandValues.some(v => typeof v !== 'number' || !Number.isFinite(v));
+
+  const primaryName = options.primaryName || 'Inland';
+  const secondaryName = options.secondaryName || 'Sea';
+  const primaryColor = options.primaryColor || '#34d399';
+  const secondaryColor = options.secondaryColor || '#0284c7';
+
+  const inlandShape = inlandHasNull
+    ? `<path fill="none" stroke="${primaryColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="${buildSvgPath(inlandProjected)}" />`
+    : `<polyline fill="none" stroke="${primaryColor}" stroke-width="2.2" points="${buildSvgPoints(inlandProjected)}" />`;
+  const seaShape = seaHasNull
+    ? `<path fill="none" stroke="${secondaryColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="${buildSvgPath(seaProjected)}" />`
+    : `<polyline fill="none" stroke="${secondaryColor}" stroke-width="2.2" points="${buildSvgPoints(seaProjected)}" />`;
 
   // Calculate exact historical tide-lock intervals (sea level >= inland level)
   const intervals = computeTideLockIntervals(seaValues, inlandValues);
@@ -747,17 +880,13 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
     const x2 = marginLeft + (inv.end / denom) * drawWidth;
     const w = Math.max(x2 - x1, 2);
 
-    if (currentRange === '7d' || currentRange === '30d') {
+    if (currentRange === '7d' || currentRange === '30d' || currentRange === '90d' || currentRange === 'custom') {
       return `<rect x="${x1.toFixed(1)}" y="${marginTop}" width="${w.toFixed(1)}" height="4" fill="rgba(230, 97, 1, 0.85)" rx="1"><title>Closed by Tide (Sea level higher than inland drain)</title></rect>`;
     } else {
       return `<rect x="${x1.toFixed(1)}" y="${marginTop}" width="${w.toFixed(1)}" height="${height - marginTop - marginBottom}" fill="rgba(230, 97, 1, 0.25)" stroke="rgba(230, 97, 1, 0.4)" stroke-width="0.5"><title>Closed by Tide: High sea level pushes one-way outfall doors shut</title></rect>`;
     }
   }).join('');
 
-  const primaryName = options.primaryName || 'Inland';
-  const secondaryName = options.secondaryName || 'Sea';
-  const primaryColor = options.primaryColor || '#34d399';
-  const secondaryColor = options.secondaryColor || '#0284c7';
   const statusPillText = options.statusPill !== undefined ? options.statusPill : (isTideLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge');
   const showTideLock = options.showTideLock !== undefined ? options.showTideLock : true;
 
@@ -789,8 +918,8 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
         ${showTideLock ? tideLockHighlights : ''}
         <line x1="${marginLeft}" y1="${marginTop}" x2="${width - marginRight + 5}" y2="${marginTop}" stroke="rgba(255, 255, 255, 0.15)" stroke-dasharray="3,3" />
         <line x1="${marginLeft}" y1="${height - marginBottom}" x2="${width - marginRight + 5}" y2="${height - marginBottom}" stroke="rgba(255, 255, 255, 0.15)" stroke-dasharray="3,3" />
-        <polyline fill="none" stroke="${primaryColor}" stroke-width="2.2" points="${inlandPts}" />
-        <polyline fill="none" stroke="${secondaryColor}" stroke-width="2.2" points="${seaPts}" />
+        ${inlandShape}
+        ${seaShape}
         <line class="sparkline-crosshair" x1="${marginLeft}" y1="${marginTop}" x2="${marginLeft}" y2="${height - marginBottom}" />
         <circle class="sparkline-dot-halo" cx="0" cy="0" r="7" />
         <circle class="sparkline-dot-highlight" cx="0" cy="0" r="4.5" />
@@ -811,41 +940,49 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
 }
 
 /**
- * Renders the Topology View inspector drawer sparkline with dynamic crest threshold lines (UI-COL-03).
+ * Renders the Topology View inspector drawer sparkline with dynamic crest threshold lines (UI-COL-03),
+ * preserving `null` intervals as discontinuous SVG gaps (Gate 3 AMEND-H4).
  *
- * @param {Array<Object>} readings - Historical readings array
+ * @param {Array<Object>} readings - Historical readings array (newest-first)
  * @param {string} [strokeColor='#38bdf8']
  * @param {number|null} [crestHeight=null] - Crest height for spillways (strictly null for gauges)
  * @param {boolean} [isRelative=false] - Whether reporting in relative m depth vs mAOD
- * @param {object} [options={}] - Optional unit override (`{ unit }`)
+ * @param {object} [options={}] - Optional overrides (`{ unit, rangeLabel, maxPoints }`)
  * @returns {string}
  */
 export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', crestHeight = null, isRelative = false, options = {}) {
+  const rangeLabel = escapeHTML(String(options?.rangeLabel || '24h'));
   if (!readings || readings.length === 0) {
-    return `<div style="padding:1rem; text-align:center; color:#64748b; font-size:0.8rem;">No 24h hydrograph historical telemetry available for this gauge.</div>`;
+    return `<div style="padding:1rem; text-align:center; color:#64748b; font-size:0.8rem;">No ${rangeLabel} hydrograph historical telemetry available for this gauge.</div>`;
   }
 
-  const rawItems = readings.slice(0, 96).map(r => ({
-    value: r.value,
-    time: r.dateTime ? new Date(r.dateTime) : null,
-    isoTime: r.dateTime || ''
+  const maxPoints = Number.isFinite(options?.maxPoints) && options.maxPoints > 0
+    ? options.maxPoints
+    : readings.length;
+  const rawItems = readings.slice(0, maxPoints).map(r => ({
+    value: r?.value === null ? null : r?.value,
+    time: r?.dateTime ? new Date(r.dateTime) : null,
+    isoTime: r?.dateTime || ''
   })).reverse();
-  const items = rawItems.filter(i => typeof i.value === 'number' && !isNaN(i.value));
+  const items = rawItems.filter(i => i.value === null || (typeof i.value === 'number' && !isNaN(i.value)));
+  const finiteValues = items
+    .map(i => i.value)
+    .filter(v => typeof v === 'number' && Number.isFinite(v));
 
-  if (items.length < 2) {
+  if (finiteValues.length < 2) {
     return `<div style="padding:1rem; text-align:center; color:#64748b; font-size:0.8rem;">Insufficient telemetry points to draw sparkline.</div>`;
   }
 
   const values = items.map(i => i.value);
   const timestamps = items.map(i => i.isoTime);
 
-  const rawMin = Math.min(...values);
-  const rawMax = Math.max(...values);
-  const latestV = values[values.length - 1];
+  const rawMin = Math.min(...finiteValues);
+  const rawMax = Math.max(...finiteValues);
+  const latestV = finiteValues[finiteValues.length - 1];
   const rawRange = rawMax - rawMin;
 
   const bounds = computeSparklineBounds(values, { crestHeight, spanPadding: 0.20 });
-  const { yMin: minV, yMax: maxV, isCrestRelevant, effectiveRange: range } = bounds;
+  const { yMin: minV, yMax: maxV, isCrestRelevant } = bounds;
 
   const w = 340;
   const h = 100;
@@ -858,8 +995,8 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
   const dims = { width: w, height: h, marginTop, marginBottom, marginLeft, marginRight, drawWidth, drawHeight };
 
   const pointsArr = projectCoordinates(values, bounds, dims);
-  const points = pointsArr.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const latestPt = pointsArr[pointsArr.length - 1];
+  const pathD = buildSvgPath(pointsArr);
+  const latestPt = [...pointsArr].reverse().find(p => p && typeof p.y === 'number' && Number.isFinite(p.y)) || pointsArr[pointsArr.length - 1];
 
   let crestLine = '';
   if (isCrestRelevant && crestHeight >= minV && crestHeight <= maxV) {
@@ -889,7 +1026,7 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
       <span class="sparkline-stat-pill">Max: <strong>${rawMax.toFixed(2)}${statUnitSuffix}</strong></span>
       <span class="sparkline-stat-pill">Δ <strong>${deltaText}</strong></span>
     </div>
-    <div class="sparkline-wrapper" tabindex="0" role="region" aria-label="24h hydrograph stage sparkline. Use Left and Right Arrow keys to scrub timeline.">
+    <div class="sparkline-wrapper" tabindex="0" role="region" aria-label="${escapeAttr(rangeLabel)} hydrograph stage sparkline. Use Left and Right Arrow keys to scrub timeline.">
       <svg class="inspector-sparkline-svg sparkline" 
            viewBox="0 0 ${w} ${h}" 
            preserveAspectRatio="none"
@@ -898,10 +1035,10 @@ export function renderInspectorSparkline(readings, strokeColor = '#38bdf8', cres
            data-ymin="${minV}"
            data-ymax="${maxV}"
            data-unit="${rawUnitAttr}"
-           aria-label="24h hydrograph stage sparkline. Min ${rawMin.toFixed(2)}${statUnitSuffix}, Max ${rawMax.toFixed(2)}${statUnitSuffix}, Latest ${latestV.toFixed(2)}${currentUnitSuffix}.">
+           aria-label="${escapeAttr(rangeLabel)} hydrograph stage sparkline. Min ${rawMin.toFixed(2)}${statUnitSuffix}, Max ${rawMax.toFixed(2)}${statUnitSuffix}, Latest ${latestV.toFixed(2)}${currentUnitSuffix}.">
         ${gridLinesHTML}
         
-        <path d="M ${points}" fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${pathD}" fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
         
         ${crestLine}
 
@@ -965,7 +1102,10 @@ export function bindInspectorSparklineEvents(container, options = {}) {
     const index = calculateSparklineScrubIndex(ratio, pointsData.length);
     const primaryVal = pointsData[index];
     const targetX = dims.marginLeft + ratio * dims.drawWidth;
-    const targetY = dims.height - dims.marginBottom - (((primaryVal - yMin) / effectiveRange) * dims.drawHeight);
+    const hasVal = typeof primaryVal === 'number' && Number.isFinite(primaryVal);
+    const targetY = hasVal
+      ? dims.height - dims.marginBottom - (((primaryVal - yMin) / effectiveRange) * dims.drawHeight)
+      : null;
 
     updateCrosshairSvgElements(svg, targetX, targetY);
 
@@ -973,7 +1113,8 @@ export function bindInspectorSparklineEvents(container, options = {}) {
       const leftPct = Math.max(16, Math.min(84, (targetX / dims.width) * 100));
       tooltip.style.left = `${leftPct.toFixed(1)}%`;
       const formatted = formatTimestampTooltip(timestamps[index]);
-      tooltip.innerHTML = `<span class="tooltip-time">${formatted.fullGmt}</span><span class="tooltip-val">${primaryVal.toFixed(2)} ${unit}</span>`;
+      const valDisplay = hasVal ? `${primaryVal.toFixed(2)} ${unit}` : 'No reading';
+      tooltip.innerHTML = `<span class="tooltip-time">${formatted.fullGmt}</span><span class="tooltip-val">${valDisplay}</span>`;
     }
   };
 
@@ -983,7 +1124,16 @@ export function bindInspectorSparklineEvents(container, options = {}) {
     stickyDelay: options.stickyDelay ?? 1200,
     timerRef: inspectorHoverTimerRef,
     stepCount: Math.max(1, pointsData.length - 1),
-    onUpdate: updateCrosshair
+    onUpdate: updateCrosshair,
+    resolvePoint: (ratio) => {
+      const index = calculateSparklineScrubIndex(ratio, pointsData.length);
+      return {
+        timestamp: timestamps[index] ?? null,
+        value: pointsData[index] ?? null,
+        index
+      };
+    },
+    onPointClick: options.onPointClick
   });
 }
 
@@ -1019,10 +1169,15 @@ export function bindSparklineEvents(container = document, options = {}) {
     const yMin = parseFloat(svg.dataset.ymin);
     const yMax = parseFloat(svg.dataset.ymax);
     const effectiveRange = yMax - yMin || 1;
-    const targetY = dims.height - dims.marginBottom - (((primaryVal - yMin) / effectiveRange) * dims.drawHeight);
+    const hasPrimary = typeof primaryVal === 'number' && Number.isFinite(primaryVal);
+    const targetY = hasPrimary
+      ? dims.height - dims.marginBottom - (((primaryVal - yMin) / effectiveRange) * dims.drawHeight)
+      : null;
     const hasSec = secondaryData.length > 0 && index < secondaryData.length;
-    const secTargetY = hasSec
-      ? dims.height - dims.marginBottom - (((secondaryData[index] - yMin) / effectiveRange) * dims.drawHeight)
+    const secVal = hasSec ? secondaryData[index] : null;
+    const hasSecFinite = typeof secVal === 'number' && Number.isFinite(secVal);
+    const secTargetY = hasSecFinite
+      ? dims.height - dims.marginBottom - (((secVal - yMin) / effectiveRange) * dims.drawHeight)
       : null;
 
     updateCrosshairSvgElements(svg, targetX, targetY, secTargetY);
@@ -1031,14 +1186,17 @@ export function bindSparklineEvents(container = document, options = {}) {
     if (tooltip) {
       tooltip.style.left = `${(targetX / dims.width) * 100}%`;
       const formatted = formatTimestampTooltip(timestamps[index]);
+      const pFmt = hasPrimary ? `${primaryVal.toFixed(2)}m` : '--';
+      const sFmt = hasSecFinite ? `${secVal.toFixed(2)}m` : '--';
       const valText = hasSec
-        ? `${svg.dataset.primaryName || 'Inland'}: ${primaryVal.toFixed(2)}m | ${svg.dataset.secondaryName || 'Sea'}: ${secondaryData[index].toFixed(2)}m`
-        : `${primaryVal.toFixed(2)} ${svg.dataset.unit || 'mAOD'}`;
+        ? `${svg.dataset.primaryName || 'Inland'}: ${pFmt} | ${svg.dataset.secondaryName || 'Sea'}: ${sFmt}`
+        : (hasPrimary ? `${primaryVal.toFixed(2)} ${svg.dataset.unit || 'mAOD'}` : 'No reading');
       tooltip.innerHTML = `<span class="tooltip-time">${formatted.dateStr} ${formatted.timeStr}</span><span class="tooltip-val">${valText}</span>`;
     }
   };
 
   const updateGlobalTimestampBanner = (ratio) => {
+    if (typeof document === 'undefined') return;
     const banner = document.getElementById('global-timestamp-banner');
     const toolbar = document.getElementById('cards-toolbar');
     const badge = document.getElementById('gt-mode-badge');
@@ -1117,7 +1275,30 @@ export function bindSparklineEvents(container = document, options = {}) {
           return 95;
         }
       },
-      onUpdate: setGlobalSparklineHover
+      onUpdate: setGlobalSparklineHover,
+      resolvePoint: (ratio) => {
+        try {
+          const pts = JSON.parse(svg.dataset.points || '[]');
+          const ts = JSON.parse(svg.dataset.timestamps || '[]');
+          const index = calculateSparklineScrubIndex(ratio, Math.max(pts.length, ts.length));
+          return {
+            timestamp: ts[index] ?? null,
+            value: pts[index] ?? null,
+            index
+          };
+        } catch (_) {
+          return { timestamp: null, value: null, index: 0 };
+        }
+      },
+      onPointClick: typeof options.onPointClick === 'function'
+        ? (pt) => {
+            const cardEl = typeof wrapper.closest === 'function' ? wrapper.closest('.moor-card') : null;
+            options.onPointClick({
+              ...pt,
+              cardId: cardEl?.id || null
+            });
+          }
+        : undefined
     });
   });
 }

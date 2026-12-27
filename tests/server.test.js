@@ -453,3 +453,83 @@ test('Legal footer [AMEND-LEGAL-04]: every key page carries OGL v3.0 Crown copyr
     assert.match(body, /Apache[- ]2\.0/, `${page} must identify the Apache-2.0 source licence`);
   }
 });
+
+test('Issue #116 /api/history: supports 90d, ?from=&to= custom windows, dynamic archive_bounds, peak/trough bucketing, and 400 validation', async () => {
+  const m52118 = '52118-level-stage-i-15_min-mAOD';
+  const m52158 = '52158-level-stage-i-15_min-mAOD';
+  const insert = db.prepare('INSERT OR REPLACE INTO historical_telemetry (measure_id, date_time, value) VALUES (?, ?, ?)');
+
+  // Seed historical data ~55 days ago (inside 90d, outside 30d) with a sharp peak/trough and a null gap
+  const oldBaseMs = Date.now() - 55 * 24 * 3600 * 1000;
+  const oldIso = (offsetMin) => new Date(oldBaseMs + offsetMin * 60000).toISOString();
+  insert.run(m52118, oldIso(0), 6.20);
+  insert.run(m52118, oldIso(15), 7.58); // sharp flood peak
+  insert.run(m52118, oldIso(30), 5.92); // sharp trough
+  insert.run(m52118, oldIso(45), null); // sensor gap
+  insert.run(m52158, oldIso(15), 7.75);
+
+  // 1. 90d preset returns the 55-day-old readings and dynamic archive_bounds
+  const res90 = await httpGet('/api/history?range=90d&station_id=52118');
+  assert.equal(res90.status, 200);
+  const body90 = JSON.parse(res90.body);
+  assert.equal(validateApiHistoryPayload(body90).valid, true);
+  assert.equal(body90.range, '90d');
+  assert.equal(body90.days, 90);
+  assert.ok(body90.archive_bounds && body90.archive_bounds.earliest && body90.archive_bounds.latest);
+  const vals90 = body90.measures[m52118].map(r => r.value);
+  assert.ok(vals90.includes(7.58), '90d lookback must include 55-day-old peak');
+
+  const dbBounds = db.prepare('SELECT MIN(date_time) AS earliest, MAX(date_time) AS latest FROM historical_telemetry').get();
+  assert.equal(body90.archive_bounds.earliest, dbBounds.earliest);
+  assert.equal(body90.archive_bounds.latest, dbBounds.latest);
+
+  // 2. Custom window <= 14d returns full 15m points (downsampled: false)
+  const from10d = new Date(oldBaseMs - 60000).toISOString();
+  const to10d = new Date(oldBaseMs + 5 * 24 * 3600 * 1000).toISOString();
+  const resCustomShort = await httpGet(`/api/history?from=${encodeURIComponent(from10d)}&to=${encodeURIComponent(to10d)}&station_id=52118`);
+  assert.equal(resCustomShort.status, 200);
+  const bodyShort = JSON.parse(resCustomShort.body);
+  assert.equal(validateApiHistoryPayload(bodyShort).valid, true);
+  assert.equal(bodyShort.range, 'custom');
+  assert.equal(bodyShort.downsampled, false);
+  assert.equal(bodyShort.resolution, '15m');
+  assert.equal(bodyShort.measures[m52118].length, 4);
+  assert.ok(bodyShort.measures[m52118].some(r => r.value === null), 'null gap preserved in custom history');
+
+  // 3. Custom window 15d–90d applies peak/trough-preserving downsampling while CSV stays raw 15m
+  const to25d = new Date(oldBaseMs + 25 * 24 * 3600 * 1000).toISOString();
+  const resCustomLong = await httpGet(`/api/history?from=${encodeURIComponent(from10d)}&to=${encodeURIComponent(to25d)}&station_id=52118`);
+  assert.equal(resCustomLong.status, 200);
+  const bodyLong = JSON.parse(resCustomLong.body);
+  assert.equal(validateApiHistoryPayload(bodyLong).valid, true);
+  assert.equal(bodyLong.downsampled, true);
+  const longVals = bodyLong.measures[m52118].map(r => r.value);
+  assert.ok(longVals.includes(7.58) && longVals.includes(5.92), 'min/max envelope preserves exact peak & trough');
+
+  const resCsvCustom = await httpGet(`/api/history?format=csv&from=${encodeURIComponent(from10d)}&to=${encodeURIComponent(to25d)}&station_id=52118`);
+  assert.equal(resCsvCustom.status, 200);
+  assert.ok(resCsvCustom.headers['content-type'].includes('text/csv'));
+  const csvRows = resCsvCustom.body.trim().split(/\r?\n/).filter(l => l && !l.startsWith('#') && !l.startsWith('timestamp_utc'));
+  assert.equal(csvRows.length, 4, 'CSV export preserves all 4 raw 15m rows');
+
+  // 4. AMEND-S2 strict station_id allowlist (no SQL wildcard LIKE injection)
+  const resWildcard = await httpGet('/api/history?range=90d&station_id=%25');
+  assert.equal(resWildcard.status, 200);
+  const bodyWildcard = JSON.parse(resWildcard.body);
+  assert.equal(bodyWildcard.total_records, 0, 'SQL % wildcard must not match arbitrary stations');
+
+  // 5. AMEND-S2 HTTP 400 validation (never silently falls back to 30d)
+  const invalidQueries = [
+    '/api/history?from=not-a-date&to=2026-11-01T00:00:00Z',
+    '/api/history?from=2026-11-01T00:00:00Z',
+    '/api/history?from=2026-11-10T00:00:00Z&to=2026-11-10T00:00:00Z',
+    '/api/history?from=2026-11-12T00:00:00Z&to=2026-11-10T00:00:00Z',
+    '/api/history?from=2026-01-01T00:00:00Z&to=2026-05-01T00:00:00Z'
+  ];
+  for (const badRoute of invalidQueries) {
+    const badRes = await httpGet(badRoute);
+    assert.equal(badRes.status, 400, `${badRoute} must return HTTP 400`);
+    const errJson = JSON.parse(badRes.body);
+    assert.equal(errJson.status, 'error');
+  }
+});

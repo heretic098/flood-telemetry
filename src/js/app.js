@@ -1,6 +1,7 @@
 import { evaluateSpillway, evaluateGateState, aggregateGlobalStatus, evaluatePumpStatus, evaluateSowyChannel, evaluateAthelneySpillway, evaluateGravityClyse, evaluateBeerWall, evaluateOathLock, evaluateDunballEmergencyPumping, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, evaluateMidelney, STATION_REGISTRY, ASSET_DEFINITIONS, PATCH_PROFILES, RAINFALL_CATCHMENT_ZONES, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, RAINGAUGE_REGISTRY, GAUGE_DATUMS, HYDRO_THRESHOLDS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, formatClearanceText, computeTrendVector, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, disambiguateRiverTrend, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyRainfallIntensity, classifyApi30Regime, evaluateWaveLag, DEFAULT_TELEMETRY_OPS_STALE_MINUTES } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
+import { openCameraTimeMachine, resolveTimeMachineCameraIds } from './modules/camera_modal.js';
 import { createRefreshController } from './modules/refresh_controller.js';
 import { setupOfflineBanner as setupResilienceBanner } from './modules/network_resilience.js';
 import {
@@ -24,7 +25,9 @@ import {
 } from './modules/met_office_ui.js';
 export { getRainfallBadgeMeta };
 import { formatPlainEnglishTransition, classifyVisualEvidenceFreshness } from './modules/state_labels.js';
-import { bindTimeRangeButtons } from './time_window.js';
+import { buildHistoryQueryUrl, downsampleReadingsMinMax } from './time_window.js';
+import { initTimeRangeControls } from './modules/custom_range_picker.js';
+import { formatWaveWindowUK, formatWaveBaseflowLabel, formatWaveReachLabel, formatWaveEtaText, renderWaveBadgesHtml } from './modules/wave_transit_format.js';
 
 export function renderHeroSpillwayBanner(opts) {
   const isAlert = opts.isAlert || opts.isOvertopping;
@@ -142,6 +145,8 @@ async function fetchEAReadings(measureId) {
 }
 
 let currentActiveRange = '24h';
+let currentCustomRange = null;
+let timeRangeController = null;
 let latestStationFlatlineHours = {};
 
 export async function setupCatchmentNav(currentCatchmentId) {
@@ -623,23 +628,38 @@ export function updateRoadStatusSummaryBanner(roadData) {
 }
 
 function setupPeriodListeners() {
-  const buttons = document.querySelectorAll('.preset-btn');
-  const controller = bindTimeRangeButtons({
-    buttons,
+  timeRangeController = initTimeRangeControls({
     initialRange: currentActiveRange,
-    onChange: async (nextRange) => {
-      currentActiveRange = nextRange;
+    onChange: async ({ range, customRange }) => {
+      currentActiveRange = range;
+      currentCustomRange = customRange;
       await refreshLiveDashboard();
+    },
+    fetchArchiveBounds: async () => {
+      try {
+        const res = await fetch('/api/history?range=24h&station=52118');
+        if (!res.ok) return null;
+        const json = await res.json();
+        return json?.archive_bounds || null;
+      } catch {
+        return null;
+      }
     }
   });
-  currentActiveRange = controller.getRange();
+  currentActiveRange = timeRangeController.getRange();
+  currentCustomRange = timeRangeController.getCustomRange();
 }
 
-async function fetchAllTelemetryFromDB(range = currentActiveRange) {
+async function fetchAllTelemetryFromDB(range = currentActiveRange, customRange = currentCustomRange) {
   try {
-    const endpoint = range === '24h' ? '/api/status' : `/api/history?range=${range}`;
+    const endpoint = range === '24h'
+      ? '/api/status'
+      : buildHistoryQueryUrl({ format: 'json', range, customRange });
     const res = await fetch(endpoint);
     const data = await res.json();
+    if (data?.archive_bounds && timeRangeController) {
+      timeRangeController.updateArchiveBounds(data.archive_bounds);
+    }
     if (data.measures && Object.keys(data.measures).length > 0) {
       return data;
     }
@@ -1544,6 +1564,12 @@ export async function refreshLiveDashboard() {
       }
     }
 
+    const effectiveWindowEndDate = (currentActiveRange === 'custom' && currentCustomRange?.toIso)
+      ? new Date(currentCustomRange.toIso)
+      : (dbData?.until
+        ? new Date(dbData.until)
+        : (dbData?.to ? new Date(dbData.to) : new Date()));
+
     // Populate Infrastructure Baseline & Spillway Crest Matrix in Modal
     const infraBody = document.getElementById('modal-infra-matrix');
     if (infraBody && hydroConfig && hydroConfig.moors) {
@@ -1554,7 +1580,7 @@ export async function refreshLiveDashboard() {
         { name: "Beer Wall / Allens Spillway (Greylake ➔ Sowy Relief)", config: hydroConfig.moors.northmoor?.beer_wall, fallback: 7.30 }
       ];
       infraBody.innerHTML = SPILLWAY_ROWS.map(item => {
-        const crest = getActiveCrestHeight(item.config, new Date(), item.fallback);
+        const crest = getActiveCrestHeight(item.config, effectiveWindowEndDate, item.fallback);
         const history = item.config?.crest_history || [];
         const latestEntry = history.length > 0 ? history[history.length - 1] : null;
         const scheme = latestEntry ? latestEntry.notes : 'EA Hydraulic Baseline';
@@ -1571,7 +1597,7 @@ export async function refreshLiveDashboard() {
     }
 
     // Seasonal Penning Regime Evaluation (Summer: April 15 - Oct 15 | Winter: Oct 16 - April 14)
-    const regime = getSeasonalRegime();
+    const regime = getSeasonalRegime(effectiveWindowEndDate);
     const isSummerRegime = regime.isSummer;
 
     // 1. Curry Moor Live Data (River Tone 52118 & Curry Moor 52127)
@@ -1625,39 +1651,45 @@ export async function refreshLiveDashboard() {
     const westSedgemoorSumpLevel = getValidStageOrFallback(westSedgemoorSumpReadings, STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64);
 
     // Station Freshness Evaluations [Issue #14: Ban Zombie Gauges]
-    const cmRiverFreshness = evaluateStationFreshness(cmRiverReadings, { fallbackLabel: 'River Tone 52118 Baseline', stationId: '52118' });
-    const cmMoorFreshness = evaluateStationFreshness(cmMoorReadings, { fallbackLabel: 'Curry Moor 52127 Baseline', stationId: '52127' });
+    // In historical custom date-range mode (#116), evaluate freshness relative to the window end
+    // rather than Date.now() so past archive windows do not falsely show "SENSOR OFFLINE (1100h old)".
+    const freshnessNowMs = (currentActiveRange === 'custom' && currentCustomRange?.toIso)
+      ? Math.min(Date.now(), Date.parse(currentCustomRange.toIso) || Date.now())
+      : Date.now();
+    const cmRiverFreshness = evaluateStationFreshness(cmRiverReadings, { fallbackLabel: 'River Tone 52118 Baseline', stationId: '52118', nowMs: freshnessNowMs });
+    const cmMoorFreshness = evaluateStationFreshness(cmMoorReadings, { fallbackLabel: 'Curry Moor 52127 Baseline', stationId: '52127', nowMs: freshnessNowMs });
     const cmIsStale = cmRiverFreshness.isStale || cmMoorFreshness.isStale;
     const cmStaleInfo = cmRiverFreshness.isStale ? cmRiverFreshness : (cmMoorFreshness.isStale ? cmMoorFreshness : null);
 
-    const nmRiverFreshness = evaluateStationFreshness(nmRiverReadings, { fallbackLabel: 'Baltmoor Wall 52158 Baseline', stationId: '52158' });
-    const nmMoorFreshness = evaluateStationFreshness(nmMoorReadings, { fallbackLabel: 'Northmoor 52159 Baseline', stationId: '52159' });
+    const nmRiverFreshness = evaluateStationFreshness(nmRiverReadings, { fallbackLabel: 'Baltmoor Wall 52158 Baseline', stationId: '52158', nowMs: freshnessNowMs });
+    const nmMoorFreshness = evaluateStationFreshness(nmMoorReadings, { fallbackLabel: 'Northmoor 52159 Baseline', stationId: '52159', nowMs: freshnessNowMs });
     const nmIsStale = nmRiverFreshness.isStale || nmMoorFreshness.isStale;
     const nmStaleInfo = nmRiverFreshness.isStale ? nmRiverFreshness : (nmMoorFreshness.isStale ? nmMoorFreshness : null);
 
     const athelneyIsStale = cmMoorFreshness.isStale || nmMoorFreshness.isStale;
     const athelneyStaleInfo = cmMoorFreshness.isStale ? cmMoorFreshness : (nmMoorFreshness.isStale ? nmMoorFreshness : null);
 
-    const monksUpFreshness = evaluateStationFreshness(monksUpReadings, { fallbackLabel: 'Monk\'s Leaze 52233 Baseline', stationId: '52233' });
+    const monksUpFreshness = evaluateStationFreshness(monksUpReadings, { fallbackLabel: 'Monk\'s Leaze 52233 Baseline', stationId: '52233', nowMs: freshnessNowMs });
     const monksDownFreshness = evaluateStationFreshness(monksDownReadings, {
       fallbackLabel: 'Monk\'s Leaze 52234 Baseline',
       stationId: '52234',
-      extendedFlatlineHours: latestStationFlatlineHours['52234']
+      extendedFlatlineHours: latestStationFlatlineHours['52234'],
+      nowMs: freshnessNowMs
     });
-    const beerWallFreshness = evaluateStationFreshness(beerWallReadings, { fallbackLabel: 'Beer Wall 52157 Baseline', stationId: '52157' });
+    const beerWallFreshness = evaluateStationFreshness(beerWallReadings, { fallbackLabel: 'Beer Wall 52157 Baseline', stationId: '52157', nowMs: freshnessNowMs });
     const beerWallRates = computeStageRates(beerWallReadings);
     const sowyIsStale = monksUpFreshness.isStale || monksDownFreshness.isStale;
     const sowyStaleInfo = monksUpFreshness.isStale ? monksUpFreshness : (monksDownFreshness.isStale ? monksDownFreshness : null);
 
-    const dunballInlandFreshness = evaluateStationFreshness(dunballInlandReadings, { fallbackLabel: 'Dunball Inland E9094 Baseline', stationId: 'E9094' });
-    const dunballSeaFreshness = evaluateStationFreshness(seaReadings, { fallbackLabel: 'Dunball Sea 52163 Baseline', stationId: '52163' });
+    const dunballInlandFreshness = evaluateStationFreshness(dunballInlandReadings, { fallbackLabel: 'Dunball Inland E9094 Baseline', stationId: 'E9094', nowMs: freshnessNowMs });
+    const dunballSeaFreshness = evaluateStationFreshness(seaReadings, { fallbackLabel: 'Dunball Sea 52163 Baseline', stationId: '52163', nowMs: freshnessNowMs });
     const dunballIsStale = dunballInlandFreshness.isStale || dunballSeaFreshness.isStale;
     const dunballStaleInfo = dunballInlandFreshness.isStale ? dunballInlandFreshness : (dunballSeaFreshness.isStale ? dunballSeaFreshness : null);
 
-    const huishFreshness = evaluateStationFreshness(huishReadings, { fallbackLabel: 'Huish 52120 Baseline', stationId: '52120' });
-    const huishDrainFreshness = evaluateStationFreshness(huishDrainReadings, { fallbackLabel: 'Longload Drain 52152 Baseline', stationId: '52152' });
-    const midelneyFreshness = evaluateStationFreshness(midelneyReadings, { fallbackLabel: 'Midelney 52153 Baseline', stationId: '52153' });
-    const westSedgemoorSumpFreshness = evaluateStationFreshness(westSedgemoorSumpReadings, { fallbackLabel: 'West Sedgemoor Sump 52155 Baseline', stationId: '52155' });
+    const huishFreshness = evaluateStationFreshness(huishReadings, { fallbackLabel: 'Huish 52120 Baseline', stationId: '52120', nowMs: freshnessNowMs });
+    const huishDrainFreshness = evaluateStationFreshness(huishDrainReadings, { fallbackLabel: 'Longload Drain 52152 Baseline', stationId: '52152', nowMs: freshnessNowMs });
+    const midelneyFreshness = evaluateStationFreshness(midelneyReadings, { fallbackLabel: 'Midelney 52153 Baseline', stationId: '52153', nowMs: freshnessNowMs });
+    const westSedgemoorSumpFreshness = evaluateStationFreshness(westSedgemoorSumpReadings, { fallbackLabel: 'West Sedgemoor Sump 52155 Baseline', stationId: '52155', nowMs: freshnessNowMs });
     const confluenceIsStale = huishFreshness.isStale || midelneyFreshness.isStale;
     const confluenceStaleInfo = huishFreshness.isStale ? huishFreshness : (midelneyFreshness.isStale ? midelneyFreshness : null);
 
@@ -1715,22 +1747,30 @@ export async function refreshLiveDashboard() {
       latestWaveLag = effectiveWaveLag;
     }
 
-    // Build trend histories according to selected lookback period (24h, 7d, 30d)
-    const rangeLimitMap = { '24h': 96, '7d': 672, '30d': 2688 };
+    // Build trend histories according to selected lookback period (24h, 7d, 30d, 90d, custom)
+    // preserving null outage gaps and peak/trough extrema ([RULE-HUM-01], Gate 3 AMEND-H4)
+    const rangeLimitMap = { '24h': 96, '7d': 672, '30d': 2880, '90d': 8640, 'custom': 8640 };
     const maxLimit = rangeLimitMap[currentActiveRange] || 96;
 
     const extractHistory = (items, datum = 0) => {
       if (!items || !Array.isArray(items) || items.length === 0) return [];
       const validDatum = Number.isFinite(datum) ? datum : 0;
       let sliced = items
-        .filter(i => i && typeof i.value === 'number' && Number.isFinite(i.value))
+        .filter(i => i && (i.value === null || (typeof i.value === 'number' && Number.isFinite(i.value))))
         .slice(0, maxLimit)
-        .map(i => ({ value: Number((i.value + validDatum).toFixed(3)), time: i.dateTime }));
-      if ((currentActiveRange === '30d' || currentActiveRange === '7d') && sliced.length > 250) {
-        const step = Math.ceil(sliced.length / 180);
-        sliced = sliced.filter((_, idx) => idx % step === 0);
+        .map(i => ({
+          dateTime: i.dateTime,
+          value: i.value === null ? null : Number((i.value + validDatum).toFixed(3))
+        }));
+      if (sliced.length > 400) {
+        const bucketMs = currentActiveRange === '90d' || currentActiveRange === 'custom'
+          ? 3 * 60 * 60 * 1000
+          : 60 * 60 * 1000;
+        sliced = downsampleReadingsMinMax(sliced, bucketMs);
       }
-      return sliced.reverse();
+      return sliced
+        .map(i => ({ value: i.value, time: i.dateTime }))
+        .reverse();
     };
     const cmRiverHistory = extractHistory(cmRiverReadings);
     const cmMoorHistory = extractHistory(cmMoorReadings);
@@ -1867,13 +1907,13 @@ export async function refreshLiveDashboard() {
   }
 
   const athelneyConfig = hydroConfig?.moors?.curry_moor?.athelney_spillway;
-  const athelneyCrest = getActiveCrestHeight(athelneyConfig, new Date(), 7.35);
+  const athelneyCrest = getActiveCrestHeight(athelneyConfig, effectiveWindowEndDate, 7.35);
   const athelneySpillway = evaluateAthelneySpillway(cmMoorLevel, athelneyCrest);
 
   // Card 1: Curry Moor
   try {
     const hookbridgeConfig = hydroConfig?.moors?.curry_moor?.spillway;
-    const hookbridgeCrest = getActiveCrestHeight(hookbridgeConfig, new Date(), 7.45);
+    const hookbridgeCrest = getActiveCrestHeight(hookbridgeConfig, effectiveWindowEndDate, 7.45);
     const hookbridgeHist = hookbridgeConfig?.crest_history || [];
     const hookbridgeScheme = hookbridgeHist.length ? hookbridgeHist[hookbridgeHist.length - 1].notes : 'EA Survey Baseline';
 
@@ -2131,7 +2171,7 @@ export async function refreshLiveDashboard() {
   // Card 2: Northmoor & Saltmoor
   try {
     const baltmoorConfig = hydroConfig?.moors?.northmoor?.spillway;
-  const baltmoorCrest = getActiveCrestHeight(baltmoorConfig, new Date(), 7.80);
+  const baltmoorCrest = getActiveCrestHeight(baltmoorConfig, effectiveWindowEndDate, 7.80);
   const baltmoorHist = baltmoorConfig?.crest_history || [];
   const baltmoorScheme = baltmoorHist.length ? baltmoorHist[baltmoorHist.length - 1].notes : 'Post-2014 EA Levee Strengthening';
   const nmEval = evaluateSpillway(nmRiverLevel, nmMoorLevel, baltmoorCrest);
@@ -2163,7 +2203,7 @@ export async function refreshLiveDashboard() {
 
   const nmGravitySluice = evaluateGravityClyse(nmMoorLevel, nmRiverLevel, "Northmoor Sluice");
   const beerWallConfig = hydroConfig?.moors?.northmoor?.beer_wall;
-  const beerWallCrest = getActiveCrestHeight(beerWallConfig, new Date(), 7.30);
+  const beerWallCrest = getActiveCrestHeight(beerWallConfig, effectiveWindowEndDate, 7.30);
   const beerWallHist = beerWallConfig?.crest_history || [];
   const beerWallScheme = beerWallHist.length ? beerWallHist[beerWallHist.length - 1].notes : 'SRA Greylake Scheme';
   const beerWallSpillway = evaluateBeerWall(beerWallLevel, beerWallCrest);
@@ -2439,6 +2479,11 @@ export async function refreshLiveDashboard() {
       { label: "Oath Lock Penning Sluice", url: "https://thecfh.org/parretttonewsom.php#oath", title: "View 3-min EA Snapshot Camera at Oath Lock Penning Sluice" },
       { label: "Beer Wall & Beazeley", url: "https://thecfh.org/parretttonewsom.php#Beerwall", title: "View 3-min EA Snapshot Camera at Beer Wall Culverts & Beazeley Spillway" }
     ],
+    timeMachineButton: {
+      stationId: '52233',
+      cameraIds: ['monks_leaze_clyse', 'allermoor_spillway'],
+      title: "Open 7-Day Buffered Camera Replay for Monk's Leaze Clyse & Allermoor Spillway"
+    },
     sparkline: (() => {
       const parrettColor = monksUpFreshness.isStale ? '#f59e0b' : '#4ade80';
       const sowyDownColor = monksDownFreshness.isStale ? '#f59e0b' : '#38bdf8';
@@ -3001,58 +3046,9 @@ export function buildMonksHeadroomPill(clyseHeadroom, downFreshness = null) {
   };
 }
 
-function formatWaveWindowUK(startIso, endIso) {
-  if (!startIso || !endIso) return null;
-  try {
-    const fmt = new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: 'Europe/London'
-    });
-    const s = new Date(startIso);
-    const e = new Date(endIso);
-    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return null;
-    return `${fmt.format(s)}–${fmt.format(e)}`;
-  } catch {
-    return null;
-  }
-}
-
-function formatWaveBaseflowLabel(groundLabel) {
-  const raw = String(groundLabel || '').trim();
-  if (/high/i.test(raw)) return { text: 'Baseflow: High', tooltip: 'Upstream river level at or above seasonal 65th-percentile (P65) baseline' };
-  if (/low/i.test(raw)) return { text: 'Baseflow: Low', tooltip: 'Upstream river level below seasonal 65th-percentile (P65) baseline' };
-  return { text: 'Baseflow: Unknown', tooltip: 'Upstream river baseflow relative to seasonal P65 baseline unavailable' };
-}
-
-function formatWaveReachLabel(spine) {
-  if (!spine) return '';
-  const up = (spine.upstream_name || spine.upstream_id || '').split(/[(/]/)[0].trim();
-  const down = (spine.downstream_name || spine.downstream_id || '').split(/[(/]/)[0].trim();
-  if (up && down) return `${up} → ${down}`;
-  return spine.pair_id || '';
-}
-
 function renderWaveTransitDetails(spine) {
   if (!spine || !spine.summary_text) return '';
-  const windowClock = formatWaveWindowUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
-  const etaLow = Number.isFinite(spine.eta_hours_low) ? spine.eta_hours_low : null;
-  const etaHigh = Number.isFinite(spine.eta_hours_high) ? spine.eta_hours_high : null;
-  let etaPart = null;
-  if (etaLow !== null && etaHigh !== null) {
-    if (etaLow <= 0 && etaHigh <= 0) {
-      etaPart = windowClock
-        ? `Typical arrival window recently passed (${windowClock} UK)`
-        : 'Typical arrival window recently passed';
-    } else if (etaLow <= 0) {
-      etaPart = `Arriving now — up to ~${etaHigh.toFixed(1)}h left${windowClock ? ` (${windowClock} UK)` : ''}`;
-    } else {
-      etaPart = `Typical arrival window: ~${etaLow.toFixed(1)}–${etaHigh.toFixed(1)}h${windowClock ? ` (${windowClock} UK)` : ''}`;
-    }
-  } else if (windowClock) {
-    etaPart = `Typical arrival window: ${windowClock} UK`;
-  }
+  const etaPart = formatWaveEtaText(spine);
   const archiveText = spine.archive_context?.summary_text || null;
   const wideningNote = spine.lag_window?.storage_widening_note || null;
 
@@ -3280,9 +3276,7 @@ export function renderWaveTransitCardHtml(waveLag, cardId) {
   }
 
   const baseflowBadge = formatWaveBaseflowLabel(groundLabel);
-  const badgesHtml = badgeChips.map(b =>
-    `<span class="wave-transit-badge wave-transit-badge--${escapeAttr(b.tone)}">${escapeHTML(b.text)}</span>`
-  ).join('');
+  const badgesHtml = renderWaveBadgesHtml(badgeChips);
 
   return `
     <div class="wave-transit-strip wave-transit--${escapeAttr(variant)}" data-wave-card="${escapeAttr(cardId)}">
@@ -3505,10 +3499,21 @@ export function createMoorCard(opts) {
     </button>
   ` : '';
 
-  const camBarHtml = ((Array.isArray(opts.camLinks) && opts.camLinks.length > 0) || opts.cameraGuideSite || visualEvidenceBtn) ? `
+  const timeMachineBtnHtml = opts.timeMachineButton ? `
+    <button type="button"
+            class="cam-bar-btn camera-timemachine-trigger"
+            data-tm-station="${escapeAttr(opts.timeMachineButton.stationId || opts.stationId || '')}"
+            data-tm-cameras="${escapeAttr((opts.timeMachineButton.cameraIds || []).join(','))}"
+            title="${escapeAttr(opts.timeMachineButton.title || 'Open 7-Day Buffered Camera Replay')}">
+      🕒 7d Camera Replay
+    </button>
+  ` : '';
+
+  const camBarHtml = ((Array.isArray(opts.camLinks) && opts.camLinks.length > 0) || opts.cameraGuideSite || visualEvidenceBtn || timeMachineBtnHtml) ? `
     <div class="card-cam-bar" aria-label="${escapeAttr(opts.title)} Ground-Truth Cameras">
       <span class="cam-bar-label"><span aria-hidden="true">📷</span> Live Cameras:</span>
       <div class="cam-bar-links">
+        ${timeMachineBtnHtml}
         ${visualEvidenceBtn}
         ${(opts.camLinks || []).map(c => `
           <a href="${escapeAttr(c.url)}" target="_blank" rel="noopener noreferrer" class="cam-bar-btn" title="${escapeAttr(c.title || c.label)}" aria-label="${escapeAttr(c.ariaLabel || c.label)}">
@@ -3651,7 +3656,18 @@ export function createMoorCard(opts) {
         </div>
         ` : ''}
         <div class="ext-validation-links">
-          ${opts.stationId ? `<a href="/api/history?format=csv&amp;station_id=${encodeURIComponent(opts.stationId)}&amp;range=30d" download class="ext-link-btn csv-download-btn" title="Download 30-day stage telemetry as CSV (EA OGL v3.0)">⬇ Download CSV (30d)</a>` : ''}
+          ${opts.stationId ? (() => {
+            const csvRange = opts.activeRange || currentActiveRange || '30d';
+            const csvCustom = opts.customRange || currentCustomRange || null;
+            const csvHref = buildHistoryQueryUrl({
+              format: 'csv',
+              stationId: opts.stationId,
+              range: csvRange,
+              customRange: csvCustom
+            });
+            const csvLabel = csvRange === 'custom' && csvCustom?.label ? csvCustom.label : csvRange;
+            return `<a href="${escapeAttr(csvHref)}" download class="ext-link-btn csv-download-btn" title="Download ${escapeAttr(csvLabel)} stage telemetry as CSV (EA OGL v3.0)">⬇ Download CSV (${escapeHTML(csvLabel)})</a>`;
+          })() : ''}
           ${opts.extLinks ? opts.extLinks.map(l => `<a href="${escapeAttr(l.url)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn">${escapeHTML(l.label)}</a>`).join('') : ''}
         </div>
       </div>
@@ -4292,8 +4308,11 @@ export function renderSluiceOperationalGauge(sowyEval, opts = {}) {
 export { renderMicroSparkline };
 
 export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', options = {}) {
+  const activeRangeLabel = currentActiveRange === 'custom'
+    ? (currentCustomRange?.label || 'Custom')
+    : (typeof currentActiveRange !== 'undefined' ? currentActiveRange : '24h');
   return renderSingleSparklineCore(pointsInput, strokeColor, {
-    rangeLabel: options.rangeLabel || (typeof currentActiveRange !== 'undefined' ? currentActiveRange : '24h'),
+    rangeLabel: options.rangeLabel || activeRangeLabel,
     ...options
   });
 }
@@ -4307,7 +4326,113 @@ export function renderDualSparkline(seaInput, inlandInput, isTideLocked, options
   });
 }
 
+const CARD_CAMERA_MAP = Object.freeze({
+  'card-52118': Object.freeze({
+    stationId: '52118',
+    stationLabel: 'Hookbridge Spillway & Curry Moor (52118 / 52127)',
+    cameraIds: Object.freeze(['hookbridge_crest', 'currymoor_ps', 'stanmoor_ps'])
+  }),
+  'card-52127': Object.freeze({
+    stationId: '52127',
+    stationLabel: 'Athelney Spillway & Curry Moor (52127)',
+    cameraIds: Object.freeze(['athelney_spillway', 'athelney_gauge', 'currymoor_ps'])
+  }),
+  'card-52158': Object.freeze({
+    stationId: '52158',
+    stationLabel: 'Baltmoor Wall & Northmoor (52158 / 52159)',
+    cameraIds: Object.freeze(['baltmoor_wall', 'northmoor_ps', 'northmoor_drain', 'saltmoor_drain', 'saltmoor_river'])
+  }),
+  'card-52233': Object.freeze({
+    stationId: '52233',
+    stationLabel: "Monk's Leaze Clyse & Allermoor (52233 / 52234)",
+    cameraIds: Object.freeze(['monks_leaze_clyse', 'allermoor_spillway', 'oath_lock_sluice'])
+  }),
+  'card-52163': Object.freeze({
+    stationId: '52163',
+    stationLabel: 'Dunball Sea Outfall (52163 / E9094)',
+    cameraIds: Object.freeze(['dunball_northern_flap', 'dunball_southern_flap', 'dunball_ksd_approach', 'dunball_pump_pipework'])
+  }),
+  'card-52120': Object.freeze({
+    stationId: '52120',
+    stationLabel: 'Huish Episcopi & Midelney (52120 / 52153)',
+    cameraIds: Object.freeze(['huish_episcopi_ps', 'midelney_ps'])
+  })
+});
+
+function buildCardStageReadingsForTimeMachine(stationId, timestampIso) {
+  const measures = latestDbData?.measures || {};
+  const targetMs = timestampIso ? Date.parse(timestampIso) : NaN;
+  const PAIR_STATIONS = {
+    '52118': ['52118', '52127'],
+    '52127': ['52127', '52159'],
+    '52158': ['52158', '52159'],
+    '52233': ['52233', '52234'],
+    '52163': ['52163', 'E9094'],
+    '52120': ['52120', '52153']
+  };
+  const stationIds = PAIR_STATIONS[stationId] || [stationId];
+  const out = [];
+  for (const stId of stationIds) {
+    const reg = STATION_REGISTRY[stId];
+    if (!reg) continue;
+    const key = Object.keys(measures).find(k => k.startsWith(`${stId}-`)) || reg.measure_id;
+    const series = Array.isArray(measures[key]) ? measures[key] : [];
+    const datum = (reg.datum_offset_mAOD === null || reg.is_relative_datum) ? 0 : (reg.datum_offset_mAOD ?? 0);
+    let chosen = null;
+    if (series.length > 0 && Number.isFinite(targetMs)) {
+      let bestDiff = Infinity;
+      for (const item of series) {
+        const ms = item?.dateTime ? Date.parse(item.dateTime) : NaN;
+        if (!Number.isFinite(ms)) continue;
+        const diff = Math.abs(ms - targetMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          chosen = item;
+        }
+      }
+    } else if (series.length > 0) {
+      chosen = series[0];
+    }
+    const rawVal = chosen && typeof chosen.value === 'number' && Number.isFinite(chosen.value) ? chosen.value : null;
+    const isRel = reg.datum_offset_mAOD === null || Boolean(reg.is_relative_datum);
+    out.push({
+      station_id: stId,
+      label: `${reg.name || stId} (${stId})`,
+      stage_mAOD: (!isRel && rawVal !== null) ? Number((rawVal + datum).toFixed(2)) : null,
+      stage_local: (isRel && rawVal !== null) ? Number(rawVal.toFixed(2)) : null,
+      unit: isRel ? (reg.stage_unit || 'm') : 'mAOD',
+      timestamp: chosen?.dateTime || timestampIso || new Date().toISOString()
+    });
+  }
+  return out;
+}
+
+function bindCardCameraTimeMachineTriggers(container) {
+  if (!container || container._tmDelegatedBound) return;
+  container._tmDelegatedBound = true;
+  container.addEventListener('click', (e) => {
+    const btn = e.target.closest('.camera-timemachine-trigger');
+    if (!btn) return;
+    e.preventDefault();
+    const stationId = btn.getAttribute('data-tm-station') || '';
+    const rawCameras = btn.getAttribute('data-tm-cameras') || '';
+    const cameraIds = rawCameras
+      ? rawCameras.split(',').map(s => s.trim()).filter(Boolean)
+      : resolveTimeMachineCameraIds(stationId);
+    const timestampIso = new Date().toISOString();
+    const cardMeta = CARD_CAMERA_MAP[`card-${stationId}`] || null;
+    openCameraTimeMachine({
+      stationId,
+      cameraIds,
+      timestampIso,
+      stageReadings: buildCardStageReadingsForTimeMachine(stationId, timestampIso),
+      stationLabel: cardMeta?.stationLabel || STATION_REGISTRY[stationId]?.name || `Station ${stationId}`
+    }, btn);
+  });
+}
+
 export function bindSparklineEvents(container = document) {
+  bindCardCameraTimeMachineTriggers(container);
   return bindSparklineEventsCore(container, {
     stickyDelay: 1200,
     refreshController,
@@ -4315,6 +4440,21 @@ export function bindSparklineEvents(container = document) {
       currentHoverRatio = ratio;
       isUserInspecting = ratio !== null;
       updateCountdownDisplay();
+    },
+    onPointClick: (pt) => {
+      if (!pt || !pt.cardId) return;
+      const cfg = CARD_CAMERA_MAP[pt.cardId];
+      if (!cfg) return;
+      const cameraIds = resolveTimeMachineCameraIds(cfg.stationId, cfg.cameraIds);
+      if (cameraIds.length === 0) return;
+      const timestampIso = pt.timestamp || latestSystemTimestamps?.latest_ea_reading_at || new Date().toISOString();
+      openCameraTimeMachine({
+        stationId: cfg.stationId,
+        cameraIds,
+        timestampIso,
+        stageReadings: buildCardStageReadingsForTimeMachine(cfg.stationId, timestampIso),
+        stationLabel: cfg.stationLabel
+      }, pt.wrapper);
     }
   });
 }

@@ -25,6 +25,206 @@
 
 import { escapeHTML, escapeAttr } from './dom_utils.js';
 import { formatPlainEnglishTransition } from './state_labels.js';
+import { STAFF_GAUGE_CAMERA_MAP } from '../staff_gauge_cameras.js';
+
+const CAMERA_TIME_MACHINE_META = Object.freeze({
+  dunball_northern_flap: Object.freeze({
+    shortName: 'Dunball Northern Flap',
+    name: 'Dunball Northern Tidal Flap Sluice',
+    siteKey: 'dunball',
+    description: 'Downstream northern gravity flap door discharging King\'s Sedgemoor Drain into Parrett Estuary.',
+    lookFor: 'Gravity flap door open discharging inland water at low tide; sealed shut by estuarine backpressure at high tide.'
+  }),
+  dunball_southern_flap: Object.freeze({
+    shortName: 'Dunball Southern Flap',
+    name: 'Dunball Southern Tidal Flap Sluice',
+    siteKey: 'dunball',
+    description: 'Downstream southern gravity flap door and lower concrete apron.',
+    lookFor: 'Tidal water elevation relative to the outfall headwall sill.'
+  }),
+  dunball_ksd_approach: Object.freeze({
+    shortName: 'Dunball KSD Approach',
+    name: 'Dunball King\'s Sedgemoor Drain Upstream Approach',
+    siteKey: 'dunball',
+    description: 'Inland King\'s Sedgemoor Drain (KSD) approach basin, road bridge, and penstock headwall deck upstream of Dunball Sluice.',
+    lookFor: 'Inland KSD water elevation against the sheet-piled bank walls and surface draw toward the sluice penstocks.'
+  }),
+  dunball_pump_pipework: Object.freeze({
+    shortName: 'Dunball Pump Outfall',
+    name: 'Dunball High-Volume Pump Outfall & Tidal Bank',
+    siteKey: 'dunball',
+    description: 'Rock-armoured tidal bank, mudflat outfall channel into the River Parrett, and high-volume delivery pipe manifold (top-left).',
+    lookFor: 'Turbulent surface boiling and white foam plumes in the tidal outfall channel below the green delivery pipes during active pumping.'
+  }),
+  hookbridge_crest: Object.freeze({
+    shortName: 'Hookbridge Spillway',
+    name: 'Hookbridge Spillway Engineered Weir Crest',
+    siteKey: 'hookbridge',
+    description: 'Concrete and grassed weir crest (7.45m AOD) separating River Tone from Curry Moor flood storage basin.',
+    lookFor: 'Lateral water contact and turbulent cascade over the surveyed 7.45m AOD weir crest into Curry Moor.'
+  }),
+  currymoor_ps: Object.freeze({
+    shortName: 'Currymoor Pumping Station',
+    name: 'Currymoor Pumping Station Intake Weed Screens',
+    siteKey: 'currymoor',
+    description: 'Overhead view from the pumphouse looking down onto the concrete intake bays and angled steel weed screens (trash racks) on the Curry Moor drainage side.',
+    lookFor: 'Water elevation against the concrete intake bay divider walls and floating weed or debris accumulation on the angled steel trash racks.'
+  }),
+  stanmoor_ps: Object.freeze({
+    shortName: 'Stanmoor Pumping Station',
+    name: 'Stanmoor Pumping Station Intake Basin & Weed Screens',
+    siteKey: 'currymoor',
+    description: 'Stanmoor pumping station drainage collection basin and twin angled steel weed screens bordering the River Tone.',
+    lookFor: 'Water elevation in the Stanmoor collection basin and duckweed or debris build-up against the twin intake screens.'
+  }),
+  athelney_spillway: Object.freeze({
+    shortName: 'Athelney Spillway',
+    name: 'Athelney Spillway Embankment & Meadow',
+    siteKey: 'baltmoor',
+    description: 'Grassed Athelney Spillway overflow embankment and meadow (7.35m AOD crest) governing cascade from Curry Moor toward Cuts Road.',
+    lookFor: 'Sheet water standing across the grassed spillway meadow or overtopping the 7.35m AOD embankment crest (note: lens frames the grass spillway meadow, not the Cuts Road asphalt carriageway).'
+  }),
+  athelney_gauge: Object.freeze({
+    shortName: 'Athelney Staff Gauge',
+    name: 'Athelney Spillway Crest Staff Gauge Board',
+    siteKey: 'baltmoor',
+    description: 'Close-up of a vertical staff gauge board on a timber fence post at the Athelney Spillway, standing in dry grass. Decimetre graduations run either side of a white zero band; the zero band is not surveyed, so the marks are not metres AOD.',
+    lookFor: 'Normally dry. Floodwater reaching the post and the water edge against its decimetre marks, which only happens in extreme floods when the spillway is running.'
+  }),
+  baltmoor_wall: Object.freeze({
+    shortName: 'Baltmoor Wall',
+    name: 'Baltmoor Wall Parrett Flood Bank Defence (Temporary Deployment)',
+    siteKey: 'baltmoor',
+    description: 'Temporary deployment camera position on the Baltmoor Wall flood defence embankment (7.80m AOD crest) between East Lyng and Athelney.',
+    lookFor: 'Water stage encroaching on the engineered Baltmoor Wall embankment crest (camera offline outside active Environment Agency flood deployments).'
+  }),
+  saltmoor_river: Object.freeze({
+    shortName: 'Saltmoor River',
+    name: 'Saltmoor Pumping Station River Parrett & Outfall',
+    siteKey: 'saltmoor',
+    description: 'Permanent view across the embanked River Parrett channel and foreground discharge pipe manifold at Saltmoor Pumping Station.',
+    lookFor: 'River Parrett water stage relative to the grassy flood embankments and turbulent discharge boil from the foreground pumping station pipework.'
+  }),
+  saltmoor_drain: Object.freeze({
+    shortName: 'Saltmoor Drain',
+    name: 'Saltmoor Pumping Station Intake Screen',
+    siteKey: 'saltmoor',
+    description: 'Saltmoor pumping station landward drainage channel and angled steel intake trash rack.',
+    lookFor: 'Moor drainage water elevation in the stone-lined intake channel and debris accumulation on the steel weed screen.'
+  }),
+  northmoor_ps: Object.freeze({
+    shortName: 'Northmoor Intake Screen',
+    name: 'Northmoor Pumping Station Intake Screen',
+    siteKey: 'saltmoor',
+    description: 'Close-up view of the Northmoor pumping station angled steel intake weed screen bars and collection sump water surface.',
+    lookFor: 'Water stage and floating weed or duckweed accumulation directly against the angled steel intake screen bars.'
+  }),
+  northmoor_drain: Object.freeze({
+    shortName: 'Northmoor Main Drain',
+    name: 'Northmoor Main Drain Approach Channel',
+    siteKey: 'saltmoor',
+    description: 'Wide view along the Northmoor Main Drain approach rhyne conveying moorland water toward Northmoor Pumping Station.',
+    lookFor: 'Drainage channel water level relative to the vegetated rhyne banks and surface flow movement toward the pumping station.'
+  }),
+  westonzoyland_ps: Object.freeze({
+    shortName: 'Westonzoyland Engine Rhyne',
+    name: 'Westonzoyland Pumping Station Engine Rhyne & Staff Gauge',
+    siteKey: 'saltmoor',
+    description: 'Overhead view of the Westonzoyland pumping station intake: angled steel weed screen on the right of the shot, with a vertical metric staff gauge board showing the level of the drain coming into the station.',
+    lookFor: 'Drain water level against the vertical metric staff gauge board and weed accumulation on the intake trash rack.'
+  }),
+  monks_leaze_clyse: Object.freeze({
+    shortName: "Monk's Leaze Clyse",
+    name: "Monk's Leaze Clyse Sluice Gate Lift Board & Water Level Board",
+    siteKey: 'monksleaze',
+    description: 'Close-up of the Monk\'s Leaze Clyse concrete sluice headwall and vertical lifting chain, with two metric boards: the left board shows the sluice gate height (lift position), and the right board shows the water level.',
+    lookFor: 'Left board: sluice gate height (gate lift position, not water level). Right board: water level against its graduations. Also surface flow turbulence passing under the clyse headwall.'
+  }),
+  allermoor_spillway: Object.freeze({
+    shortName: 'Allermoor Spillway',
+    name: 'Allermoor Spillway & River Parrett Intake',
+    siteKey: 'monksleaze',
+    description: 'Wide view framing the River Parrett on the left and the Allermoor Spillway bankfull overflow embankment / Sowy Flood Relief Channel intake on the right.',
+    lookFor: 'River Parrett floodwater overtopping the bankfull spillway crest into the Sowy intake embayment on the right.'
+  }),
+  oath_lock_sluice: Object.freeze({
+    shortName: 'Oath Lock Sluice',
+    name: 'Oath Lock Penning Sluice Twin Radial Gates',
+    siteKey: 'monksleaze',
+    description: 'Downstream view of the twin steel penning gates across the River Parrett at Oath Lock.',
+    lookFor: 'River Parrett stage against the twin steel sluice gates and turbulent white-water discharge passing beneath or over the gates.'
+  }),
+  beer_wall: Object.freeze({
+    shortName: 'Beer Wall Culverts',
+    name: 'Beer Wall Lang Acre Culverts & Relief Channel',
+    siteKey: 'beerwall',
+    description: 'Twin rectangular concrete box culverts and wingwall headwall conveying Sowy / Beer Wall flood relief (7.30m AOD threshold) beneath the A372 corridor.',
+    lookFor: 'Water elevation in the approach channel relative to the twin rectangular concrete box culvert soffits and concrete wingwalls.'
+  }),
+  beer_wall_sluice_gb: Object.freeze({
+    shortName: 'Beer Wall Sluice Board',
+    name: 'Beer Wall Sluice Culvert Gates & Staff Gauge Board',
+    siteKey: 'beerwall',
+    description: 'Close-up of the Beer Wall sluice concrete culvert bays and vertical metric staff gauge board.',
+    lookFor: 'Water meniscus against the vertical metric staff gauge board on the central concrete pier.'
+  }),
+  beazeley_spillway: Object.freeze({
+    shortName: 'Beazeley Spillway',
+    name: 'Beazeley Spillway Embankment & Sowy Channel',
+    siteKey: 'beerwall',
+    description: 'Wide view along the grassed Beazeley Spillway flood embankment and adjacent Sowy / KSD channel.',
+    lookFor: 'High water stage in the left-hand channel approaching or spilling across the grassed Beazeley Spillway crest.'
+  }),
+  huish_episcopi_ps: Object.freeze({
+    shortName: 'Huish Episcopi Intake',
+    name: 'Huish Episcopi Pumping Station Intake & Staff Gauge',
+    siteKey: 'currymoor',
+    description: 'Huish Episcopi pumping station twin angled steel weed screens and vertical metric staff gauge board (1m–3m markings) serving the Wet Moor / Muchelney basin.',
+    lookFor: 'Water elevation against the vertical metric staff gauge board on the concrete wingwall and debris on the twin intake screens.'
+  }),
+  midelney_ps: Object.freeze({
+    shortName: 'Midelney Intake',
+    name: 'Midelney Pumping Station Intake & Staff Gauge',
+    siteKey: 'currymoor',
+    description: 'Midelney pumping station twin angled steel weed screens and rear vertical metric staff gauge board serving the River Isle / Wet Moor floodplain.',
+    lookFor: 'Floodwater stage against the rear vertical metric staff gauge board and concrete divider piers.'
+  }),
+  west_sedgemoor_ps: Object.freeze({
+    shortName: 'West Sedgemoor Intake',
+    name: 'West Sedgemoor Pumping Station Intake & Staff Gauge',
+    siteKey: 'currymoor',
+    description: 'Overhead view of the West Sedgemoor pumping station drain intake: angled steel weed screen on the right of the shot, with a vertical metric staff gauge board on the concrete wall.',
+    lookFor: 'Drain water level against the vertical metric staff gauge board and debris build-up on the intake trash rack.'
+  })
+});
+
+const STATION_CAMERA_DEFAULTS = Object.freeze({
+  '52163': ['dunball_northern_flap', 'dunball_southern_flap', 'dunball_ksd_approach', 'dunball_pump_pipework'],
+  dunball_outfall: ['dunball_northern_flap', 'dunball_southern_flap', 'dunball_ksd_approach', 'dunball_pump_pipework'],
+  E9094: ['dunball_ksd_approach', 'dunball_northern_flap'],
+  '52118': ['hookbridge_crest', 'stanmoor_ps'],
+  hookbridge: ['hookbridge_crest', 'stanmoor_ps'],
+  '52127': ['currymoor_ps', 'stanmoor_ps'],
+  curry_moor: ['currymoor_ps', 'stanmoor_ps'],
+  cuts_road: ['athelney_spillway', 'athelney_gauge'],
+  '52158': ['baltmoor_wall'],
+  baltmoor_wall: ['baltmoor_wall'],
+  '52159': ['northmoor_ps', 'northmoor_drain', 'saltmoor_drain', 'saltmoor_river', 'westonzoyland_ps'],
+  northmoor: ['northmoor_ps', 'northmoor_drain', 'saltmoor_drain', 'saltmoor_river', 'westonzoyland_ps'],
+  '52233': ['monks_leaze_clyse', 'allermoor_spillway', 'oath_lock_sluice'],
+  '52234': ['monks_leaze_clyse', 'allermoor_spillway', 'oath_lock_sluice'],
+  monks_leaze_clyse: ['monks_leaze_clyse', 'allermoor_spillway', 'oath_lock_sluice'],
+  allermoor_spillway: ['allermoor_spillway', 'monks_leaze_clyse', 'oath_lock_sluice'],
+  '52157': ['beer_wall', 'beer_wall_sluice_gb', 'beazeley_spillway'],
+  beer_wall: ['beer_wall', 'beer_wall_sluice_gb', 'beazeley_spillway'],
+  '52120': ['huish_episcopi_ps', 'midelney_ps'],
+  '52153': ['midelney_ps', 'huish_episcopi_ps'],
+  muchelney_access: ['huish_episcopi_ps', 'midelney_ps'],
+  '52155': ['west_sedgemoor_ps'],
+  west_sedgemoor: ['west_sedgemoor_ps']
+});
+
+let defaultControllerInstance = null;
 
 const ASSET_TO_GUIDE_SITE = Object.freeze({
   dunball_outfall: 'dunball',
@@ -99,6 +299,7 @@ export class CameraModalController {
     this.modalId = options.modalId || 'camera-guide-modal';
     this.fieldGuides = options.fieldGuides || {};
     this.defaultSiteKey = options.defaultSiteKey || 'dunball';
+    this.fetchFn = options.fetchFn || (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
 
     this.activeTriggerElement = null;
     this.backdrop = null;
@@ -106,7 +307,7 @@ export class CameraModalController {
     // Event Visual Evidence State (Issue #24)
     this.eventsById = new Map();
     this.eventsByAsset = new Map();
-    this.activeTab = 'guide'; // 'evidence' | 'guide'
+    this.activeTab = 'guide'; // 'evidence' | 'timemachine' | 'guide'
     this.activeSiteKey = this.defaultSiteKey;
     this.activeEvent = null;
     this.evidenceViewMode = 'sequence'; // 'sequence' | 'keyframes' | 'compare'
@@ -118,9 +319,21 @@ export class CameraModalController {
     this.compareSwapped = false;
     this.useDawnFallbackInCompare = false;
 
+    // 7-Day Buffered Camera Time-Machine State (Issue #127)
+    this.timeMachineState = null;
+    this.timeMachinePlaying = false;
+    this.timeMachinePlaybackSpeed = 1;
+    this._timeMachinePlayTimer = null;
+    this._timeMachineDebounceTimer = null;
+    this._timeMachineAbortController = null;
+
     this._handleKeyDown = this._handleKeyDown.bind(this);
     this._handleBackdropClick = this._handleBackdropClick.bind(this);
     this.close = this.close.bind(this);
+
+    if (this.modalId === 'camera-guide-modal' && !defaultControllerInstance) {
+      defaultControllerInstance = this;
+    }
   }
 
   /**
@@ -202,6 +415,9 @@ export class CameraModalController {
           <button type="button" role="tab" id="tab-btn-evidence" class="camera-modal-top-tab active" aria-selected="true" aria-controls="panel-visual-evidence" data-modal-tab="evidence">
             <span aria-hidden="true">📸</span> Event Visual Evidence
           </button>
+          <button type="button" role="tab" id="tab-btn-timemachine" class="camera-modal-top-tab" aria-selected="false" aria-controls="panel-camera-timemachine" data-modal-tab="timemachine" style="display: none;">
+            <span aria-hidden="true">🕒</span> 7-Day Camera Replay
+          </button>
           <button type="button" role="tab" id="tab-btn-guide" class="camera-modal-top-tab" aria-selected="false" aria-controls="panel-field-guide" data-modal-tab="guide">
             <span aria-hidden="true">🧭</span> Community Camera Field Guide
           </button>
@@ -209,6 +425,10 @@ export class CameraModalController {
 
         <div class="camera-guide-body" id="panel-visual-evidence" role="tabpanel" aria-labelledby="tab-btn-evidence" style="display: none;">
           <div id="visual-evidence-container"></div>
+        </div>
+
+        <div class="camera-guide-body" id="panel-camera-timemachine" role="tabpanel" aria-labelledby="tab-btn-timemachine" style="display: none;">
+          <div id="camera-timemachine-container"></div>
         </div>
 
         <div class="camera-guide-body" id="panel-field-guide" role="tabpanel" aria-labelledby="tab-btn-guide">
@@ -256,48 +476,81 @@ export class CameraModalController {
   }
 
   /**
-   * Switches between the top-level 'evidence' and 'guide' tabs inside the modal
-   * @param {'evidence'|'guide'} tabName
+   * Switches between the top-level 'evidence', 'timemachine', and 'guide' tabs inside the modal
+   * @param {'evidence'|'timemachine'|'guide'} tabName
    */
   switchTopTab(tabName) {
     if (!this.backdrop) return;
-    this.activeTab = tabName === 'evidence' ? 'evidence' : 'guide';
+    if (tabName === 'evidence') {
+      this.activeTab = 'evidence';
+    } else if (tabName === 'timemachine') {
+      this.activeTab = 'timemachine';
+    } else {
+      this.activeTab = 'guide';
+    }
+
     if (this.activeTab !== 'evidence') {
       this.stopSequencePlayback();
+    }
+    if (this.activeTab !== 'timemachine') {
+      this.stopTimeMachinePlayback();
+      this._clearTimeMachineDebounce();
     }
 
     const dialogEl = this.backdrop.querySelector('.camera-guide-dialog');
     const tabEvidence = this.backdrop.querySelector('#tab-btn-evidence');
+    const tabTimeMachine = this.backdrop.querySelector('#tab-btn-timemachine');
     const tabGuide = this.backdrop.querySelector('#tab-btn-guide');
     const panelEvidence = this.backdrop.querySelector('#panel-visual-evidence');
+    const panelTimeMachine = this.backdrop.querySelector('#panel-camera-timemachine');
     const panelGuide = this.backdrop.querySelector('#panel-field-guide');
     const iconEl = this.backdrop.querySelector('#camera-modal-header-icon');
     const titleEl = this.backdrop.querySelector('#camera-guide-title');
     const subtitleEl = this.backdrop.querySelector('#camera-guide-subtitle');
 
     if (dialogEl) {
-      dialogEl.classList.toggle('dialog-visual-evidence', this.activeTab === 'evidence');
+      dialogEl.classList.toggle('dialog-visual-evidence', this.activeTab === 'evidence' || this.activeTab === 'timemachine');
     }
 
-    if (tabEvidence && tabGuide) {
-      const isEv = this.activeTab === 'evidence';
+    const isEv = this.activeTab === 'evidence';
+    const isTm = this.activeTab === 'timemachine';
+    const isGuide = this.activeTab === 'guide';
+
+    if (tabEvidence) {
+      tabEvidence.style.display = this.activeEvent ? '' : 'none';
       tabEvidence.classList.toggle('active', isEv);
       tabEvidence.setAttribute('aria-selected', isEv ? 'true' : 'false');
-      tabGuide.classList.toggle('active', !isEv);
-      tabGuide.setAttribute('aria-selected', !isEv ? 'true' : 'false');
+    }
+    if (tabTimeMachine) {
+      tabTimeMachine.style.display = this.timeMachineState ? '' : 'none';
+      tabTimeMachine.classList.toggle('active', isTm);
+      tabTimeMachine.setAttribute('aria-selected', isTm ? 'true' : 'false');
+    }
+    if (tabGuide) {
+      tabGuide.classList.toggle('active', isGuide);
+      tabGuide.setAttribute('aria-selected', isGuide ? 'true' : 'false');
     }
 
-    if (panelEvidence && panelGuide) {
-      panelEvidence.style.display = this.activeTab === 'evidence' ? '' : 'none';
-      panelGuide.style.display = this.activeTab === 'guide' ? '' : 'none';
-    }
+    if (panelEvidence) panelEvidence.style.display = isEv ? '' : 'none';
+    if (panelTimeMachine) panelTimeMachine.style.display = isTm ? '' : 'none';
+    if (panelGuide) panelGuide.style.display = isGuide ? '' : 'none';
 
-    if (this.activeTab === 'evidence' && this.activeEvent) {
+    if (isEv && this.activeEvent) {
       const assetTitle = ASSET_DISPLAY_NAMES[this.activeEvent.asset_id] || this.activeEvent.asset_id || 'Telemetry Event';
       const camName = this.activeEvent.camera_evidence?.camera_name || 'Optical Transition Keyframe Inspector';
       if (iconEl) iconEl.textContent = '📸';
       if (titleEl) titleEl.textContent = `Visual Evidence: ${assetTitle}`;
       if (subtitleEl) subtitleEl.textContent = `${camName} • Optical Ground-Truth`;
+    } else if (isTm && this.timeMachineState) {
+      const camMeta = CAMERA_TIME_MACHINE_META[this.timeMachineState.activeCameraId];
+      const headerLabel = this.timeMachineState.stationLabel
+        || (this.timeMachineState.stationId ? ASSET_DISPLAY_NAMES[this.timeMachineState.stationId] || `Station ${this.timeMachineState.stationId}` : '')
+        || camMeta?.shortName
+        || 'Camera Buffer';
+      const camSubtitle = this.timeMachineState.nearestData?.camera_name || camMeta?.name || '7-Day Rolling Camera Buffer';
+      if (iconEl) iconEl.textContent = '🕒';
+      if (titleEl) titleEl.textContent = `7-Day Camera Replay: ${headerLabel}`;
+      if (subtitleEl) subtitleEl.textContent = `${camSubtitle} • thecfh.org`;
     } else {
       const guide = this.fieldGuides[this.activeSiteKey] || this.fieldGuides[this.defaultSiteKey] || {
         title: 'Camera Field Guide',
@@ -352,6 +605,26 @@ export class CameraModalController {
       if (e.key === ' ' && tag !== 'button' && tag !== 'a' && !isRangeInput) {
         e.preventDefault();
         this.toggleSequencePlayback();
+        return;
+      }
+    }
+
+    if (this.activeTab === 'timemachine' && this.timeMachineState) {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const isRangeInput = tag === 'input' && document.activeElement?.type === 'range';
+      if (e.key === 'ArrowLeft' && !isRangeInput) {
+        e.preventDefault();
+        this.stepTimeMachineMinutes(-15);
+        return;
+      }
+      if (e.key === 'ArrowRight' && !isRangeInput) {
+        e.preventDefault();
+        this.stepTimeMachineMinutes(15);
+        return;
+      }
+      if (e.key === ' ' && tag !== 'button' && tag !== 'a' && !isRangeInput) {
+        e.preventDefault();
+        this.toggleTimeMachinePlayback();
         return;
       }
     }
@@ -453,10 +726,10 @@ export class CameraModalController {
 
     this._populateFieldGuideDOM(normalizedKey);
 
-    // Check if there is an active event matching this siteKey
+    // Check if there is an active event or Time-Machine context
     const topTabs = backdrop.querySelector('#camera-modal-top-tabs');
     if (topTabs) {
-      topTabs.style.display = this.activeEvent ? 'flex' : 'none';
+      topTabs.style.display = (this.activeEvent || this.timeMachineState) ? 'flex' : 'none';
     }
 
     this.switchTopTab('guide');
@@ -466,6 +739,947 @@ export class CameraModalController {
 
     const closeBtn = backdrop.querySelector('#camera-guide-close');
     if (closeBtn) closeBtn.focus();
+  }
+
+  /**
+   * Opens the 7-Day Buffered Camera Time-Machine tab without requiring `this.activeEvent` (Issue #127)
+   *
+   * @param {object} options
+   * @param {string} [options.stationId]
+   * @param {string[]} [options.cameraIds]
+   * @param {string} [options.timestampIso]
+   * @param {Array<object>|object} [options.stageReadings]
+   * @param {string} [options.stationLabel]
+   * @param {function} [options.fetchFn]
+   * @param {object|null} [options.initialNearestData]
+   * @param {object|null} [options.initialIndexData]
+   * @param {HTMLElement|null} [triggerEl=null]
+   */
+  openTimeMachine(options = {}, triggerEl = null) {
+    if (typeof document === 'undefined') return;
+
+    this.stopSequencePlayback();
+    this._clearTimeMachineDebounce();
+    this._abortTimeMachineFetch();
+
+    const stationId = options.stationId ? String(options.stationId) : null;
+    const filteredCameraIds = resolveTimeMachineCameraIds(stationId, options.cameraIds);
+    const activeCameraId = filteredCameraIds[0] || null;
+    const parsedTarget = options.timestampIso ? new Date(options.timestampIso) : new Date();
+    const targetTimestampIso = Number.isNaN(parsedTarget.getTime())
+      ? new Date().toISOString()
+      : parsedTarget.toISOString();
+
+    const guideKeySource = (activeCameraId && CAMERA_TIME_MACHINE_META[activeCameraId]?.siteKey)
+      || stationId
+      || this.defaultSiteKey;
+    this.activeSiteKey = this.normalizeSiteKey(guideKeySource);
+    this.activeTriggerElement = triggerEl || (typeof document.activeElement !== 'undefined' ? document.activeElement : null);
+
+    this.timeMachineState = {
+      stationId,
+      stationLabel: options.stationLabel ? String(options.stationLabel) : '',
+      cameraIds: filteredCameraIds,
+      activeCameraId,
+      targetTimestampIso,
+      stageReadings: options.stageReadings || [],
+      indexData: options.initialIndexData || null,
+      nearestData: options.initialNearestData || null,
+      loading: Boolean(activeCameraId && !options.initialNearestData),
+      error: null,
+      fetchFn: options.fetchFn || this.fetchFn
+    };
+
+    const backdrop = this.getOrCreateModalDOM();
+    if (!backdrop) return;
+
+    this._populateFieldGuideDOM(this.activeSiteKey);
+
+    const topTabs = backdrop.querySelector('#camera-modal-top-tabs');
+    if (topTabs) {
+      topTabs.style.display = 'flex';
+    }
+
+    this.renderTimeMachinePanel();
+    this.switchTopTab('timemachine');
+
+    backdrop.classList.add('open');
+    backdrop.setAttribute('aria-hidden', 'false');
+
+    const closeBtn = backdrop.querySelector('#camera-guide-close');
+    if (closeBtn) closeBtn.focus();
+
+    if (activeCameraId && !options.initialNearestData && this.timeMachineState.fetchFn) {
+      void this._fetchTimeMachineData({ fetchIndex: !options.initialIndexData, fetchNearest: true });
+    }
+  }
+
+  _clearTimeMachineDebounce() {
+    if (this._timeMachineDebounceTimer) {
+      clearTimeout(this._timeMachineDebounceTimer);
+      this._timeMachineDebounceTimer = null;
+    }
+  }
+
+  stopTimeMachinePlayback() {
+    this.timeMachinePlaying = false;
+    if (this._timeMachinePlayTimer) {
+      clearTimeout(this._timeMachinePlayTimer);
+      this._timeMachinePlayTimer = null;
+    }
+    this._syncTimeMachinePlayButton();
+  }
+
+  _syncTimeMachinePlayButton() {
+    const playBtn = this.backdrop?.querySelector('#timemachine-play-btn');
+    if (!playBtn) return;
+    playBtn.setAttribute('aria-label', this.timeMachinePlaying ? 'Pause 7-day camera replay' : 'Play 7-day camera replay');
+    playBtn.setAttribute('aria-pressed', this.timeMachinePlaying ? 'true' : 'false');
+    playBtn.innerHTML = this.timeMachinePlaying
+      ? '<span aria-hidden="true">⏸</span> Pause'
+      : '<span aria-hidden="true">▶</span> Play';
+  }
+
+  toggleTimeMachinePlayback() {
+    if (this.timeMachinePlaying) {
+      this.stopTimeMachinePlayback();
+    } else {
+      this.startTimeMachinePlayback();
+    }
+  }
+
+  setTimeMachinePlaybackSpeed(speed) {
+    this.timeMachinePlaybackSpeed = speed === 2 ? 2 : 1;
+    const container = this.backdrop?.querySelector('#camera-timemachine-container');
+    if (container) {
+      container.querySelectorAll('[data-tm-speed]').forEach((btn) => {
+        const active = parseInt(btn.getAttribute('data-tm-speed') || '1', 10) === this.timeMachinePlaybackSpeed;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  startTimeMachinePlayback() {
+    const state = this.timeMachineState;
+    const timestamps = Array.isArray(state?.indexData?.timestamps) ? state.indexData.timestamps : [];
+    if (!state || timestamps.length <= 1) return;
+
+    this.stopTimeMachinePlayback();
+    this._clearTimeMachineDebounce();
+    this.timeMachinePlaying = true;
+    this._syncTimeMachinePlayButton();
+
+    // If already at the final frame, wrap to frame 0 so Play always plays
+    const currentIdx = this._getCurrentTimeMachineIndex();
+    if (currentIdx >= timestamps.length - 1) {
+      this._applyTimeMachineIndexFrame(0);
+    }
+
+    this._scheduleNextTimeMachinePlayTick();
+  }
+
+  _getCurrentTimeMachineIndex() {
+    const state = this.timeMachineState;
+    const timestamps = Array.isArray(state?.indexData?.timestamps) ? state.indexData.timestamps : [];
+    if (timestamps.length === 0) return -1;
+    const captured = state.nearestData?.status === 'ok' ? state.nearestData.captured_at : null;
+    if (captured) {
+      const exact = timestamps.indexOf(captured);
+      if (exact >= 0) return exact;
+    }
+    const targetMs = Date.parse(state.targetTimestampIso || '');
+    if (!Number.isFinite(targetMs)) return 0;
+    let bestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < timestamps.length; i++) {
+      const ms = Date.parse(timestamps[i]);
+      if (!Number.isFinite(ms)) continue;
+      const diff = Math.abs(ms - targetMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  _applyTimeMachineIndexFrame(idx) {
+    const state = this.timeMachineState;
+    const timestamps = Array.isArray(state?.indexData?.timestamps) ? state.indexData.timestamps : [];
+    const frames = Array.isArray(state?.indexData?.frames) ? state.indexData.frames : null;
+    if (!state || idx < 0 || idx >= timestamps.length) return;
+
+    const ts = timestamps[idx];
+    state.targetTimestampIso = ts;
+
+    if (frames && frames[idx] && frames[idx].filename) {
+      const f = frames[idx];
+      const camId = state.activeCameraId;
+      const camMeta = CAMERA_TIME_MACHINE_META[camId] || {};
+      const imageUrl = `/api/cameras/${camId}/frame?file=${encodeURIComponent(f.filename)}`;
+      if (isValidTimeMachineImageUrl(imageUrl)) {
+        state.nearestData = {
+          status: 'ok',
+          camera_id: camId,
+          camera_name: state.nearestData?.camera_name || camMeta.name || camId,
+          requested_at: ts,
+          captured_at: f.timestamp,
+          delta_minutes: 0,
+          is_daylight: Boolean(f.is_daylight),
+          prev_timestamp: idx > 0 ? timestamps[idx - 1] : null,
+          next_timestamp: idx < timestamps.length - 1 ? timestamps[idx + 1] : null,
+          buffer_bounds: state.indexData.buffer_bounds || state.nearestData?.buffer_bounds || { earliest: timestamps[0], latest: timestamps[timestamps.length - 1] },
+          image_url: imageUrl,
+          fov_description: state.nearestData?.fov_description || camMeta.description || '',
+          fov_look_for: state.nearestData?.fov_look_for || camMeta.lookFor || '',
+          attribution: 'thecfh.org'
+        };
+        if (!this._patchTimeMachineInPlace()) {
+          this.renderTimeMachinePanel();
+        }
+        return;
+      }
+    }
+
+    // Fallback if server /index did not include filenames
+    void this._fetchTimeMachineData({ fetchIndex: false, fetchNearest: true, preserveSlider: true });
+  }
+
+  _scheduleNextTimeMachinePlayTick() {
+    if (!this.timeMachinePlaying) return;
+    const delayMs = this.timeMachinePlaybackSpeed === 2 ? 450 : 950;
+    const scheduleAdvance = () => {
+      if (!this.timeMachinePlaying) return;
+      this._timeMachinePlayTimer = setTimeout(() => {
+        this._timeMachinePlayTimer = null;
+        if (!this.timeMachinePlaying) return;
+        // Pause automatically if tab is hidden so background tabs never burn bandwidth
+        if (typeof document !== 'undefined' && document.hidden) {
+          this.stopTimeMachinePlayback();
+          return;
+        }
+        const state = this.timeMachineState;
+        const timestamps = Array.isArray(state?.indexData?.timestamps) ? state.indexData.timestamps : [];
+        const curIdx = this._getCurrentTimeMachineIndex();
+        if (curIdx < 0 || curIdx >= timestamps.length - 1) {
+          this.stopTimeMachinePlayback();
+          return;
+        }
+        this._applyTimeMachineIndexFrame(curIdx + 1);
+        if (curIdx + 1 >= timestamps.length - 1) {
+          this.stopTimeMachinePlayback();
+          return;
+        }
+        this._scheduleNextTimeMachinePlayTick();
+      }, delayMs);
+    };
+
+    // Wait for the current frame image to finish loading (capped at 1500ms) so slow mobile links don't pile up requests
+    const imgEl = this.backdrop?.querySelector('#timemachine-frame-img');
+    if (imgEl && imgEl.complete === false && typeof imgEl.addEventListener === 'function') {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (this._timeMachinePlayTimer) {
+          clearTimeout(this._timeMachinePlayTimer);
+          this._timeMachinePlayTimer = null;
+        }
+        scheduleAdvance();
+      };
+      imgEl.addEventListener('load', done, { once: true });
+      imgEl.addEventListener('error', done, { once: true });
+      this._timeMachinePlayTimer = setTimeout(done, 1500);
+      return;
+    }
+
+    scheduleAdvance();
+  }
+
+  _abortTimeMachineFetch() {
+    if (this._timeMachineAbortController) {
+      try {
+        this._timeMachineAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      this._timeMachineAbortController = null;
+    }
+  }
+
+  async _fetchTimeMachineData({ fetchIndex = false, fetchNearest = true, preserveSlider = false } = {}) {
+    const state = this.timeMachineState;
+    if (!state || !state.activeCameraId || typeof state.fetchFn !== 'function') return;
+
+    this._abortTimeMachineFetch();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    this._timeMachineAbortController = controller;
+    const cameraId = state.activeCameraId;
+    const targetIso = state.targetTimestampIso;
+
+    state.loading = true;
+    state.error = null;
+    const container = this.backdrop?.querySelector('#camera-timemachine-container');
+    const existingImg = container?.querySelector('#timemachine-frame-img');
+    if (preserveSlider && existingImg) {
+      existingImg.style.opacity = '0.65';
+    } else if (!preserveSlider) {
+      this.renderTimeMachinePanel();
+    }
+
+    try {
+      const fetchOpts = controller ? { signal: controller.signal } : {};
+      const tasks = [];
+
+      if (fetchIndex) {
+        tasks.push(
+          state.fetchFn(`/api/cameras/${encodeURIComponent(cameraId)}/index`, fetchOpts)
+            .then(async (res) => {
+              if (!res.ok) throw new Error(`Index HTTP ${res.status}`);
+              return res.json();
+            })
+            .then((idxJson) => {
+              if (this.timeMachineState === state && state.activeCameraId === cameraId) {
+                state.indexData = idxJson;
+              }
+            })
+        );
+      }
+
+      if (fetchNearest) {
+        tasks.push(
+          state.fetchFn(
+            `/api/cameras/${encodeURIComponent(cameraId)}/nearest?at=${encodeURIComponent(targetIso)}&tolerance_min=30`,
+            fetchOpts
+          )
+            .then(async (res) => {
+              if (!res.ok) throw new Error(`Nearest HTTP ${res.status}`);
+              return res.json();
+            })
+            .then((nearJson) => {
+              if (this.timeMachineState === state && state.activeCameraId === cameraId) {
+                state.nearestData = nearJson;
+              }
+            })
+        );
+      }
+
+      await Promise.all(tasks);
+      if (this.timeMachineState === state && state.activeCameraId === cameraId) {
+        state.loading = false;
+        const patched = preserveSlider && this._patchTimeMachineInPlace();
+        if (!patched) {
+          this.renderTimeMachinePanel();
+        }
+        if (this.activeTab === 'timemachine') {
+          this.switchTopTab('timemachine');
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (this.timeMachineState === state && state.activeCameraId === cameraId) {
+        state.loading = false;
+        state.error = 'Unable to load buffered camera frame right now.';
+        this.renderTimeMachinePanel();
+      }
+    }
+  }
+
+  /**
+   * Patches the Time-Machine image, timestamp pill, low-light indicator, and stage readout
+   * in place without destroying `#timemachine-scrubber-slider` during active drag/step.
+   * Returns false if a full re-render is required (e.g. transitioning between empty and image views).
+   */
+  _patchTimeMachineInPlace() {
+    const state = this.timeMachineState;
+    const container = this.backdrop?.querySelector('#camera-timemachine-container');
+    if (!state || !container) return false;
+
+    const near = state.nearestData;
+    const imgEl = container.querySelector('#timemachine-frame-img');
+    const sliderEl = container.querySelector('#timemachine-scrubber-slider');
+    if (!sliderEl || !imgEl || !near || near.status !== 'ok' || !isValidTimeMachineImageUrl(near.image_url)) {
+      return false;
+    }
+
+    const activeCamId = state.activeCameraId;
+    const camMeta = activeCamId ? CAMERA_TIME_MACHINE_META[activeCamId] : null;
+    const capturedLabel = formatShortGmt(near.captured_at);
+    const timestamps = Array.isArray(state.indexData?.timestamps) ? state.indexData.timestamps : [];
+
+    imgEl.src = near.image_url;
+    imgEl.alt = `${near.camera_name || camMeta?.name || activeCamId} captured at ${capturedLabel}`;
+    imgEl.style.opacity = '1';
+
+    const tsEl = container.querySelector('#timemachine-frame-timestamp');
+    if (tsEl) {
+      const idx = timestamps.indexOf(near.captured_at);
+      const countSuffix = idx >= 0 && timestamps.length > 0 ? ` • Frame ${idx + 1}/${timestamps.length}` : '';
+      tsEl.textContent = `${capturedLabel} • 7d Buffer${countSuffix}`;
+    }
+
+    const metaBar = tsEl?.parentElement;
+    if (metaBar) {
+      let lowLightPill = container.querySelector('#timemachine-lowlight-pill');
+      if (near.is_daylight === false) {
+        if (!lowLightPill) {
+          lowLightPill = document.createElement('span');
+          lowLightPill.className = 'frame-phase-badge timemachine-lowlight-pill';
+          lowLightPill.id = 'timemachine-lowlight-pill';
+          lowLightPill.setAttribute('style', 'background: #1e293b; border: 1px solid #64748b; color: #f8fafc;');
+          lowLightPill.textContent = '🌙 Low-light / dark frame';
+          metaBar.appendChild(lowLightPill);
+        }
+      } else if (lowLightPill) {
+        lowLightPill.remove();
+      }
+    }
+
+    const targetTimeEl = container.querySelector('#timemachine-target-time');
+    if (targetTimeEl) {
+      targetTimeEl.textContent = `Selected time: ${formatShortGmt(state.targetTimestampIso)}`;
+    }
+    const stageListEl = container.querySelector('#timemachine-stage-list');
+    if (stageListEl) {
+      stageListEl.innerHTML = this._renderTimeMachineStageListHtml(
+        this._resolveTimeMachineStageReadouts(state.stageReadings, state.targetTimestampIso)
+      );
+    }
+
+    const stageCard = container.querySelector('#timemachine-stage-card');
+    if (stageCard) {
+      const deltaText = formatPhotoGaugeTimeDelta(near.delta_minutes);
+      let deltaEl = container.querySelector('#timemachine-photo-delta');
+      if (deltaText) {
+        if (!deltaEl) {
+          deltaEl = document.createElement('p');
+          deltaEl.id = 'timemachine-photo-delta';
+          deltaEl.setAttribute('style', 'margin: 0.6rem 0 0; font-size: 0.85rem; color: #cbd5e1;');
+          stageCard.appendChild(deltaEl);
+        }
+        deltaEl.textContent = deltaText;
+      } else if (deltaEl) {
+        deltaEl.remove();
+      }
+
+      let lowLightNoteEl = container.querySelector('#timemachine-lowlight-note');
+      if (near.is_daylight === false) {
+        if (!lowLightNoteEl) {
+          lowLightNoteEl = document.createElement('p');
+          lowLightNoteEl.id = 'timemachine-lowlight-note';
+          lowLightNoteEl.setAttribute('style', 'margin: 0.6rem 0 0; font-size: 0.85rem; color: #cbd5e1;');
+          lowLightNoteEl.textContent = 'Low-light / dark frame — check the river level reading alongside.';
+          stageCard.appendChild(lowLightNoteEl);
+        }
+      } else if (lowLightNoteEl) {
+        lowLightNoteEl.remove();
+      }
+    }
+
+    if (timestamps.length > 0) {
+      const exactIdx = timestamps.indexOf(near.captured_at);
+      if (exactIdx >= 0 && document.activeElement !== sliderEl) {
+        sliderEl.value = String(exactIdx);
+      }
+    }
+
+    return true;
+  }
+
+  _scheduleTimeMachineFetch(delayMs = 150) {
+    this._clearTimeMachineDebounce();
+    this._timeMachineDebounceTimer = setTimeout(() => {
+      this._timeMachineDebounceTimer = null;
+      void this._fetchTimeMachineData({ fetchIndex: false, fetchNearest: true, preserveSlider: true });
+    }, delayMs);
+  }
+
+  stepTimeMachineMinutes(deltaMinutes) {
+    const state = this.timeMachineState;
+    if (!state) return;
+    this.stopTimeMachinePlayback();
+
+    const direction = deltaMinutes < 0 ? -1 : 1;
+    const timestamps = Array.isArray(state.indexData?.timestamps) ? state.indexData.timestamps : [];
+    const targetMs = Date.parse(state.targetTimestampIso || '');
+    const currentCapturedIso = state.nearestData?.status === 'ok' ? state.nearestData.captured_at : null;
+    const capturedMs = Date.parse(currentCapturedIso || '');
+    const useCapturedAnchor = Number.isFinite(capturedMs)
+      && (!Number.isFinite(targetMs) || Math.abs(capturedMs - targetMs) <= 30 * 60 * 1000);
+    const anchorMs = useCapturedAnchor ? capturedMs : (Number.isFinite(targetMs) ? targetMs : Date.now());
+    const desiredMs = anchorMs + deltaMinutes * 60 * 1000;
+
+    let nextTargetIso = null;
+
+    if (timestamps.length > 0) {
+      const currentIdx = useCapturedAnchor && currentCapturedIso ? timestamps.indexOf(currentCapturedIso) : -1;
+      if (direction < 0) {
+        // Prefer a real buffered frame at or before desiredMs, otherwise immediately previous buffered frame
+        let candidate = null;
+        for (let i = timestamps.length - 1; i >= 0; i--) {
+          const ms = Date.parse(timestamps[i]);
+          if (Number.isFinite(ms) && ms <= desiredMs && ms < anchorMs) {
+            candidate = timestamps[i];
+            break;
+          }
+        }
+        if (!candidate && currentIdx > 0) {
+          candidate = timestamps[currentIdx - 1];
+        } else if (!candidate) {
+          for (let i = timestamps.length - 1; i >= 0; i--) {
+            const ms = Date.parse(timestamps[i]);
+            if (Number.isFinite(ms) && ms < anchorMs) {
+              candidate = timestamps[i];
+              break;
+            }
+          }
+        }
+        nextTargetIso = candidate;
+      } else {
+        // Prefer a real buffered frame at or after desiredMs, otherwise immediately next buffered frame
+        let candidate = null;
+        for (let i = 0; i < timestamps.length; i++) {
+          const ms = Date.parse(timestamps[i]);
+          if (Number.isFinite(ms) && ms >= desiredMs && ms > anchorMs) {
+            candidate = timestamps[i];
+            break;
+          }
+        }
+        if (!candidate && currentIdx >= 0 && currentIdx < timestamps.length - 1) {
+          candidate = timestamps[currentIdx + 1];
+        } else if (!candidate) {
+          for (let i = 0; i < timestamps.length; i++) {
+            const ms = Date.parse(timestamps[i]);
+            if (Number.isFinite(ms) && ms > anchorMs) {
+              candidate = timestamps[i];
+              break;
+            }
+          }
+        }
+        nextTargetIso = candidate;
+      }
+    }
+
+    // Fallback to server-provided neighbor pointers when index isn't populated yet
+    if (!nextTargetIso && useCapturedAnchor && state.nearestData?.status === 'ok') {
+      nextTargetIso = direction < 0
+        ? state.nearestData.prev_timestamp || null
+        : state.nearestData.next_timestamp || null;
+    }
+
+    // Final fallback: raw clock step if no buffered neighbor exists
+    state.targetTimestampIso = nextTargetIso || new Date(desiredMs).toISOString();
+    this._clearTimeMachineDebounce();
+    if (state.activeCameraId && typeof state.fetchFn === 'function') {
+      void this._fetchTimeMachineData({ fetchIndex: false, fetchNearest: true, preserveSlider: true });
+    } else {
+      this.renderTimeMachinePanel();
+    }
+  }
+
+  jumpTimeMachineToBound(boundKey) {
+    const state = this.timeMachineState;
+    if (!state) return;
+    this.stopTimeMachinePlayback();
+    const bounds = state.nearestData?.buffer_bounds || state.indexData?.buffer_bounds || {};
+    const target = boundKey === 'earliest'
+      ? bounds.earliest
+      : (bounds.latest || new Date().toISOString());
+    if (!target) return;
+    state.targetTimestampIso = target;
+    this._clearTimeMachineDebounce();
+    this.renderTimeMachinePanel();
+    if (state.activeCameraId && typeof state.fetchFn === 'function') {
+      void this._fetchTimeMachineData({ fetchIndex: false, fetchNearest: true });
+    }
+  }
+
+  selectTimeMachineCamera(cameraId) {
+    const state = this.timeMachineState;
+    if (!state || !state.cameraIds.includes(cameraId) || state.activeCameraId === cameraId) return;
+    this.stopTimeMachinePlayback();
+    state.activeCameraId = cameraId;
+    state.indexData = null;
+    state.nearestData = null;
+    state.error = null;
+    const meta = CAMERA_TIME_MACHINE_META[cameraId];
+    if (meta?.siteKey) {
+      this.activeSiteKey = this.normalizeSiteKey(meta.siteKey);
+      this._populateFieldGuideDOM(this.activeSiteKey);
+    }
+    this._clearTimeMachineDebounce();
+    this.renderTimeMachinePanel();
+    if (this.activeTab === 'timemachine') {
+      this.switchTopTab('timemachine');
+    }
+    if (typeof state.fetchFn === 'function') {
+      void this._fetchTimeMachineData({ fetchIndex: true, fetchNearest: true });
+    }
+  }
+
+  _resolveTimeMachineStageReadouts(stageReadings, targetIso) {
+    const list = Array.isArray(stageReadings)
+      ? stageReadings
+      : (stageReadings && typeof stageReadings === 'object' ? Object.values(stageReadings) : []);
+    if (list.length === 0) return [];
+
+    const targetMs = Date.parse(targetIso || '');
+    const grouped = new Map();
+    const ungrouped = [];
+
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const key = item.station_id || item.label || item.name;
+      if (key && item.timestamp) {
+        const arr = grouped.get(String(key)) || [];
+        arr.push(item);
+        grouped.set(String(key), arr);
+      } else {
+        ungrouped.push(item);
+      }
+    }
+
+    const resolved = [...ungrouped];
+    for (const entries of grouped.values()) {
+      if (!Number.isFinite(targetMs)) {
+        resolved.push(entries[entries.length - 1]);
+        continue;
+      }
+      let best = entries[0];
+      let bestDiff = Infinity;
+      for (const e of entries) {
+        const ms = Date.parse(e.timestamp);
+        if (!Number.isFinite(ms)) continue;
+        const diff = Math.abs(ms - targetMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = e;
+        }
+      }
+      // Do not silently show a reading from days away (e.g. scrubbing to Dec 22 while Overview is on 24h)
+      if (bestDiff > 3 * 60 * 60 * 1000) {
+        resolved.push({
+          ...best,
+          stage_mAOD: null,
+          stage_local: null,
+          value: null,
+          outOfLoadedWindow: true
+        });
+      } else {
+        resolved.push(best);
+      }
+    }
+    return resolved;
+  }
+
+  renderTimeMachinePanel() {
+    if (!this.backdrop || !this.timeMachineState) return;
+    const container = this.backdrop.querySelector('#camera-timemachine-container');
+    if (!container) return;
+
+    const state = this.timeMachineState;
+    const activeCamId = state.activeCameraId;
+    const camMeta = activeCamId ? CAMERA_TIME_MACHINE_META[activeCamId] : null;
+    const near = state.nearestData;
+    const bounds = near?.buffer_bounds || state.indexData?.buffer_bounds || { earliest: null, latest: null };
+    const timestamps = Array.isArray(state.indexData?.timestamps) ? state.indexData.timestamps : [];
+
+    // Camera switcher pills (AMEND-C2: canonical names, >= 44x44px, confidence==='low' already excluded)
+    const switcherHtml = state.cameraIds.length > 0
+      ? `
+        <div class="timemachine-camera-switcher" role="group" aria-label="Select camera" style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+          ${state.cameraIds.map((camId) => {
+            const meta = CAMERA_TIME_MACHINE_META[camId];
+            const label = meta?.shortName || camId;
+            const isActive = camId === activeCamId;
+            return `
+              <button type="button"
+                      class="evidence-phase-pill${isActive ? ' active' : ''}"
+                      data-tm-camera-id="${escapeAttr(camId)}"
+                      aria-pressed="${isActive ? 'true' : 'false'}"
+                      style="min-height: 44px; min-width: 44px; ${isActive ? 'background: #0284c7; border-color: #38bdf8; color: #ffffff;' : ''}">
+                <span aria-hidden="true">📷</span> ${escapeHTML(label)}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `
+      : '';
+
+    // Scrubber position
+    let sliderIdx = 0;
+    if (timestamps.length > 0) {
+      const targetMs = Date.parse(state.targetTimestampIso || '');
+      let bestDiff = Infinity;
+      timestamps.forEach((ts, idx) => {
+        const ms = Date.parse(ts);
+        if (Number.isFinite(ms) && Number.isFinite(targetMs)) {
+          const diff = Math.abs(ms - targetMs);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            sliderIdx = idx;
+          }
+        }
+      });
+    }
+
+    // Left Pane: Image stage or empty/loading state
+    let mediaViewportHtml = '';
+    if (!activeCamId) {
+      mediaViewportHtml = `
+        <div class="timemachine-empty-viewport" id="timemachine-empty-viewport" role="status" style="background: #0f172a; border: 1px dashed #475569; border-radius: 0.5rem; padding: 1.5rem; text-align: center;">
+          <p style="margin: 0; color: #f8fafc; font-weight: 600;">No camera feed is mapped for this station.</p>
+        </div>
+      `;
+    } else if (near && near.status === 'ok' && isValidTimeMachineImageUrl(near.image_url)) {
+      const capturedLabel = formatShortGmt(near.captured_at);
+      const lowLightPillHtml = near.is_daylight === false
+        ? `<span class="frame-phase-badge timemachine-lowlight-pill" id="timemachine-lowlight-pill" style="background: #1e293b; border: 1px solid #64748b; color: #f8fafc;">🌙 Low-light / dark frame</span>`
+        : '';
+      const frameIdx = timestamps.indexOf(near.captured_at);
+      const frameCountSuffix = frameIdx >= 0 && timestamps.length > 0 ? ` • Frame ${frameIdx + 1}/${timestamps.length}` : '';
+      mediaViewportHtml = `
+        <div class="evidence-viewport-stage">
+          <img src="${escapeAttr(near.image_url)}"
+               alt="${escapeAttr(`${near.camera_name || camMeta?.name || activeCamId} captured at ${capturedLabel}`)}"
+               class="evidence-frame-img"
+               id="timemachine-frame-img"
+               loading="eager" />
+        </div>
+        <div class="evidence-frame-meta-bar">
+          <span class="frame-counter-pill" id="timemachine-frame-timestamp" aria-live="polite">
+            ${escapeHTML(capturedLabel)} • 7d Buffer${escapeHTML(frameCountSuffix)}
+          </span>
+          ${lowLightPillHtml}
+        </div>
+      `;
+    } else if (state.loading && !near) {
+      mediaViewportHtml = `
+        <div class="timemachine-empty-viewport" id="timemachine-loading-viewport" role="status" style="background: #0f172a; border: 1px dashed #475569; border-radius: 0.5rem; padding: 1.5rem; text-align: center;">
+          <p style="margin: 0; color: #cbd5e1;">Loading buffered camera frame…</p>
+        </div>
+      `;
+    } else {
+      const earliestBtnHtml = bounds.earliest
+        ? `
+          <button type="button"
+                  id="timemachine-jump-earliest"
+                  class="evidence-transport-btn"
+                  style="min-height: 44px; min-width: 44px; margin-top: 0.75rem;">
+            Jump to earliest saved photo
+          </button>
+        `
+        : '';
+      mediaViewportHtml = `
+        <div class="timemachine-empty-viewport" id="timemachine-empty-viewport" role="status" style="background: #0f172a; border: 1px dashed #475569; border-radius: 0.5rem; padding: 1.5rem; text-align: center;">
+          <p style="margin: 0; color: #f8fafc; font-weight: 600;">No archived photo for this time — camera buffer keeps the last 7 days</p>
+          ${state.error ? `<p style="margin: 0.5rem 0 0; color: #cbd5e1; font-size: 0.85rem;">${escapeHTML(state.error)}</p>` : ''}
+          ${earliestBtnHtml}
+        </div>
+      `;
+    }
+
+    // Scrubber & Transport controls (>= 44x44px touch targets)
+    const scrubberHtml = activeCamId
+      ? `
+        <div class="evidence-scrubber-wrap" style="margin-top: 0.65rem;">
+          <input type="range"
+                 id="timemachine-scrubber-slider"
+                 class="evidence-scrubber-input"
+                 min="0"
+                 max="${Math.max(0, timestamps.length - 1)}"
+                 step="1"
+                 value="${sliderIdx}"
+                 ${timestamps.length <= 1 ? 'disabled' : ''}
+                 aria-label="Scrub 7-day buffered camera timestamps" />
+          <div class="scrubber-endpoints-row">
+            <span>${escapeHTML(bounds.earliest ? formatShortGmt(bounds.earliest) : 'Buffer start')}</span>
+            <span>${escapeHTML(bounds.latest ? formatShortGmt(bounds.latest) : 'Latest frame')}</span>
+          </div>
+        </div>
+        <div class="evidence-transport-bar" role="toolbar" aria-label="Camera Time-Machine Step Controls" style="margin-top: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
+          <div class="transport-left-group" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+            <button type="button"
+                    class="evidence-transport-btn btn-play-toggle"
+                    id="timemachine-play-btn"
+                    aria-label="${this.timeMachinePlaying ? 'Pause 7-day camera replay' : 'Play 7-day camera replay'}"
+                    aria-pressed="${this.timeMachinePlaying ? 'true' : 'false'}"
+                    ${timestamps.length <= 1 ? 'disabled' : ''}
+                    style="min-height: 44px; min-width: 44px;">
+              <span aria-hidden="true">${this.timeMachinePlaying ? '⏸' : '▶'}</span> ${this.timeMachinePlaying ? 'Pause' : 'Play'}
+            </button>
+            <button type="button" class="evidence-transport-btn" id="timemachine-prev-15m" aria-label="Step back 15 minutes" style="min-height: 44px; min-width: 44px;">
+              <span aria-hidden="true">◀</span> -15m
+            </button>
+            <button type="button" class="evidence-transport-btn" id="timemachine-next-15m" aria-label="Step forward 15 minutes" style="min-height: 44px; min-width: 44px;">
+              +15m <span aria-hidden="true">▶</span>
+            </button>
+          </div>
+          <div class="transport-right-group" style="display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center;">
+            <button type="button" class="evidence-transport-btn speed-btn${this.timeMachinePlaybackSpeed === 1 ? ' active' : ''}" data-tm-speed="1" aria-pressed="${this.timeMachinePlaybackSpeed === 1 ? 'true' : 'false'}" style="min-height: 44px; min-width: 44px;">1×</button>
+            <button type="button" class="evidence-transport-btn speed-btn${this.timeMachinePlaybackSpeed === 2 ? ' active' : ''}" data-tm-speed="2" aria-pressed="${this.timeMachinePlaybackSpeed === 2 ? 'true' : 'false'}" style="min-height: 44px; min-width: 44px;">2×</button>
+            <button type="button" class="evidence-transport-btn" id="timemachine-jump-latest" style="min-height: 44px; min-width: 44px; background: #0284c7; border-color: #38bdf8; color: #ffffff;">
+              Jump to Latest
+            </button>
+          </div>
+        </div>
+      `
+      : '';
+
+    // Right Pane: Gauge Stage at This Time (AMEND-C1: NO "Offset: +2m from gauge"; use "Photo taken: +2 min from gauge reading" or omit if 0)
+    const stageReadouts = this._resolveTimeMachineStageReadouts(state.stageReadings, state.targetTimestampIso);
+    const stageListHtml = this._renderTimeMachineStageListHtml(stageReadouts);
+
+    const photoTimeDeltaText = near?.status === 'ok' ? formatPhotoGaugeTimeDelta(near.delta_minutes) : '';
+    const lowLightNoteHtml = (near?.status === 'ok' && near.is_daylight === false)
+      ? `<p id="timemachine-lowlight-note" style="margin: 0.6rem 0 0; font-size: 0.85rem; color: #cbd5e1;">Low-light / dark frame — check the river level reading alongside.</p>`
+      : '';
+
+    const stageCardHtml = `
+      <aside id="timemachine-stage-card" role="region" aria-label="Gauge Stage at This Time" style="background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; padding: 0.9rem;">
+        <h4 style="margin: 0 0 0.35rem; font-size: 0.95rem; color: #f8fafc;">Gauge Stage at This Time</h4>
+        <p id="timemachine-target-time" style="margin: 0 0 0.6rem; font-size: 0.8rem; color: #94a3b8;">
+          Selected time: ${escapeHTML(formatShortGmt(state.targetTimestampIso))}
+        </p>
+        <ul id="timemachine-stage-list" style="list-style: none; margin: 0; padding: 0; font-size: 0.9rem;">
+          ${stageListHtml}
+        </ul>
+        ${photoTimeDeltaText ? `<p id="timemachine-photo-delta" style="margin: 0.6rem 0 0; font-size: 0.85rem; color: #cbd5e1;">${escapeHTML(photoTimeDeltaText)}</p>` : ''}
+        ${lowLightNoteHtml}
+      </aside>
+    `;
+
+    // Provenance Footer (AMEND-C2: Dynamic CAMERA_CATALOG FOV + thecfh.org attribution)
+    const fovDescription = near?.fov_description || camMeta?.description || 'Frames physical river or flood defence structure.';
+    const fovLookFor = near?.fov_look_for || camMeta?.lookFor || 'Surface water elevation against physical landmarks.';
+    const guideObj = this.fieldGuides[this.activeSiteKey] || this.fieldGuides[this.defaultSiteKey];
+    const cfhUrl = guideObj?.cfhUrl || 'https://thecfh.org';
+
+    container.innerHTML = `
+      ${switcherHtml}
+      <div class="timemachine-split-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.9rem; align-items: start;">
+        <div class="timemachine-media-col">
+          ${mediaViewportHtml}
+        </div>
+        ${stageCardHtml}
+      </div>
+      ${scrubberHtml}
+      <div class="evidence-provenance-card" role="region" aria-label="Optical Camera Field-of-View Provenance" style="margin-top: 0.75rem;">
+        <div class="evidence-prov-header">
+          <span aria-hidden="true">📷</span>
+          <strong>${escapeHTML(near?.camera_name || camMeta?.name || activeCamId || 'Community Camera')}</strong>
+        </div>
+        <p class="evidence-prov-line">
+          <strong>Physical lens view:</strong> ${escapeHTML(fovDescription)}
+        </p>
+        <p class="evidence-prov-line">
+          <strong>What to look for:</strong> ${escapeHTML(fovLookFor)}
+        </p>
+        <div class="evidence-audit-strip">
+          <a href="${escapeAttr(cfhUrl)}" target="_blank" rel="noopener noreferrer" class="evidence-cfh-link" style="min-height: 44px; display: inline-flex; align-items: center;">
+            Source: thecfh.org ↗ (host copyright applies)
+          </a>
+        </div>
+      </div>
+    `;
+
+    this._bindTimeMachineEvents(container);
+  }
+
+  _renderTimeMachineStageListHtml(stageReadouts) {
+    if (!Array.isArray(stageReadouts) || stageReadouts.length === 0) {
+      return '<li style="color: #94a3b8; padding: 0.25rem 0;">No gauge reading provided for this timestamp.</li>';
+    }
+    return stageReadouts.map((r) => {
+      const label = r.label || r.name || (r.station_id ? `Station ${r.station_id}` : 'River Gauge');
+      const val = typeof r.stage_mAOD === 'number'
+        ? `${r.stage_mAOD.toFixed(2)} mAOD`
+        : (typeof r.stage_local === 'number'
+          ? `${r.stage_local.toFixed(2)} ${r.unit || 'm'}`
+          : (typeof r.value === 'number' ? `${r.value.toFixed(2)} ${r.unit || 'mAOD'}` : null));
+      const fallbackLabel = r.outOfLoadedWindow
+        ? 'Outside loaded chart range'
+        : 'No reading recorded at this time';
+      return `
+        <li style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; padding: 0.35rem 0; border-bottom: 1px solid #1e293b;">
+          <span style="color: #cbd5e1;">${escapeHTML(label)}</span>
+          <strong style="color: #f8fafc; white-space: nowrap; flex-shrink: 0;">${escapeHTML(val || fallbackLabel)}</strong>
+        </li>
+      `;
+    }).join('');
+  }
+
+  _bindTimeMachineEvents(container) {
+    container.querySelectorAll('[data-tm-camera-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const camId = btn.getAttribute('data-tm-camera-id');
+        this.selectTimeMachineCamera(camId);
+      });
+    });
+
+    const slider = container.querySelector('#timemachine-scrubber-slider');
+    if (slider) {
+      const handleSliderSelection = (e, immediate = false) => {
+        this.stopTimeMachinePlayback();
+        const state = this.timeMachineState;
+        const timestamps = state?.indexData?.timestamps || [];
+        const idx = parseInt(e.target.value, 10);
+        if (Number.isInteger(idx) && timestamps[idx]) {
+          state.targetTimestampIso = timestamps[idx];
+          const targetTimeEl = container.querySelector('#timemachine-target-time');
+          if (targetTimeEl) {
+            targetTimeEl.textContent = `Selected time: ${formatShortGmt(state.targetTimestampIso)}`;
+          }
+          const stageListEl = container.querySelector('#timemachine-stage-list');
+          if (stageListEl) {
+            stageListEl.innerHTML = this._renderTimeMachineStageListHtml(
+              this._resolveTimeMachineStageReadouts(state.stageReadings, state.targetTimestampIso)
+            );
+          }
+          if (immediate) {
+            this._clearTimeMachineDebounce();
+            void this._fetchTimeMachineData({ fetchIndex: false, fetchNearest: true, preserveSlider: true });
+          } else {
+            this._scheduleTimeMachineFetch(120);
+          }
+        }
+      };
+      slider.addEventListener('input', (e) => handleSliderSelection(e, false));
+      slider.addEventListener('change', (e) => handleSliderSelection(e, true));
+    }
+
+    const playBtn = container.querySelector('#timemachine-play-btn');
+    if (playBtn) {
+      playBtn.addEventListener('click', () => this.toggleTimeMachinePlayback());
+    }
+
+    container.querySelectorAll('[data-tm-speed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const speed = parseInt(btn.getAttribute('data-tm-speed') || '1', 10);
+        this.setTimeMachinePlaybackSpeed(speed);
+      });
+    });
+
+    const prevBtn = container.querySelector('#timemachine-prev-15m');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => this.stepTimeMachineMinutes(-15));
+    }
+
+    const nextBtn = container.querySelector('#timemachine-next-15m');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => this.stepTimeMachineMinutes(15));
+    }
+
+    const latestBtn = container.querySelector('#timemachine-jump-latest');
+    if (latestBtn) {
+      latestBtn.addEventListener('click', () => this.jumpTimeMachineToBound('latest'));
+    }
+
+    const earliestBtn = container.querySelector('#timemachine-jump-earliest');
+    if (earliestBtn) {
+      earliestBtn.addEventListener('click', () => this.jumpTimeMachineToBound('earliest'));
+    }
   }
 
   /**
@@ -1386,18 +2600,26 @@ export class CameraModalController {
    */
   close() {
     this.stopSequencePlayback();
+    this.stopTimeMachinePlayback();
+    this._clearTimeMachineDebounce();
+    this._abortTimeMachineFetch();
     if (typeof document === 'undefined') return;
     const backdrop = this.backdrop || document.getElementById(this.modalId);
     if (backdrop && backdrop.classList.contains('open')) {
-      backdrop.classList.remove('open');
-      backdrop.setAttribute('aria-hidden', 'true');
-      if (this.activeTriggerElement && typeof this.activeTriggerElement.focus === 'function') {
+      // Return focus BEFORE setting aria-hidden="true" so assistive tech never sees a focused hidden descendant
+      if (this.activeTriggerElement && this.activeTriggerElement.isConnected !== false && typeof this.activeTriggerElement.focus === 'function') {
         try {
           this.activeTriggerElement.focus();
         } catch (e) {
           // Ignore focus errors
         }
       }
+      // Always blur if focus remained inside the modal (e.g. if trigger was detached by a 60s re-render)
+      if (document.activeElement && backdrop.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      backdrop.classList.remove('open');
+      backdrop.setAttribute('aria-hidden', 'true');
     }
   }
 
@@ -1434,12 +2656,17 @@ export class CameraModalController {
 
   destroy() {
     this.stopSequencePlayback();
+    this._clearTimeMachineDebounce();
+    this._abortTimeMachineFetch();
     if (typeof document !== 'undefined') {
       document.removeEventListener('keydown', this._handleKeyDown);
     }
     if (this.backdrop && this.backdrop.parentNode) {
       this.backdrop.parentNode.removeChild(this.backdrop);
       this.backdrop = null;
+    }
+    if (defaultControllerInstance === this) {
+      defaultControllerInstance = null;
     }
   }
 }
@@ -1478,6 +2705,75 @@ export function isValidEventImageUrl(url) {
 
 function safeImageUrl(url) {
   return isValidEventImageUrl(url) ? url : null;
+}
+
+/**
+ * Only same-origin buffered Time-Machine camera frames are ever rendered as images.
+ */
+export function isValidTimeMachineImageUrl(url) {
+  return typeof url === 'string' &&
+    /^\/api\/cameras\/[a-z0-9_]+\/frame\?file=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(?:\.[0-9]{3}|-[0-9]{3})?Z\.jpg$/.test(url);
+}
+
+/**
+ * Formats the photo-to-gauge capture time delta in plain English [AMEND-C1].
+ * Returns empty string when delta is 0 minutes or unavailable.
+ * @param {number|null|undefined} deltaMinutes
+ * @returns {string}
+ */
+export function formatPhotoGaugeTimeDelta(deltaMinutes) {
+  if (typeof deltaMinutes !== 'number' || !Number.isFinite(deltaMinutes)) return '';
+  const rounded = Math.round(deltaMinutes);
+  if (rounded === 0) return '';
+  const sign = rounded > 0 ? '+' : '';
+  return `Photo taken: ${sign}${rounded} min from gauge reading`;
+}
+
+/**
+ * Resolves and filters candidate camera IDs for Time-Machine replay, excluding
+ * `confidence === 'low'` staff-gauge cameras (`westonzoyland_ps`) [AMEND-C2].
+ *
+ * @param {string|null|undefined} stationId
+ * @param {string[]|null|undefined} cameraIds
+ * @returns {string[]}
+ */
+export function resolveTimeMachineCameraIds(stationId, cameraIds = null) {
+  const rawList = Array.isArray(cameraIds) && cameraIds.length > 0
+    ? cameraIds
+    : (stationId && Object.hasOwn(STATION_CAMERA_DEFAULTS, String(stationId))
+      ? STATION_CAMERA_DEFAULTS[String(stationId)]
+      : []);
+
+  const seen = new Set();
+  const result = [];
+  for (const rawId of rawList) {
+    if (typeof rawId !== 'string') continue;
+    const id = rawId.trim();
+    if (!id || seen.has(id)) continue;
+    if (!Object.hasOwn(CAMERA_TIME_MACHINE_META, id)) continue;
+    const staffGaugeMeta = Object.hasOwn(STAFF_GAUGE_CAMERA_MAP, id) ? STAFF_GAUGE_CAMERA_MAP[id] : null;
+    if (staffGaugeMeta && staffGaugeMeta.confidence === 'low') continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+/**
+ * Opens the 7-Day Buffered Camera Time-Machine modal tab directly [Issue #127].
+ *
+ * @param {object} options
+ * @param {string} [options.stationId]
+ * @param {string[]} [options.cameraIds]
+ * @param {string} [options.timestampIso]
+ * @param {Array<object>|object} [options.stageReadings]
+ * @param {string} [options.stationLabel]
+ * @param {HTMLElement|null} [triggerEl=null]
+ */
+export function openCameraTimeMachine(options = {}, triggerEl = null) {
+  const controller = defaultControllerInstance || new CameraModalController();
+  controller.openTimeMachine(options, triggerEl);
+  return controller;
 }
 
 export function createCameraModal(options) {

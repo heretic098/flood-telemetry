@@ -40,7 +40,9 @@ import {
   validateApiHistoryPayload,
   validateApiRainfallPayload,
   validateSoilGroundwaterContext,
-  validateForecastPayload
+  validateForecastPayload,
+  resolveHistoryDownsampleSpec,
+  downsampleReadingsMinMax
 } from '../../js/contracts/index.js';
 import { getSoilAndGroundwaterContext } from '../../js/cosmos_borehole_manager.js';
 import { getActiveTelemetryEvents } from '../../js/event_ledger.js';
@@ -61,9 +63,10 @@ import {
 } from '../../js/api/forecast_ingest.js';
 import {
   parseHistoryWindow,
+  parseCustomHistoryWindow,
   parseRainfallWindow
 } from '../../js/time_window.js';
-import { normalizeToIsoString } from '../telemetry_service.js';
+import { normalizeToIsoString, MEASURE_IDS } from '../telemetry_service.js';
 import { sendJson, handleContractValidation } from './http_utils.js';
 
 /**
@@ -74,6 +77,85 @@ import { sendJson, handleContractValidation } from './http_utils.js';
  * @param {string} deps.publicDir
  * @param {object} deps.telemetryService
  */
+const ALLOWED_MEASURE_ID_SET = new Set([
+  ...MEASURE_IDS,
+  ...Object.values(STATION_REGISTRY).flatMap((st) => [
+    st?.measure_id,
+    ...(Array.isArray(st?.alt_measure_ids) ? st.alt_measure_ids : [])
+  ]),
+  ...Object.values(REFERENCE_GAUGES).flatMap((st) => [
+    st?.measure_id,
+    ...(Array.isArray(st?.alt_measure_ids) ? st.alt_measure_ids : [])
+  ])
+].filter(Boolean));
+
+function splitCsvParam(raw) {
+  if (!raw || typeof raw !== 'string') return [];
+  const seen = new Set();
+  const out = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Resolves comma-separated `?station=` / `?station_id=` and `?measures=` / `?measure_id=`
+ * query tokens strictly against allowlisted registries (`STATION_REGISTRY`, `REFERENCE_GAUGES`,
+ * and canonical `MEASURE_IDS`) so JSON and CSV share one filter path with zero raw `LIKE`
+ * wildcard fallback (Gate 3 AMEND-S2).
+ */
+export function resolveHistoryMeasureFilter({
+  stationRaw = '',
+  measureRaw = ''
+} = {}) {
+  const measureTokens = splitCsvParam(measureRaw);
+  const stationTokens = splitCsvParam(stationRaw);
+
+  if (measureTokens.length > 0) {
+    const allowlisted = measureTokens.filter((id) => ALLOWED_MEASURE_ID_SET.has(id));
+    if (allowlisted.length > 0) {
+      return { scoped: true, measureIds: allowlisted, stationTokens, empty: false };
+    }
+    return { scoped: true, measureIds: [], stationTokens, empty: true };
+  }
+
+  if (stationTokens.length > 0) {
+    const measureIds = [];
+    for (const stId of stationTokens) {
+      const reg = Object.hasOwn(STATION_REGISTRY, stId)
+        ? STATION_REGISTRY[stId]
+        : (Object.hasOwn(REFERENCE_GAUGES, stId) ? REFERENCE_GAUGES[stId] : null);
+      if (reg) {
+        if (reg.measure_id) measureIds.push(reg.measure_id);
+        if (Array.isArray(reg.alt_measure_ids)) {
+          for (const alt of reg.alt_measure_ids) {
+            if (alt) measureIds.push(alt);
+          }
+        }
+      } else {
+        for (const knownMeasure of MEASURE_IDS) {
+          if (knownMeasure.startsWith(`${stId}-`)) {
+            measureIds.push(knownMeasure);
+          }
+        }
+      }
+    }
+    const dedupIds = Array.from(new Set(measureIds));
+    return {
+      scoped: true,
+      measureIds: dedupIds,
+      stationTokens,
+      empty: dedupIds.length === 0
+    };
+  }
+
+  return { scoped: false, measureIds: [], stationTokens: [], empty: false };
+}
+
 export function createTelemetryRouteHandler({
   db,
   publicDir,
@@ -284,56 +366,95 @@ export function createTelemetryRouteHandler({
       return true;
     }
 
-    // API Route: Historical telemetry (JSON default, or CSV via ?format=csv [Issue #113])
+    // API Route: Historical telemetry (JSON default, or CSV via ?format=csv [Issue #113, #116, #119])
     if (pathname.startsWith('/api/history')) {
       try {
-        const historyWindow = parseHistoryWindow(urlObj.searchParams.get('range'), {
-          defaultPreset: '30d'
-        });
+        const rawFrom = urlObj.searchParams.get('from');
+        const rawTo = urlObj.searchParams.get('to');
+        const hasCustomParams = rawFrom !== null || rawTo !== null;
+
+        let historyWindow;
+        let isCustom = false;
+        if (hasCustomParams) {
+          const customWin = parseCustomHistoryWindow(rawFrom, rawTo);
+          if (!customWin.valid) {
+            sendJson(res, 400, { status: 'error', message: customWin.error }, { 'Cache-Control': 'no-store' });
+            return true;
+          }
+          historyWindow = customWin;
+          isCustom = true;
+        } else {
+          historyWindow = parseHistoryWindow(urlObj.searchParams.get('range'), {
+            defaultPreset: '30d'
+          });
+        }
+
         const range = historyWindow.preset;
         const days = historyWindow.days;
         const sinceTime = historyWindow.fromIso;
+        const untilTime = historyWindow.toIso;
         const format = (urlObj.searchParams.get('format') || 'json').toLowerCase().trim();
-        const stationFilter = (urlObj.searchParams.get('station_id') || '').trim();
-        const measureFilter = (urlObj.searchParams.get('measure_id') || '').trim();
+        const isCsv = format === 'csv';
+        const stationRaw = (urlObj.searchParams.get('station_id') || urlObj.searchParams.get('station') || '').trim();
+        const measureRaw = (urlObj.searchParams.get('measure_id') || urlObj.searchParams.get('measures') || '').trim();
+        const downsampleParam = urlObj.searchParams.get('downsample');
 
-        let sql = 'SELECT measure_id, date_time, value FROM historical_telemetry WHERE date_time >= ?';
-        const params = [sinceTime];
+        const filter = resolveHistoryMeasureFilter({
+          stationRaw,
+          measureRaw
+        });
 
-        if (measureFilter) {
-          sql += ' AND measure_id = ?';
-          params.push(measureFilter);
-        } else if (stationFilter) {
-          const stReg = STATION_REGISTRY[stationFilter] || REFERENCE_GAUGES[stationFilter];
-          if (stReg) {
-            const candidateIds = [stReg.measure_id, ...(Array.isArray(stReg.alt_measure_ids) ? stReg.alt_measure_ids : [])].filter(Boolean);
-            sql += ` AND measure_id IN (${candidateIds.map(() => '?').join(', ')})`;
-            params.push(...candidateIds);
+        let rows = [];
+        if (!filter.empty) {
+          let sql;
+          const params = [];
+          if (isCustom) {
+            // Query with +/- 1s slack on the indexed date_time column so Z vs .000Z string
+            // comparison never drops boundary points, then enforce exact ms bounds in JS.
+            sql = 'SELECT measure_id, date_time, value FROM historical_telemetry WHERE date_time >= ? AND date_time <= ?';
+            params.push(
+              new Date(historyWindow.fromMs - 1000).toISOString(),
+              new Date(historyWindow.toMs + 1000).toISOString()
+            );
           } else {
-            sql += ' AND measure_id LIKE ?';
-            params.push(`${stationFilter}-%`);
+            sql = 'SELECT measure_id, date_time, value FROM historical_telemetry WHERE date_time >= ?';
+            params.push(sinceTime);
+          }
+
+          if (filter.measureIds.length > 0) {
+            sql += ` AND measure_id IN (${filter.measureIds.map(() => '?').join(', ')})`;
+            params.push(...filter.measureIds);
+          }
+          sql += ' ORDER BY date_time DESC';
+          rows = db.prepare(sql).all(...params);
+
+          if (isCustom) {
+            rows = rows.filter((r) => {
+              const ms = Date.parse(r.date_time);
+              return Number.isFinite(ms) && ms >= historyWindow.fromMs && ms <= historyWindow.toMs;
+            });
           }
         }
-        sql += ' ORDER BY date_time DESC';
 
-        const rows = db.prepare(sql).all(...params);
-
-        if (format === 'csv') {
+        if (isCsv) {
           const sanitizeCsvCell = (val) => {
             if (val === null || val === undefined) return '';
-            let s = String(val);
-            if (/^[\s]*[=+\-@\t\r]/.test(s)) {
-              s = `'${s}`;
+            let sCell = String(val);
+            if (/^[\s]*[=+\-@\t\r]/.test(sCell)) {
+              sCell = `'${sCell}`;
             }
-            if (/[",\r\n]/.test(s)) {
-              return `"${s.replace(/"/g, '""')}"`;
+            if (/[",\r\n]/.test(sCell)) {
+              return `"${sCell.replace(/"/g, '""')}"`;
             }
-            return s;
+            return sCell;
           };
 
+          const windowComment = isCustom
+            ? `# Window: custom (${sinceTime} to ${untilTime}) | Stage-only observational telemetry (no volumetric discharge)`
+            : `# Window: ${range} (since ${sinceTime}) | Stage-only observational telemetry (no volumetric discharge)`;
           const lines = [
             '# Somerset Flood Telemetry Historical Stage Export (Open Government Licence v3.0 - Environment Agency)',
-            `# Window: ${range} (since ${sinceTime}) | Stage-only observational telemetry (no volumetric discharge)`,
+            windowComment,
             'timestamp_utc,station_id,measure_id,stage_raw,stage_mAOD,unit'
           ];
 
@@ -360,23 +481,53 @@ export function createTelemetryRouteHandler({
             ].join(','));
           }
 
-          const safeFileTag = (stationFilter || measureFilter || 'all_stations').replace(/[^a-zA-Z0-9_-]/g, '_');
+          const safeFileTag = (stationRaw || measureRaw || 'all_stations').replace(/[^a-zA-Z0-9_-]/g, '_');
+          const fileRangeTag = isCustom
+            ? `${sinceTime.slice(0, 10)}_to_${untilTime.slice(0, 10)}`
+            : range;
           const csvBody = `${lines.join('\r\n')}\r\n`;
           res.writeHead(200, {
             'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': `attachment; filename="somerset-flood-${safeFileTag}-${range}.csv"`,
+            'Content-Disposition': `attachment; filename="somerset-flood-${safeFileTag}-${fileRangeTag}.csv"`,
             'Cache-Control': 'public, max-age=300, s-maxage=300'
           });
           res.end(req.method === 'HEAD' ? undefined : csvBody);
           return true;
         }
 
-        const measures = {};
+        const boundsRow = db.prepare(
+          'SELECT MIN(date_time) AS earliest, MAX(date_time) AS latest FROM historical_telemetry'
+        ).get();
+        const archiveBounds = {
+          earliest: boundsRow?.earliest || null,
+          latest: boundsRow?.latest || null
+        };
+
+        const rawMeasures = {};
         for (const r of rows) {
-          if (!measures[r.measure_id]) {
-            measures[r.measure_id] = [];
+          if (!rawMeasures[r.measure_id]) {
+            rawMeasures[r.measure_id] = [];
           }
-          measures[r.measure_id].push({ dateTime: r.date_time, value: r.value });
+          rawMeasures[r.measure_id].push({ dateTime: r.date_time, value: r.value });
+        }
+
+        const downsampleSpec = resolveHistoryDownsampleSpec(downsampleParam, {
+          days,
+          isScoped: filter.scoped,
+          isCsv: false,
+          isCustom
+        });
+
+        let measures = rawMeasures;
+        let totalRecords = rows.length;
+        if (downsampleSpec.downsampled && downsampleSpec.bucketMs > 0) {
+          measures = {};
+          totalRecords = 0;
+          for (const [mId, readings] of Object.entries(rawMeasures)) {
+            const downsampledSeries = downsampleReadingsMinMax(readings, downsampleSpec.bucketMs);
+            measures[mId] = downsampledSeries;
+            totalRecords += downsampledSeries.length;
+          }
         }
 
         const historyPayload = {
@@ -384,7 +535,12 @@ export function createTelemetryRouteHandler({
           range,
           days,
           since: sinceTime,
-          total_records: rows.length,
+          until: untilTime,
+          ...(isCustom ? { from: sinceTime, to: untilTime } : {}),
+          archive_bounds: archiveBounds,
+          resolution: downsampleSpec.resolution,
+          downsampled: downsampleSpec.downsampled,
+          total_records: totalRecords,
           measures
         };
 

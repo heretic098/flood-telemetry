@@ -660,35 +660,83 @@ export function evaluateDunballEmergencyPumping(h_ksd, isTideLocked, threshold =
 }
 
 /**
- * Resolves the effective spillway crest height (mAOD) for a given date/timestamp.
- * Falls back to baseline_crest_mAOD or default value if no historical match is found.
+ * Canonical survey-date crest history by station/asset ID ([RULE-THRESH-01]).
+ * Mirrors `crest_history` in `src/js/config/hydro_config.json` so isomorphic callers
+ * (`getActiveCrestHeight(stationId, timestampIso)`) work identically in Node and browser.
  */
-export function getActiveCrestHeight(spillwayConfig, timestamp = new Date(), fallbackCrest = 7.45) {
-  if (!spillwayConfig) return fallbackCrest;
-  
+export const SPILLWAY_CREST_HISTORY = Object.freeze({
+  '52118': Object.freeze([
+    Object.freeze({ valid_from: '1970-01-01T00:00:00Z', valid_to: '2021-09-30T23:59:59Z', crest_mAOD: 7.45, notes: 'Pre-SRA Upgrade Baseline' }),
+    Object.freeze({ valid_from: '2021-10-01T00:00:00Z', valid_to: null, crest_mAOD: 7.45, notes: 'EA Survey Baseline (Post-Phase 1 Works)' })
+  ]),
+  '52158': Object.freeze([
+    Object.freeze({ valid_from: '1970-01-01T00:00:00Z', valid_to: '2014-04-30T23:59:59Z', crest_mAOD: 7.70, notes: 'Pre-2014 Flood Wall Profile' }),
+    Object.freeze({ valid_from: '2014-05-01T00:00:00Z', valid_to: null, crest_mAOD: 7.80, notes: 'Post-2014 EA Raising & Parrett Levee Strengthening' })
+  ]),
+  '52157': Object.freeze([
+    Object.freeze({ valid_from: '1970-01-01T00:00:00Z', valid_to: '2022-08-31T23:59:59Z', crest_mAOD: 7.30, notes: 'Pre-SRA Capacity Scheme' }),
+    Object.freeze({ valid_from: '2022-09-01T00:00:00Z', valid_to: null, crest_mAOD: 7.30, notes: 'SRA / EA Greylake Relief Channel Upgrade' })
+  ]),
+  athelney_spillway: Object.freeze([
+    Object.freeze({ valid_from: '1970-01-01T00:00:00Z', valid_to: null, crest_mAOD: 7.35, notes: 'Standard Hydraulic Profile' })
+  ])
+});
+
+/**
+ * Resolves the effective spillway crest height (mAOD) for a given date/timestamp.
+ * Accepts either a spillway config object (containing `crest_history`) or a canonical
+ * station/asset ID string (`'52118'`, `'52158'`, `'52157'`, `'athelney_spillway'`, etc.).
+ * Falls back to `baseline_crest_mAOD`, registry `crest_elevation_mAOD`, or `fallbackCrest`.
+ */
+export function getActiveCrestHeight(spillwayConfigOrId, timestamp = new Date(), fallbackCrest = 7.45) {
+  if (!spillwayConfigOrId) return fallbackCrest;
+
+  let spillwayConfig = spillwayConfigOrId;
+  let resolvedFallback = fallbackCrest;
+  if (typeof spillwayConfigOrId === 'string') {
+    const key = spillwayConfigOrId.trim();
+    const assetAlias = {
+      hookbridge: '52118',
+      baltmoor_wall: '52158',
+      beer_wall: '52157'
+    };
+    const canonicalKey = assetAlias[key] || key;
+    const history = SPILLWAY_CREST_HISTORY[canonicalKey] || SPILLWAY_CREST_HISTORY[key] || null;
+    const reg = STATION_REGISTRY[canonicalKey] || STATION_REGISTRY[key] || null;
+    const assetDef = ASSET_DEFINITIONS?.[key] || null;
+    resolvedFallback = reg?.crest_elevation_mAOD ?? assetDef?.crest_elevation_mAOD ?? fallbackCrest;
+    if (!history) {
+      return resolvedFallback;
+    }
+    spillwayConfig = {
+      baseline_crest_mAOD: resolvedFallback,
+      crest_history: history
+    };
+  }
+
   const timeMs = new Date(timestamp).getTime();
-  if (isNaN(timeMs)) return spillwayConfig.baseline_crest_mAOD || fallbackCrest;
-  
+  if (isNaN(timeMs)) return spillwayConfig.baseline_crest_mAOD || resolvedFallback;
+
   if (Array.isArray(spillwayConfig.crest_history) && spillwayConfig.crest_history.length > 0) {
     const match = spillwayConfig.crest_history.find(entry => {
       const fromMs = new Date(entry.valid_from).getTime();
       if (isNaN(fromMs)) return false;
-      
+
       let toMs = Infinity;
       if (entry.valid_to) {
         const parsedTo = new Date(entry.valid_to).getTime();
         toMs = isNaN(parsedTo) ? Infinity : parsedTo;
       }
-      
+
       return timeMs >= fromMs && timeMs <= toMs;
     });
-    
+
     if (match && typeof match.crest_mAOD === 'number' && !isNaN(match.crest_mAOD)) {
       return match.crest_mAOD;
     }
   }
-  
-  return spillwayConfig.baseline_crest_mAOD || fallbackCrest;
+
+  return spillwayConfig.baseline_crest_mAOD || resolvedFallback;
 }
 
 /**
@@ -1831,7 +1879,8 @@ export function getThresholdProvenance(stationId, thresholdKey = 'alert') {
  * Applies surveyed datum offsets, plausibility sanitization, and fallback values.
  * Returns null for relative-datum stations where datum_offset_mAOD is null [RULE-THRESH-01].
  */
-export function extractStationStage(measures, stationId) {
+export function extractStationStage(measures, stationId, options = {}) {
+  const allowNull = Boolean(options?.allowNull);
   const station = STATION_REGISTRY[stationId];
   if (!station || station.datum_offset_mAOD === null) {
     return null;
@@ -1874,14 +1923,15 @@ export function extractStationStage(measures, stationId) {
     }
   }
 
-  return station.fallback_stage_mAOD;
+  return allowNull ? null : station.fallback_stage_mAOD;
 }
 
 /**
  * Extracts raw local stage (mASD / m) for uncalibrated relative-datum stations
  * where datum_offset_mAOD is null [RULE-THRESH-01].
  */
-export function extractStationLocalStage(measures, stationId) {
+export function extractStationLocalStage(measures, stationId, options = {}) {
+  const allowNull = Boolean(options?.allowNull);
   const station = STATION_REGISTRY[stationId];
   if (!station) {
     return null;
@@ -1918,7 +1968,7 @@ export function extractStationLocalStage(measures, stationId) {
       }
     }
   }
-  return station.fallback_stage_local_m ?? null;
+  return allowNull ? null : (station.fallback_stage_local_m ?? null);
 }
 
 /**
@@ -3336,6 +3386,9 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
   const safeMeasures = (measures && typeof measures === 'object') ? measures : {};
   const safeConfig = (config && typeof config === 'object') ? config : TOPOLOGY_NETWORK_CONFIG;
   const safeOptions = (options && typeof options === 'object') ? options : {};
+  const mode = safeOptions.mode === 'replay' ? 'replay' : 'live';
+  const allowNullStages = Boolean(safeOptions.allowNullStages) || mode === 'replay';
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const registry = safeOptions.registry || STATION_REGISTRY;
   const thresholds = safeOptions.thresholds || HYDRO_THRESHOLDS;
   const configNodes = Array.isArray(safeConfig.nodes) ? safeConfig.nodes : TOPOLOGY_NETWORK_CONFIG.nodes;
@@ -3352,11 +3405,16 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
     const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
     if (isRel) {
       stageByNodeId[nodeDef.id] = null;
-      localStageByNodeId[nodeDef.id] = extractStationLocalStage(safeMeasures, nodeDef.id) ?? reg?.fallback_stage_local_m ?? null;
+      const extractedLocal = extractStationLocalStage(safeMeasures, nodeDef.id, { allowNull: allowNullStages });
+      localStageByNodeId[nodeDef.id] = allowNullStages
+        ? (extractedLocal ?? null)
+        : (extractedLocal ?? reg?.fallback_stage_local_m ?? null);
     } else {
       const fallback = reg?.fallback_stage_mAOD;
-      const extracted = extractStationStage(safeMeasures, nodeDef.id);
-      stageByNodeId[nodeDef.id] = extracted ?? fallback;
+      const extracted = extractStationStage(safeMeasures, nodeDef.id, { allowNull: allowNullStages });
+      stageByNodeId[nodeDef.id] = allowNullStages
+        ? (extracted ?? null)
+        : (extracted ?? fallback);
     }
   }
 
@@ -3367,6 +3425,11 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
       if (rule.type === 'clyse_diverting') {
         const upStage = stageByNodeId[rule.upstream_node_id];
         const downStage = stageByNodeId[rule.downstream_node_id];
+        if (allowNullStages && !isNum(upStage)) {
+          coupledClyseStatus[ruleId] = 'NO_DATA';
+          coupledState[ruleId] = false;
+          continue;
+        }
         const sill = resolveThresholdRef(rule.sill_threshold_ref, thresholds);
         const minDeltaH = resolveThresholdRef(rule.min_delta_h_ref, thresholds);
         const sowyCapM = resolveThresholdRef(
@@ -3392,7 +3455,7 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
             isDownstreamStale = isDownstreamStale || (downFreshness.isStale && !downFreshness.isFlatlined) || downFreshness.isOffline;
           }
         }
-        if (typeof sill === 'number' && typeof minDeltaH === 'number') {
+        if (isNum(sill) && isNum(minDeltaH)) {
           const verifyId = ASSET_DEFINITIONS?.monks_leaze_clyse?.verification_station || '52157';
           const verifyReg = registry[verifyId];
           const verifyReadings = safeMeasures[verifyReg?.measure_id] || safeMeasures[verifyId] || [];
@@ -3410,7 +3473,7 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
             isDownstreamStale,
             beerwallRate1h: verifyRates.rate_1h_m_per_hr,
             beerwallStage,
-            sowyCorroboration: safeOptions.sowyCorroboration || null
+            sowyCorroboration: mode === 'replay' ? null : (safeOptions.sowyCorroboration || null)
           });
           coupledClyseStatus[ruleId] = sowyEval.status;
           coupledState[ruleId] = sowyEval.status === 'DIVERTING';
@@ -3419,7 +3482,9 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
           coupledState[ruleId] = false;
         }
       } else if (rule.type === 'stage_gte_node') {
-        coupledState[ruleId] = stageByNodeId[rule.node_id] >= stageByNodeId[rule.compare_node_id];
+        const nodeStage = stageByNodeId[rule.node_id];
+        const cmpStage = stageByNodeId[rule.compare_node_id];
+        coupledState[ruleId] = isNum(nodeStage) && isNum(cmpStage) && nodeStage >= cmpStage;
       }
     }
   }
@@ -3448,75 +3513,112 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
   const nodes = configNodes.map(nodeDef => {
     const baseNode = buildDefaultTopologyNode(nodeDef, registry);
     const isRel = baseNode.is_relative_datum === true || baseNode.datum_offset_mAOD === null;
-    const stage = isRel ? null : (stageByNodeId[baseNode.id] ?? baseNode.stage_mAOD);
-    const stageLocal = isRel ? (localStageByNodeId[baseNode.id] ?? baseNode.stage_local ?? null) : undefined;
+    const stage = isRel
+      ? null
+      : (allowNullStages ? (stageByNodeId[baseNode.id] ?? null) : (stageByNodeId[baseNode.id] ?? baseNode.stage_mAOD));
+    const stageLocal = isRel
+      ? (allowNullStages ? (localStageByNodeId[baseNode.id] ?? null) : (localStageByNodeId[baseNode.id] ?? baseNode.stage_local ?? null))
+      : undefined;
+    const isMissingStage = allowNullStages && (isRel ? !isNum(stageLocal) : !isNum(stage));
     const rule = nodeDef.status_rule || { type: 'alert_threshold' };
-    let status = (!isRel && typeof stage === 'number' && typeof baseNode.alert_level_mAOD === 'number' && stage >= baseNode.alert_level_mAOD)
-      ? 'ALERT'
-      : 'SECURE';
+    let status = isMissingStage
+      ? 'NO_DATA'
+      : ((!isRel && isNum(stage) && isNum(baseNode.alert_level_mAOD) && stage >= baseNode.alert_level_mAOD)
+        ? 'ALERT'
+        : 'SECURE');
     const dynamicFields = {};
 
     switch (rule.type) {
       case 'spillway_overtopping': {
-        const crest = resolveThresholdRef(rule.crest_threshold_ref, thresholds) ?? baseNode.crest_elevation_mAOD;
+        const staticCrest = resolveThresholdRef(rule.crest_threshold_ref, thresholds) ?? baseNode.crest_elevation_mAOD;
+        const crest = getActiveCrestHeight(baseNode.id, evalNowMs, staticCrest);
         const alert = resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD;
-        status = stage >= crest ? 'OVERSPILLING' : (stage >= alert ? 'ALERT' : 'SECURE');
+        if (isNum(crest)) {
+          dynamicFields.crest_elevation_mAOD = crest;
+        }
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else {
+          status = (isNum(crest) && isNum(stage) && stage >= crest)
+            ? 'OVERSPILLING'
+            : ((isNum(alert) && isNum(stage) && stage >= alert) ? 'ALERT' : 'SECURE');
+        }
         break;
       }
       case 'clyse_upstream': {
         const alert = resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD;
         const clyseStatus = coupledClyseStatus[rule.coupled_rule];
         const isDiverting = Boolean(coupledState[rule.coupled_rule]);
-        if (clyseStatus === 'REVERSE_LOCK' || clyseStatus === 'THROTTLED') {
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else if (clyseStatus === 'REVERSE_LOCK' || clyseStatus === 'THROTTLED') {
           status = clyseStatus;
         } else {
-          status = stage >= alert ? 'ALERT' : (isDiverting ? 'DIVERTING' : 'CLOSED');
+          status = (isNum(alert) && isNum(stage) && stage >= alert) ? 'ALERT' : (isDiverting ? 'DIVERTING' : 'CLOSED');
         }
         break;
       }
       case 'clyse_downstream': {
         const alert = resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD;
         const isDiverting = Boolean(coupledState[rule.coupled_rule]);
-        status = stage >= alert ? 'ALERT' : (isDiverting ? 'DIVERTING' : 'SECURE');
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else {
+          status = (isNum(alert) && isNum(stage) && stage >= alert) ? 'ALERT' : (isDiverting ? 'DIVERTING' : 'SECURE');
+        }
         break;
       }
       case 'tidal_estuary': {
         const inlandStage = stageByNodeId[rule.inland_node_id];
-        const isTideLocked = stage >= inlandStage;
         const alert = resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD;
-        dynamicFields.inland_stage_mAOD = inlandStage;
+        const isTideLocked = !isMissingStage && isNum(stage) && isNum(inlandStage) ? stage >= inlandStage : false;
+        dynamicFields.inland_stage_mAOD = isNum(inlandStage) ? inlandStage : null;
         dynamicFields.is_tide_locked = isTideLocked;
-        status = stage >= alert ? 'ALERT' : (isTideLocked ? 'SLACK_RESTRICTED' : 'SECURE');
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else {
+          status = (isNum(alert) && isNum(stage) && stage >= alert) ? 'ALERT' : (isTideLocked ? 'SLACK_RESTRICTED' : 'SECURE');
+        }
         break;
       }
       case 'tidal_inland': {
         const seaStage = stageByNodeId[rule.sea_node_id];
-        const isTideLocked = seaStage >= stage;
         const alert = resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD;
-        dynamicFields.sea_stage_mAOD = seaStage;
+        const isTideLocked = !isMissingStage && isNum(stage) && isNum(seaStage) ? seaStage >= stage : false;
+        dynamicFields.sea_stage_mAOD = isNum(seaStage) ? seaStage : null;
         dynamicFields.is_tide_locked = isTideLocked;
-        status = isTideLocked ? 'SLACK_RESTRICTED' : (stage >= alert ? 'ALERT' : 'SECURE');
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else {
+          status = isTideLocked ? 'SLACK_RESTRICTED' : ((isNum(alert) && isNum(stage) && stage >= alert) ? 'ALERT' : 'SECURE');
+        }
         break;
       }
       case 'alert_threshold_local': {
         const localAlert = baseNode.alert_level_local;
-        status = (typeof stageLocal === 'number' && typeof localAlert === 'number' && stageLocal >= localAlert)
-          ? 'ALERT'
-          : 'SECURE';
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else {
+          status = (isNum(stageLocal) && isNum(localAlert) && stageLocal >= localAlert)
+            ? 'ALERT'
+            : 'SECURE';
+        }
         break;
       }
       case 'alert_threshold':
       default: {
-        if (isRel) {
+        if (isMissingStage) {
+          status = 'NO_DATA';
+        } else if (isRel) {
           const localAlert = baseNode.alert_level_local;
-          status = (typeof stageLocal === 'number' && typeof localAlert === 'number' && stageLocal >= localAlert)
+          status = (isNum(stageLocal) && isNum(localAlert) && stageLocal >= localAlert)
             ? 'ALERT'
             : 'SECURE';
         } else {
           const alert = rule.alert_threshold_ref
             ? (resolveThresholdRef(rule.alert_threshold_ref, thresholds) ?? baseNode.alert_level_mAOD)
             : baseNode.alert_level_mAOD;
-          status = stage >= alert ? 'ALERT' : 'SECURE';
+          status = (isNum(stage) && isNum(alert) && stage >= alert) ? 'ALERT' : 'SECURE';
         }
         break;
       }
@@ -3562,7 +3664,9 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
       ...(nodeDef.overrides || {}),
       ...dynamicFields,
       trajectory: nodeTrajectory,
-      telemetry_source: hasLiveTelemetry(baseNode.id) ? 'live' : 'cached_fallback',
+      telemetry_source: mode === 'replay'
+        ? (hasLiveTelemetry(baseNode.id) ? 'replay' : 'no_data')
+        : (hasLiveTelemetry(baseNode.id) ? 'live' : 'cached_fallback'),
       provenance: regNode.provenance || baseNode.provenance || null
     };
   });
@@ -3588,24 +3692,28 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
         break;
       case 'stage_gte_threshold': {
         const targetId = rule.node_id || edgeDef.from;
+        const targetStage = stageByNodeId[targetId];
         const threshold = resolveThresholdRef(rule.threshold_ref, thresholds);
-        flow_active = typeof threshold === 'number'
-          ? stageByNodeId[targetId] >= threshold
-          : Boolean(edgeDef.default_flow_active ?? false);
+        flow_active = isNum(threshold)
+          ? (isNum(targetStage) && targetStage >= threshold)
+          : (allowNullStages ? false : Boolean(edgeDef.default_flow_active ?? false));
         break;
       }
       case 'stage_lt_threshold': {
         const targetId = rule.node_id || edgeDef.from;
+        const targetStage = stageByNodeId[targetId];
         const threshold = resolveThresholdRef(rule.threshold_ref, thresholds);
-        flow_active = typeof threshold === 'number'
-          ? stageByNodeId[targetId] < threshold
-          : Boolean(edgeDef.default_flow_active ?? true);
+        flow_active = isNum(threshold)
+          ? (isNum(targetStage) && targetStage < threshold)
+          : (allowNullStages ? false : Boolean(edgeDef.default_flow_active ?? true));
         break;
       }
       case 'head_gradient': {
         const upId = rule.upstream_node_id || edgeDef.from;
         const downId = rule.downstream_node_id || edgeDef.to;
-        flow_active = stageByNodeId[upId] > stageByNodeId[downId];
+        const upStage = stageByNodeId[upId];
+        const downStage = stageByNodeId[downId];
+        flow_active = isNum(upStage) && isNum(downStage) && upStage > downStage;
         break;
       }
       case 'coupled_rule':
@@ -3627,8 +3735,9 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
 
   return {
     status: 'ok',
+    mode,
     catchment_id: safeConfig.catchment_id || 'somerset',
-    updated_at: safeOptions.updatedAt || new Date().toISOString(),
+    updated_at: safeOptions.updatedAt || (mode === 'replay' && Number.isFinite(evalNowMs) ? new Date(evalNowMs).toISOString() : new Date().toISOString()),
     chains: configChains.map(c => ({ ...c, nodes: Array.isArray(c.nodes) ? [...c.nodes] : [] })),
     nodes,
     edges,
@@ -3636,7 +3745,7 @@ export function evaluateTopologyNetwork(measures = {}, config = TOPOLOGY_NETWORK
     huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
     monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
     sensor_integrity: topologySensorIntegrity,
-    sowy_corroboration: safeOptions.sowyCorroboration || null,
+    sowy_corroboration: mode === 'replay' ? null : (safeOptions.sowyCorroboration || null),
     flanking_polders: configFlankingPolders.map(p => ({
       ...p,
       choke_point_nodes: Array.isArray(p.choke_point_nodes) ? [...p.choke_point_nodes] : [],

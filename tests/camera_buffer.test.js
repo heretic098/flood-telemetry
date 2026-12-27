@@ -392,3 +392,73 @@ test('Default 7-day Retention & 4GB-Volume Ceilings: Keeps 50h frames and prunes
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Time-Machine Buffer Helpers: getNearestFrameWithNeighbors, getCameraBufferIndex, resolveBufferedFrameFile', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cam_tm_helpers_'));
+  try {
+    const camDir = path.join(tempDir, 'allermoor_spillway');
+    fs.mkdirSync(camDir, { recursive: true });
+
+    const ts1 = '2026-06-15T02:00:00.000Z'; // night
+    const ts2 = '2026-06-15T12:00:00.000Z'; // noon (daylight)
+    const ts3 = '2026-06-15T12:25:00.000Z'; // noon+25m (daylight)
+    for (const ts of [ts1, ts2, ts3]) {
+      fs.writeFileSync(path.join(camDir, serializeFrameFilename(ts)), createMockJpegBuffer(ts));
+    }
+
+    // Create a symlink inside camDir to test symlink rejection
+    const outsideTarget = path.join(tempDir, 'secret.jpg');
+    fs.writeFileSync(outsideTarget, createMockJpegBuffer('SECRET'));
+    const symlinkFilename = '2026-06-15T13-00-00.000Z.jpg';
+    fs.symlinkSync(outsideTarget, path.join(camDir, symlinkFilename));
+
+    const worker = new CameraBufferWorker({ baseDir: tempDir });
+
+    // Index excludes symlink and returns sorted timestamps + bounds
+    const index = worker.getCameraBufferIndex('allermoor_spillway');
+    assert.equal(index.count, 3);
+    assert.deepEqual(index.timestamps, [ts1, ts2, ts3]);
+    assert.deepEqual(index.bufferBounds, { earliest: ts1, latest: ts3 });
+
+    // Empty camera buffer index
+    const emptyIdx = worker.getCameraBufferIndex('monks_leaze_clyse');
+    assert.equal(emptyIdx.count, 0);
+    assert.deepEqual(emptyIdx.bufferBounds, { earliest: null, latest: null });
+    assert.deepEqual(emptyIdx.timestamps, []);
+
+    // Nearest with neighbors (middle frame)
+    const mid = worker.getNearestFrameWithNeighbors('allermoor_spillway', '2026-06-15T12:03:00.000Z', 30 * 60 * 1000);
+    assert.ok(mid);
+    assert.equal(mid.timestamp, ts2);
+    assert.equal(mid.deltaMs, 3 * 60 * 1000);
+    assert.equal(mid.prevTimestamp, ts1);
+    assert.equal(mid.nextTimestamp, ts3);
+    assert.equal(mid.isDaylight, true);
+    assert.deepEqual(mid.bufferBounds, { earliest: ts1, latest: ts3 });
+
+    // First frame has null prevTimestamp and isDaylight === false at 02:00 UTC
+    const first = worker.getNearestFrameWithNeighbors('allermoor_spillway', '2026-06-15T02:05:00.000Z', 30 * 60 * 1000);
+    assert.ok(first);
+    assert.equal(first.timestamp, ts1);
+    assert.equal(first.prevTimestamp, null);
+    assert.equal(first.nextTimestamp, ts2);
+    assert.equal(first.isDaylight, false);
+
+    // Out of tolerance -> null
+    assert.equal(worker.getNearestFrameWithNeighbors('allermoor_spillway', '2026-06-15T08:00:00.000Z', 30 * 60 * 1000), null);
+
+    // Safe path resolver
+    const validPath = worker.resolveBufferedFrameFile('allermoor_spillway', serializeFrameFilename(ts2));
+    assert.equal(validPath, path.resolve(camDir, serializeFrameFilename(ts2)));
+    assert.equal(worker.resolveBufferedFrameFile('allermoor_spillway', '2026-06-15T14-00-00.000Z.jpg'), null);
+
+    // Reject traversal, symlinks, invalid names, unknown camera
+    assert.throws(() => worker.resolveBufferedFrameFile('allermoor_spillway', '../secret.jpg'), /Security Violation/);
+    assert.throws(() => worker.resolveBufferedFrameFile('allermoor_spillway', 'not_canonical.jpg'), /Security Violation/);
+    assert.throws(() => worker.resolveBufferedFrameFile('allermoor_spillway', symlinkFilename), /Security Violation/);
+    assert.throws(() => worker.resolveBufferedFrameFile('../etc', serializeFrameFilename(ts2)), /Security Violation/);
+    assert.throws(() => worker.getCameraBufferIndex('nonexistent_cam'), /Security Violation/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

@@ -262,6 +262,7 @@ if (isMainModule) {
 // HTTP Server, Rate Limiter & Focused Route Handlers
 let isShuttingDown = false;
 const rateLimiter = createRateLimiter();
+const frameRateLimiter = createRateLimiter({ maxReqs: 300 });
 
 const handleMediaRoutes = createMediaRouteHandler({
   db,
@@ -327,7 +328,10 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if ((pathname.startsWith('/api/') || pathname === '/status.txt') && !rateLimiter.checkRateLimit(req, res)) {
+  const isImmutableCameraFrame = /^\/api\/cameras\/[^/]+\/frame$/.test(pathname);
+  if (isImmutableCameraFrame) {
+    if (!frameRateLimiter.checkRateLimit(req, res)) return;
+  } else if ((pathname.startsWith('/api/') || pathname === '/status.txt') && !rateLimiter.checkRateLimit(req, res)) {
     return;
   }
 

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { runMigrations, CANONICAL_ASSET_TYPES, CANONICAL_STATES, MIGRATIONS } from '../src/js/db_migrations.js';
 
-test('Database Migrations: runMigrations cleanly upgrades fresh database from 0 to 10', () => {
+test('Database Migrations: runMigrations cleanly upgrades fresh database from 0 to 21', () => {
   const db = new Database(':memory:');
   assert.equal(db.pragma('user_version', { simple: true }), 0);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
-  assert.equal(db.pragma('user_version', { simple: true }), 20);
+  assert.equal(finalVersion, 21);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
 
   // Verify all expected tables exist
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
@@ -35,10 +35,10 @@ test('Database Migrations: runMigrations cleanly upgrades fresh database from 0 
 
   // Calling runMigrations again is idempotent
   const secondRun = runMigrations(db);
-  assert.equal(secondRun, 20);
+  assert.equal(secondRun, 21);
 });
 
-test('Database Migrations: upgrades cleanly from version 1 to version 10', () => {
+test('Database Migrations: upgrades cleanly from version 1 to version 21', () => {
   const db = new Database(':memory:');
   
   // Apply only migration 1
@@ -51,10 +51,10 @@ test('Database Migrations: upgrades cleanly from version 1 to version 10', () =>
   assert.ok(tablesV1.includes('spill_events'));
   assert.ok(!tablesV1.includes('telemetry_events'));
 
-  // Now runMigrations - should upgrade to latest (18)
+  // Now runMigrations - should upgrade to latest (21)
   const upgradedVersion = runMigrations(db);
-  assert.equal(upgradedVersion, 20);
-  assert.equal(db.pragma('user_version', { simple: true }), 20);
+  assert.equal(upgradedVersion, 21);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
 
   const tablesV3 = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
   assert.ok(tablesV3.includes('telemetry_events'));
@@ -78,10 +78,10 @@ test('Database Migrations: upgrades cleanly from version 2 to version 10', () =>
   assert.ok(tablesV2.includes('spill_events'));
   assert.ok(tablesV2.includes('telemetry_events'));
 
-  // Now runMigrations - should upgrade to latest (18) and drop spill_events
+  // Now runMigrations - should upgrade to latest (21) and drop spill_events
   const upgradedVersion = runMigrations(db);
-  assert.equal(upgradedVersion, 20);
-  assert.equal(db.pragma('user_version', { simple: true }), 20);
+  assert.equal(upgradedVersion, 21);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
 
   const tablesV3 = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
   assert.ok(tablesV3.includes('telemetry_events'));
@@ -94,16 +94,16 @@ test('Database Migrations: upgrades cleanly from version 2 to version 10', () =>
 test('Database Migrations: migration 3 drop table is idempotent', () => {
   const db = new Database(':memory:');
   runMigrations(db);
-  assert.equal(db.pragma('user_version', { simple: true }), 20);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
 
   // Directly running migration 3 up function again must not throw
   assert.doesNotThrow(() => {
     MIGRATIONS[2].up(db);
   });
 
-  // Calling runMigrations again on v18 must remain 18
+  // Calling runMigrations again on v21 must remain 21
   const rerun = runMigrations(db);
-  assert.equal(rerun, 20);
+  assert.equal(rerun, 21);
 });
 
 test('Database Migrations: migration 4 purges spurious monks_leaze_clyse baseflow REVERSE_LOCK events', () => {
@@ -131,10 +131,10 @@ test('Database Migrations: migration 4 purges spurious monks_leaze_clyse baseflo
 
   assert.equal(db.prepare("SELECT count(*) as c FROM telemetry_events").get().c, 3);
 
-  // Run migrations up to 18
+  // Run migrations up to 21
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
-  assert.equal(db.pragma('user_version', { simple: true }), 20);
+  assert.equal(finalVersion, 21);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
 
   const remaining = db.prepare("SELECT * FROM telemetry_events ORDER BY id ASC").all();
   assert.equal(remaining.length, 2, 'Spurious baseflow event must be deleted; valid flood & other events preserved');
@@ -171,10 +171,10 @@ test('Database Migrations: migration 6 purges spurious curry_moor dry-weather du
 
   assert.equal(db.prepare("SELECT count(*) as c FROM telemetry_events").get().c, 4);
 
-  // Run migrations up to 18
+  // Run migrations up to 21
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
-  assert.equal(db.pragma('user_version', { simple: true }), 20);
+  assert.equal(finalVersion, 21);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
 
   const remaining = db.prepare("SELECT * FROM telemetry_events ORDER BY id ASC").all();
   assert.equal(remaining.length, 2, 'Both spurious events (< 4.55m) must be deleted; legitimate event & other asset preserved');
@@ -218,7 +218,7 @@ test('Database Migrations: migration 8 purges spurious bicknells_bridge_access, 
   assert.equal(db.prepare("SELECT count(*) as c FROM telemetry_events").get().c, 6);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const remaining = db.prepare("SELECT * FROM telemetry_events ORDER BY id ASC").all();
   assert.equal(remaining.length, 3, 'Spurious bicknells_bridge_access, wet_moor, and routine dunball_outfall events must be deleted');
@@ -243,9 +243,9 @@ test('Database Migrations: migration 5 adds rate columns to historical_telemetry
     ) VALUES ('road', 'cuts_road', 'IMPASSABLE', 4, '2026-11-06T08:30:00Z', 6.20, 6.45, 'Inundated', 'ACTIVE')
   `).run();
 
-  // Run migration 5..18
+  // Run migration 5..21
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   // Verify historical_telemetry columns
   const histCols = db.prepare("PRAGMA table_info(historical_telemetry)").all().map(c => c.name);
@@ -572,7 +572,7 @@ test('Database Migrations: migration 11 purges spurious muchelney_access and unv
   insertStmt.run('sluice', 'monks_leaze_clyse', 'CLOSED', 'DIVERTING', 2, '2026-12-02T06:45:00Z', 8.05, 8.07, "Monk's Leaze Clyse Intake incident concluded after confirmed nominal recovery window.", 'CLOSED');
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const remaining = db.prepare('SELECT asset_id, to_state, status FROM telemetry_events ORDER BY id').all();
   assert.equal(remaining.length, 1);
@@ -595,7 +595,7 @@ test('Database Migrations: migration 13 allows nullable mAOD event columns and p
   `).run();
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const row = db.prepare("SELECT * FROM telemetry_events WHERE asset_id = '52117'").get();
   assert.equal(row.trigger_stage_mAOD, null);
@@ -609,7 +609,7 @@ test('Database Migrations: migration 13 allows nullable mAOD event columns and p
 test('Database Migrations: migration 14 provisions cosmos_soil_moisture and groundwater_boreholes with strict site allowlists', () => {
   const db = new Database(':memory:');
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   // Valid COSMOS-UK sites insert cleanly
   const insertCosmos = db.prepare(`
@@ -647,7 +647,7 @@ test('Database Migrations: migration 15 adds narrative_history JSON column to ea
   assert.equal(db.pragma('user_version', { simple: true }), 14);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const cols = db.prepare('PRAGMA table_info(ea_warning_events)').all().map(c => c.name);
   assert.ok(cols.includes('narrative_history'), 'ea_warning_events must include narrative_history after migration 15');
@@ -678,7 +678,7 @@ test('Database Migrations: migrations 16 & 17 add catchment_id on telemetry_even
   `).run();
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const eventCols = db.prepare('PRAGMA table_info(telemetry_events)').all().map(c => c.name);
   assert.ok(eventCols.includes('catchment_id'));
@@ -722,7 +722,7 @@ test('Database Migrations: migration 19 provisions weather_warning_revisions cle
   assert.equal(db.pragma('user_version', { simple: true }), 18);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const revCols = db.prepare('PRAGMA table_info(weather_warning_revisions)').all().map(c => c.name);
   assert.deepEqual(revCols, [
@@ -759,7 +759,7 @@ test('Database Migrations: migration 20 provisions hydrology_flow_readings clean
   assert.equal(db.pragma('user_version', { simple: true }), 19);
 
   const finalVersion = runMigrations(db);
-  assert.equal(finalVersion, 20);
+  assert.equal(finalVersion, 21);
 
   const cols = db.prepare('PRAGMA table_info(hydrology_flow_readings)').all().map(c => c.name);
   assert.deepEqual(cols, [
@@ -773,5 +773,29 @@ test('Database Migrations: migration 20 provisions hydrology_flow_readings clean
 
   assert.doesNotThrow(() => {
     MIGRATIONS.find(m => m.version === 20).up(db);
+  });
+});
+
+test('Database Migrations: migration 21 provisions idx_historical_telemetry_date_time cleanly and idempotently from v20', () => {
+  const db = new Database(':memory:');
+  for (const m of MIGRATIONS.filter(m => m.version <= 20)) {
+    db.transaction(() => {
+      m.up(db);
+      db.pragma(`user_version = ${m.version}`);
+    })();
+  }
+  assert.equal(db.pragma('user_version', { simple: true }), 20);
+
+  const finalVersion = runMigrations(db);
+  assert.equal(finalVersion, 21);
+  assert.equal(db.pragma('user_version', { simple: true }), 21);
+
+  const indexes = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'historical_telemetry'").all();
+  const dtIdx = indexes.find(idx => idx.name === 'idx_historical_telemetry_date_time');
+  assert.ok(dtIdx, 'idx_historical_telemetry_date_time must exist on historical_telemetry');
+  assert.ok(dtIdx.sql.includes('date_time DESC'), 'idx_historical_telemetry_date_time must index date_time DESC');
+
+  assert.doesNotThrow(() => {
+    MIGRATIONS.find(m => m.version === 21).up(db);
   });
 });

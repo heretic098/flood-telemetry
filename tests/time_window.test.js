@@ -11,7 +11,10 @@ import Database from 'better-sqlite3';
 
 import {
   TIME_RANGE_STORAGE_KEY,
+  CUSTOM_TIME_RANGE_STORAGE_KEY,
   parseHistoryWindow,
+  parseCustomHistoryWindow,
+  parseStrictIsoTimestamp,
   parseEventsWindow,
   parseSummaryWindow,
   parseTrailWindow,
@@ -19,8 +22,16 @@ import {
   normalizeClientRangePreset,
   readSavedTimeRange,
   saveTimeRange,
+  readSavedCustomTimeRange,
+  saveCustomTimeRange,
+  formatCustomRangeChipLabel,
+  buildHistoryQueryUrl,
   bindTimeRangeButtons
 } from '../src/js/time_window.js';
+import {
+  evaluateCustomRangeInputs,
+  formatArchiveBoundsCaption
+} from '../src/js/modules/custom_range_picker.js';
 import {
   validateApiStatusPayload,
   validateApiTopologyPayload
@@ -39,15 +50,19 @@ test('parseHistoryWindow: normalizes presets, enforces allowedPresets, and retur
   assert.equal(w7.toIso, '2026-12-22T12:00:00.000Z');
   assert.equal(w7.fromIso, '2026-12-15T12:00:00.000Z');
 
-  // Invalid or disallowed presets fall back cleanly to defaultPreset ('30d')
-  const fallback = parseHistoryWindow('90d', { nowMs: FIXED_NOW_MS });
+  // 90d is enabled in DEFAULT_HISTORY_ALLOWED_PRESETS (#116)
+  const w90 = parseHistoryWindow('90d', { nowMs: FIXED_NOW_MS });
+  assert.equal(w90.preset, '90d');
+  assert.equal(w90.days, 90);
+  assert.equal(w90.windowHours, 2160);
+
+  // Disallowed or unknown presets fall back cleanly to defaultPreset ('30d')
+  const fallback = parseHistoryWindow('365d', { nowMs: FIXED_NOW_MS });
   assert.equal(fallback.preset, '30d');
   assert.equal(fallback.days, 30);
 
-  // Explicit opt-in for future 90d replay (#116)
-  const w90 = parseHistoryWindow('90d', { nowMs: FIXED_NOW_MS, allowedPresets: ['24h', '7d', '30d', '90d'] });
-  assert.equal(w90.preset, '90d');
-  assert.equal(w90.days, 90);
+  const restricted = parseHistoryWindow('90d', { nowMs: FIXED_NOW_MS, allowedPresets: ['24h', '7d', '30d'] });
+  assert.equal(restricted.preset, '30d');
 });
 
 test('parseEventsWindow & parseSummaryWindow: return exact bounds and defaults', () => {
@@ -246,4 +261,94 @@ test('api_status_schema & api_topology_schema validate optional station_flatline
 
   const badTopo = { ...validTopo, station_flatline_hours: { '52234': 'not-a-number' } };
   assert.equal(validateApiTopologyPayload(badTopo).valid, false);
+});
+
+test('parseCustomHistoryWindow & parseStrictIsoTimestamp: enforce Gate 3 AMEND-S2 validation', () => {
+  // Valid ISO timestamps within 90 days
+  const ok = parseCustomHistoryWindow('2026-10-01T00:00:00Z', '2026-10-15T23:59:59Z');
+  assert.equal(ok.valid, true);
+  assert.equal(ok.preset, 'custom');
+  assert.equal(ok.fromIso, '2026-10-01T00:00:00.000Z');
+  assert.equal(ok.toIso, '2026-10-15T23:59:59.000Z');
+
+  // Exact 90-day boundary succeeds
+  const ok90 = parseCustomHistoryWindow('2026-09-01T00:00:00Z', '2026-11-30T00:00:00Z');
+  assert.equal(ok90.valid, true);
+  assert.equal(ok90.days, 90);
+
+  // Malformed timestamps rejected (including calendar overflow like Feb 30 and missing tz)
+  assert.equal(parseStrictIsoTimestamp('2026-02-30'), null);
+  assert.equal(parseStrictIsoTimestamp('2026-11-01T12:00:00'), null);
+  assert.equal(parseCustomHistoryWindow('not-a-date', '2026-11-01T00:00:00Z').valid, false);
+  assert.equal(parseCustomHistoryWindow('2026-11-01T00:00:00Z', '').valid, false);
+
+  // from >= to rejected
+  assert.equal(parseCustomHistoryWindow('2026-11-10T00:00:00Z', '2026-11-10T00:00:00Z').valid, false);
+  assert.equal(parseCustomHistoryWindow('2026-11-12T00:00:00Z', '2026-11-10T00:00:00Z').valid, false);
+
+  // > 90 days rejected
+  assert.equal(parseCustomHistoryWindow('2026-08-01T00:00:00Z', '2026-11-01T00:00:00Z').valid, false);
+});
+
+test('custom range picker helpers: dynamic archive_bounds, pre-archive clamping, and URL/storage parity', () => {
+  assert.equal(formatArchiveBoundsCaption(null), 'Saved archive: awaiting readings');
+  assert.equal(
+    formatArchiveBoundsCaption({ earliest: '2026-10-05T00:00:00Z', latest: '2026-12-26T12:00:00Z' }),
+    'Saved archive: 5 Oct 2026 – 26 Dec 2026'
+  );
+
+  const bounds = { earliest: '2026-10-05T00:00:00Z', latest: '2026-12-26T12:00:00Z' };
+
+  // Pre-archive start date clamps to earliest while keeping Apply enabled when clampedFrom <= to
+  const clamped = evaluateCustomRangeInputs({
+    fromDate: '2026-09-15',
+    toDate: '2026-10-20',
+    archiveBounds: bounds
+  });
+  assert.equal(clamped.valid, true);
+  assert.equal(clamped.applyEnabled, true);
+  assert.equal(clamped.wasClamped, true);
+  assert.equal(clamped.clampedFromDate, '2026-10-05');
+  assert.ok(clamped.warningMessage.includes('5 Oct 2026'));
+
+  // from >= to disables Apply
+  const reversed = evaluateCustomRangeInputs({ fromDate: '2026-11-20', toDate: '2026-11-10', archiveBounds: bounds });
+  assert.equal(reversed.applyEnabled, false);
+  const equalDates = evaluateCustomRangeInputs({ fromDate: '2026-11-20', toDate: '2026-11-20', archiveBounds: bounds });
+  assert.equal(equalDates.applyEnabled, false);
+
+  // > 90 days disables Apply (both un-clamped and post-clamp spans > 90d)
+  const oversized = evaluateCustomRangeInputs({ fromDate: '2026-10-06', toDate: '2027-01-15', archiveBounds: bounds });
+  assert.equal(oversized.applyEnabled, false);
+  const oversizedNoBounds = evaluateCustomRangeInputs({ fromDate: '2026-09-01', toDate: '2026-12-25', archiveBounds: null });
+  assert.equal(oversizedNoBounds.applyEnabled, false);
+
+  // Custom URL & storage helpers
+  const csvUrl = buildHistoryQueryUrl({
+    format: 'csv',
+    stationId: '52118',
+    range: 'custom',
+    customRange: { fromIso: '2026-11-12T00:00:00.000Z', toIso: '2026-11-24T23:59:59.999Z' }
+  });
+  assert.ok(csvUrl.includes('format=csv'));
+  assert.ok(csvUrl.includes('station_id=52118'));
+  assert.ok(csvUrl.includes('from=2026-11-12T00%3A00%3A00.000Z'));
+  assert.ok(csvUrl.includes('to=2026-11-24T23%3A59%3A59.999Z'));
+
+  assert.equal(
+    formatCustomRangeChipLabel('2026-11-12T00:00:00.000Z', '2026-11-24T23:59:59.999Z'),
+    '12 Nov – 24 Nov'
+  );
+
+  const mem = new Map();
+  const fakeStorage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k)
+  };
+  saveCustomTimeRange({ fromIso: '2026-11-12T00:00:00.000Z', toIso: '2026-11-24T23:59:59.999Z' }, fakeStorage);
+  assert.ok(mem.has(CUSTOM_TIME_RANGE_STORAGE_KEY));
+  assert.equal(readSavedCustomTimeRange(fakeStorage).fromIso, '2026-11-12T00:00:00.000Z');
+  saveCustomTimeRange(null, fakeStorage);
+  assert.equal(readSavedCustomTimeRange(fakeStorage), null);
 });

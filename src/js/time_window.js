@@ -19,7 +19,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 export const TIME_RANGE_STORAGE_KEY = 'somerset_time_range';
-export const CLIENT_TIME_RANGE_PRESETS = Object.freeze(['24h', '7d', '30d']);
+export const CUSTOM_TIME_RANGE_STORAGE_KEY = 'somerset_custom_time_range';
+export const MAX_CUSTOM_HISTORY_DAYS = 90;
+export const CLIENT_TIME_RANGE_PRESETS = Object.freeze(['24h', '7d', '30d', '90d']);
 
 export const HISTORY_WINDOW_PRESETS = Object.freeze({
   '24h': Object.freeze({ preset: '24h', days: 1, windowHours: 24, resolution: '15m' }),
@@ -28,9 +30,140 @@ export const HISTORY_WINDOW_PRESETS = Object.freeze({
   '90d': Object.freeze({ preset: '90d', days: 90, windowHours: 2160, resolution: '15m' })
 });
 
-export const DEFAULT_HISTORY_ALLOWED_PRESETS = Object.freeze(['24h', '7d', '30d']);
+export const DEFAULT_HISTORY_ALLOWED_PRESETS = Object.freeze(['24h', '7d', '30d', '90d']);
 export const EVENTS_WINDOW_PRESETS = Object.freeze(['24h', '7d', 'all']);
 export const SUMMARY_WINDOW_PRESETS = Object.freeze(['24h', '7d']);
+
+const STRICT_ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const STRICT_ISO_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * Strictly parses an ISO-8601 date (`YYYY-MM-DD`) or UTC/offset datetime string,
+ * rejecting calendar overflows (e.g. `2026-02-30`), missing timezone offsets, and
+ * non-ISO formats.
+ *
+ * @param {string|null|undefined} raw
+ * @returns {{ ms: number, iso: string, dateOnly: boolean }|null}
+ */
+export function parseStrictIsoTimestamp(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const dateOnlyMatch = STRICT_ISO_DATE_ONLY_RE.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const ms = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+    const check = new Date(ms);
+    if (
+      !Number.isFinite(ms) ||
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() + 1 !== month ||
+      check.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return { ms, iso: check.toISOString(), dateOnly: true };
+  }
+
+  const dtMatch = STRICT_ISO_DATETIME_RE.exec(trimmed);
+  if (!dtMatch) return null;
+  const year = Number(dtMatch[1]);
+  const month = Number(dtMatch[2]);
+  const day = Number(dtMatch[3]);
+  const hour = Number(dtMatch[4]);
+  const minute = Number(dtMatch[5]);
+  const second = dtMatch[6] !== undefined ? Number(dtMatch[6]) : 0;
+
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() + 1 !== month ||
+    calendarCheck.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const normalizedTz = dtMatch[7].length === 5 && dtMatch[7] !== 'Z'
+    ? `${dtMatch[7].slice(0, 3)}:${dtMatch[7].slice(3)}`
+    : dtMatch[7];
+  const normalizedInput = normalizedTz !== dtMatch[7]
+    ? `${trimmed.slice(0, -5)}${normalizedTz}`
+    : trimmed;
+
+  const ms = Date.parse(normalizedInput);
+  if (!Number.isFinite(ms)) return null;
+  return { ms, iso: new Date(ms).toISOString(), dateOnly: false };
+}
+
+/**
+ * Validates and parses explicit `/api/history?from=<ISO>&to=<ISO>` custom windows
+ * per Gate 3 AMEND-S2 (rejects malformed timestamps, `from >= to`, and spans > 90 days).
+ *
+ * @param {string|null|undefined} rawFrom
+ * @param {string|null|undefined} rawTo
+ * @param {object} [options]
+ * @param {number} [options.maxDays=MAX_CUSTOM_HISTORY_DAYS]
+ * @returns {{
+ *   valid: boolean,
+ *   error?: string,
+ *   preset?: 'custom',
+ *   isCustom?: true,
+ *   days?: number,
+ *   windowHours?: number,
+ *   fromMs?: number,
+ *   toMs?: number,
+ *   fromIso?: string,
+ *   toIso?: string,
+ *   resolution?: string
+ * }}
+ */
+export function parseCustomHistoryWindow(rawFrom, rawTo, options = {}) {
+  const maxDays = Number.isFinite(options.maxDays) && options.maxDays > 0
+    ? options.maxDays
+    : MAX_CUSTOM_HISTORY_DAYS;
+
+  if (typeof rawFrom !== 'string' || !rawFrom.trim() || typeof rawTo !== 'string' || !rawTo.trim()) {
+    return { valid: false, error: 'Both `from` and `to` ISO-8601 timestamps are required for custom date ranges.' };
+  }
+
+  const parsedFrom = parseStrictIsoTimestamp(rawFrom);
+  if (!parsedFrom) {
+    return { valid: false, error: 'Malformed `from` timestamp; expected ISO-8601 date or UTC datetime.' };
+  }
+
+  const parsedTo = parseStrictIsoTimestamp(rawTo);
+  if (!parsedTo) {
+    return { valid: false, error: 'Malformed `to` timestamp; expected ISO-8601 date or UTC datetime.' };
+  }
+
+  if (parsedFrom.ms >= parsedTo.ms) {
+    return { valid: false, error: '`from` timestamp must be strictly earlier than `to` timestamp.' };
+  }
+
+  const spanMs = parsedTo.ms - parsedFrom.ms;
+  if (spanMs > maxDays * DAY_MS) {
+    return { valid: false, error: `Custom date range cannot exceed ${maxDays} days.` };
+  }
+
+  const days = Number((spanMs / DAY_MS).toFixed(4));
+  const windowHours = Number((spanMs / HOUR_MS).toFixed(2));
+  return {
+    valid: true,
+    preset: 'custom',
+    isCustom: true,
+    days,
+    windowHours,
+    fromMs: parsedFrom.ms,
+    toMs: parsedTo.ms,
+    fromIso: parsedFrom.iso,
+    toIso: parsedTo.iso,
+    resolution: '15m'
+  };
+}
 
 /**
  * Parses `/api/history?range=` into a canonical `{ preset, fromIso, toIso, resolution }` contract.
@@ -249,8 +382,184 @@ export function saveTimeRange(range, storage = getDefaultStorage()) {
 }
 
 /**
+ * Reads the persisted custom time-range `{ fromIso, toIso }` from storage safely.
+ *
+ * @param {Storage|null} [storage]
+ * @returns {{ fromIso: string, toIso: string, fromDate?: string, toDate?: string }|null}
+ */
+export function readSavedCustomTimeRange(storage = getDefaultStorage()) {
+  if (!storage || typeof storage.getItem !== 'function') return null;
+  try {
+    const raw = storage.getItem(CUSTOM_TIME_RANGE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const check = parseCustomHistoryWindow(parsed.fromIso, parsed.toIso);
+    if (!check.valid) return null;
+    return {
+      fromIso: check.fromIso,
+      toIso: check.toIso,
+      fromDate: typeof parsed.fromDate === 'string' ? parsed.fromDate : check.fromIso.slice(0, 10),
+      toDate: typeof parsed.toDate === 'string' ? parsed.toDate : check.toIso.slice(0, 10)
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persists or clears the custom time-range in storage safely.
+ *
+ * @param {{ fromIso: string, toIso: string, fromDate?: string, toDate?: string }|null} customRange
+ * @param {Storage|null} [storage]
+ * @returns {boolean}
+ */
+export function saveCustomTimeRange(customRange, storage = getDefaultStorage()) {
+  if (!storage) return false;
+  try {
+    if (!customRange) {
+      if (typeof storage.removeItem === 'function') {
+        storage.removeItem(CUSTOM_TIME_RANGE_STORAGE_KEY);
+      }
+      return true;
+    }
+    if (typeof storage.setItem !== 'function') return false;
+    storage.setItem(CUSTOM_TIME_RANGE_STORAGE_KEY, JSON.stringify({
+      fromIso: customRange.fromIso,
+      toIso: customRange.toIso,
+      fromDate: customRange.fromDate || customRange.fromIso.slice(0, 10),
+      toDate: customRange.toDate || customRange.toIso.slice(0, 10)
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Formats a concise chip label for an active custom date range (e.g. `12 Nov – 24 Nov`).
+ *
+ * @param {string} fromIso
+ * @param {string} toIso
+ * @returns {string}
+ */
+export function formatCustomRangeChipLabel(fromIso, toIso) {
+  const dFrom = fromIso ? new Date(fromIso) : null;
+  const dTo = toIso ? new Date(toIso) : null;
+  if (!dFrom || !dTo || Number.isNaN(dFrom.getTime()) || Number.isNaN(dTo.getTime())) {
+    return 'Custom Dates';
+  }
+  const sameYear = dFrom.getUTCFullYear() === dTo.getUTCFullYear();
+  const fmt = (d, includeYear) => d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(includeYear ? { year: 'numeric' } : {}),
+    timeZone: 'UTC'
+  });
+  return `${fmt(dFrom, !sameYear)} – ${fmt(dTo, !sameYear)}`;
+}
+
+/**
+ * Builds the canonical `/api/history` URL for JSON telemetry or raw CSV export (#113, #116).
+ *
+ * @param {object} [opts]
+ * @param {'json'|'csv'} [opts.format='json']
+ * @param {string|null} [opts.stationId]
+ * @param {string} [opts.range='30d']
+ * @param {{ fromIso?: string, toIso?: string }|null} [opts.customRange]
+ * @returns {string}
+ */
+export function buildHistoryQueryUrl({
+  format = 'json',
+  stationId = null,
+  range = '30d',
+  customRange = null
+} = {}) {
+  const params = new URLSearchParams();
+  if (format === 'csv') {
+    params.set('format', 'csv');
+  }
+  if (stationId) {
+    params.set('station_id', String(stationId));
+  }
+  if (range === 'custom' && customRange?.fromIso && customRange?.toIso) {
+    params.set('from', customRange.fromIso);
+    params.set('to', customRange.toIso);
+  } else {
+    params.set('range', normalizeClientRangePreset(range, '30d'));
+  }
+  return `/api/history?${params.toString()}`;
+}
+
+/**
+ * Deterministic peak/trough-preserving min/max envelope downsampler for one measure's
+ * readings (newest-first, matching `/api/history` order). Within each fixed UTC time bucket
+ * `[k*bucketMs, (k+1)*bucketMs)`, keeps the exact minimum and maximum readings in their true
+ * chronological order so neither flood peaks nor low-tide troughs are smoothed away.
+ * Null-only buckets keep one null sentinel so sensor dropouts stay visible.
+ *
+ * @param {Array<{ dateTime: string, value: number|null }>} readings Newest-first readings.
+ * @param {number} bucketMs Bucket width in milliseconds (`<= 0` returns input unchanged).
+ * @returns {Array<{ dateTime: string, value: number|null }>} Newest-first envelope points.
+ */
+export function downsampleReadingsMinMax(readings, bucketMs) {
+  if (!Array.isArray(readings) || readings.length === 0 || !Number.isFinite(bucketMs) || bucketMs <= 0) {
+    return Array.isArray(readings) ? readings : [];
+  }
+
+  const buckets = new Map();
+  for (const r of readings) {
+    if (!r || typeof r.dateTime !== 'string') continue;
+    const iso = r.dateTime.includes('T') ? r.dateTime : `${r.dateTime.replace(' ', 'T')}Z`;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) continue;
+    const bucketKey = Math.floor(ms / bucketMs);
+    const val = (typeof r.value === 'number' && Number.isFinite(r.value)) ? r.value : null;
+
+    let b = buckets.get(bucketKey);
+    if (!b) {
+      b = { bucketKey, min: null, max: null, fallback: { dateTime: r.dateTime, value: null, ms } };
+      buckets.set(bucketKey, b);
+    }
+    if (val !== null) {
+      const point = { dateTime: r.dateTime, value: val, ms };
+      if (!b.min || val < b.min.value || (val === b.min.value && ms < b.min.ms)) {
+        b.min = point;
+      }
+      if (!b.max || val > b.max.value || (val === b.max.value && ms > b.max.ms)) {
+        b.max = point;
+      }
+    }
+  }
+
+  const sortedBuckets = Array.from(buckets.values()).sort((a, b) => b.bucketKey - a.bucketKey);
+  const out = [];
+  for (const b of sortedBuckets) {
+    if (!b.min && !b.max) {
+      out.push({ dateTime: b.fallback.dateTime, value: null });
+      continue;
+    }
+    if (b.min.dateTime === b.max.dateTime && b.min.value === b.max.value) {
+      out.push({ dateTime: b.min.dateTime, value: b.min.value });
+      continue;
+    }
+    // Emit newest-first within the bucket, matching raw /api/history sort order.
+    if (b.max.ms >= b.min.ms) {
+      out.push({ dateTime: b.max.dateTime, value: b.max.value });
+      out.push({ dateTime: b.min.dateTime, value: b.min.value });
+    } else {
+      out.push({ dateTime: b.min.dateTime, value: b.min.value });
+      out.push({ dateTime: b.max.dateTime, value: b.max.value });
+    }
+  }
+  return out;
+}
+
+/**
  * Binds `.preset-btn` time-range buttons with unified sessionStorage rehydration
  * and active class synchronization across views (`app.js` & `topology.js`).
+ * Buttons without `data-range` (such as `#btn-preset-custom`) are skipped so they
+ * can be controlled by `custom_range_picker.js`.
  *
  * @param {object} params
  * @param {Iterable<Element>|ArrayLike<Element>} params.buttons
@@ -258,7 +567,7 @@ export function saveTimeRange(range, storage = getDefaultStorage()) {
  * @param {readonly string[]} [params.allowed=CLIENT_TIME_RANGE_PRESETS]
  * @param {Storage|null} [params.storage]
  * @param {(range: string) => (void|Promise<void>)} [params.onChange]
- * @returns {{ getRange: () => string, setRange: (nextRange: string, opts?: { persist?: boolean }) => string }}
+ * @returns {{ getRange: () => string, setRange: (nextRange: string, opts?: { persist?: boolean }) => string, clearActive: () => void }}
  */
 export function bindTimeRangeButtons({
   buttons,
@@ -267,13 +576,14 @@ export function bindTimeRangeButtons({
   storage = getDefaultStorage(),
   onChange = null
 } = {}) {
-  const buttonList = buttons ? Array.from(buttons) : [];
+  const buttonList = (buttons ? Array.from(buttons) : [])
+    .filter(btn => btn && typeof btn.getAttribute === 'function' && btn.getAttribute('data-range'));
   let activeRange = normalizeClientRangePreset(initialRange, '24h', allowed);
 
-  const syncButtons = () => {
+  const syncButtons = (clearAll = false) => {
     for (const btn of buttonList) {
-      if (!btn || !btn.classList || typeof btn.getAttribute !== 'function') continue;
-      const isMatch = btn.getAttribute('data-range') === activeRange;
+      if (!btn || !btn.classList) continue;
+      const isMatch = !clearAll && btn.getAttribute('data-range') === activeRange;
       btn.classList.toggle('active', isMatch);
     }
   };
@@ -285,7 +595,7 @@ export function bindTimeRangeButtons({
   }
 
   for (const btn of buttonList) {
-    if (!btn || typeof btn.addEventListener !== 'function') continue;
+    if (typeof btn.addEventListener !== 'function') continue;
     btn.addEventListener('click', async () => {
       const next = normalizeClientRangePreset(btn.getAttribute('data-range'), '24h', allowed);
       activeRange = next;
@@ -306,6 +616,9 @@ export function bindTimeRangeButtons({
         saveTimeRange(activeRange, storage);
       }
       return activeRange;
+    },
+    clearActive: () => {
+      syncButtons(true);
     }
   };
 }

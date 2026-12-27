@@ -194,7 +194,28 @@
         <span class="preset-label">Period:</span>
         <button class="preset-btn active" data-range="24h" id="btn-preset-24h">24h</button>
         <button class="preset-btn" data-range="7d" id="btn-preset-7d">7d</button>
-        <button class="preset-btn" data-range="30d" id="btn-preset-30d">30d Archive</button>
+        <button class="preset-btn" data-range="30d" id="btn-preset-30d">30d</button>
+        <button class="preset-btn" data-range="90d" id="btn-preset-90d">90d</button>
+        <button type="button" class="preset-btn preset-custom-btn" id="btn-preset-custom" aria-expanded="false" aria-controls="custom-range-popover">Custom Dates</button>
+        <div id="custom-range-popover" class="custom-range-popover hidden" role="dialog" aria-label="Custom date range">
+          <div class="custom-range-fields">
+            <label class="custom-range-field">
+              <span class="custom-range-field-label">From</span>
+              <input type="date" id="custom-range-from" class="custom-range-input" aria-label="Start date">
+            </label>
+            <label class="custom-range-field">
+              <span class="custom-range-field-label">To</span>
+              <input type="date" id="custom-range-to" class="custom-range-input" aria-label="End date">
+            </label>
+          </div>
+          <p id="custom-range-bounds-caption" class="custom-range-bounds-caption">Saved archive: checking…</p>
+          <div class="custom-range-note-pill">Daily high and low envelope (CSV stays 15-min raw)</div>
+          <div id="custom-range-warning" class="custom-range-warning hidden" role="alert"></div>
+          <div class="custom-range-actions">
+            <button type="button" id="custom-range-apply" class="custom-range-apply-btn">Apply</button>
+            <button type="button" id="custom-range-reset" class="custom-range-reset-btn">Reset to 24h</button>
+          </div>
+        </div>
       </div>
       <span class="gt-sync-status" id="gt-sync-status" aria-live="polite">💡 Hover or drag across any chart to inspect readings together</span>
     </div>

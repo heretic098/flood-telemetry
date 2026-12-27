@@ -77,7 +77,9 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
   });
 
   await t.test('5. Evidence wired into dashboard, roads card, and topology inspector', () => {
-    const app = read('src/js/app.js'), topo = read('src/js/topology.js'), roads = read('src/js/roads.js');
+    const app = read('src/js/app.js'),
+      topo = read('src/js/topology.js') + '\n' + read('src/js/modules/topology_inspector_renderers.js'),
+      roads = read('src/js/roads.js');
     for (const [n, s] of [['app', app], ['topology', topo], ['roads', roads]]) {
       assert.ok(s.includes('visual-evidence-trigger'), n + ' must render visual-evidence-trigger');
     }

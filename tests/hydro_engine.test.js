@@ -19,6 +19,11 @@ test('getActiveCrestHeight resolves time-bound crest elevations and fallbacks co
 
   const fallback = getActiveCrestHeight(null, new Date(), 7.45);
   assert.equal(fallback, 7.45);
+
+  // AMEND-H3: stationId string lookup matches canonical historical crest survey dates
+  assert.equal(getActiveCrestHeight('52158', '2013-12-15T00:00:00Z'), 7.70);
+  assert.equal(getActiveCrestHeight('52158', '2026-11-15T00:00:00Z'), 7.80);
+  assert.equal(getActiveCrestHeight('52118', '2026-11-15T00:00:00Z'), 7.45);
 });
 
 test('getSeasonalRegime evaluates Summer (Apr 15 - Oct 15) vs Winter (Oct 16 - Apr 14) correctly', () => {

@@ -31,6 +31,7 @@ import {
   renderSingleSparkline,
   renderDualSparkline,
   renderInspectorSparkline,
+  renderMicroSparkline,
   normalizeRainfallSeries,
   renderHyetographSparkline,
   PRECIPITATION_PALETTE
@@ -370,4 +371,59 @@ test('Hyetograph: renderHyetographSparkline supports adaptive 7d (3h) and 30d (d
   assert.ok(html30d.includes('data-bucket-minutes="1440"'));
   assert.ok(html30d.includes('data-bucket-label="day"'));
   assert.ok(html30d.includes(PRECIPITATION_PALETTE.LIGHT.hex));
+});
+
+test('Sparkline (AMEND-H4): preserves null intervals as discontinuous SVG gaps without zero-fill or bridging', () => {
+  const gappedSeries = [
+    { value: 5.10, time: '2026-11-10T10:00:00Z' },
+    { value: 5.20, time: '2026-11-10T10:15:00Z' },
+    { value: null, time: '2026-11-10T10:30:00Z' },
+    { value: null, time: '2026-11-10T10:45:00Z' },
+    { value: 5.40, time: '2026-11-10T11:00:00Z' },
+    { value: 5.50, time: '2026-11-10T11:15:00Z' }
+  ];
+
+  const norm = normalizePoints(gappedSeries);
+  assert.equal(norm.count, 6);
+  assert.deepEqual(norm.values, [5.10, 5.20, null, null, 5.40, 5.50]);
+
+  const bounds = computeSparklineBounds(norm.values, { minSpan: 0.50 });
+  assert.equal(bounds.rawMin, 5.10, 'null must never coerce to 0 in Math.min');
+  assert.equal(bounds.rawMax, 5.50);
+
+  const dims = getSparklineDimensions();
+  const projected = projectCoordinates(norm.values, bounds, dims);
+  assert.equal(projected[2].y, null);
+  assert.equal(projected[3].y, null);
+
+  const pathD = buildSvgPath(projected);
+  const moveCmds = pathD.match(/\bM\s/g) || [];
+  assert.equal(moveCmds.length, 2, 'null gap must split SVG path into 2 separate M subpaths');
+
+  // Single sparkline uses discontinuous <path> instead of bridging <polyline>
+  const singleHtml = renderSingleSparkline(gappedSeries, '#4ade80', { rangeLabel: '90d' });
+  assert.ok(singleHtml.includes('<path '), 'Gapped single sparkline must render <path> with M subpaths');
+  assert.ok(!singleHtml.includes('<polyline '), 'Gapped single sparkline must not bridge across nulls with <polyline>');
+  assert.ok(singleHtml.includes('Min: <strong>5.10m</strong>'));
+
+  // Dual sparkline preserves null gaps and skips null in tide-lock checks
+  assert.deepEqual(computeTideLockIntervals([5.0, null, 5.0], [4.0, 4.0, null]), [{ start: 0, end: 0 }]);
+  const dualHtml = renderDualSparkline(gappedSeries, gappedSeries, false, { currentRange: 'custom' });
+  assert.ok(dualHtml.includes('<path '), 'Gapped dual sparkline must render <path> with discontinuous subpaths');
+
+  // Inspector sparkline renders full >96 point windows and splits path across null gaps
+  const longReadings = Array.from({ length: 140 }, (_, i) => ({
+    dateTime: new Date(Date.UTC(2026, 10, 1, 0, i * 15)).toISOString(),
+    value: (i >= 50 && i <= 54) ? null : Number((6.0 + (i % 10) * 0.05).toFixed(2))
+  })).reverse();
+  const inspHtml = renderInspectorSparkline(longReadings, '#38bdf8', null, false, { rangeLabel: '90d' });
+  const inspPathMatch = inspHtml.match(/<path d="([^"]+)"/);
+  assert.ok(inspPathMatch, 'Inspector sparkline must render <path>');
+  assert.equal((inspPathMatch[1].match(/\bM\s/g) || []).length, 2, 'Inspector sparkline must split <path> across null outage');
+  const parsedDataPts = JSON.parse(inspHtml.match(/data-points='([^']+)'/)[1]);
+  assert.equal(parsedDataPts.length, 140, 'Inspector sparkline must not truncate >96 points for multi-day windows');
+
+  // Micro sparkline handles null gaps safely
+  const microHtml = renderMicroSparkline(gappedSeries, '#38bdf8');
+  assert.ok(microHtml.includes('<path ') && !microHtml.includes('NaN'));
 });

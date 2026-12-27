@@ -17,6 +17,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDaylight } from './ai_vision_client.js';
+
+export const CANONICAL_FRAME_FILENAME_REGEX = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(?:\.[0-9]{3}|-[0-9]{3})?Z\.jpg$/;
 
 export const CAMERA_CATALOG = Object.freeze([
   {
@@ -341,8 +344,12 @@ export function serializeFrameFilename(isoString = new Date().toISOString()) {
 export function parseFrameFilename(filename) {
   if (!filename || typeof filename !== 'string') return null;
   const base = path.basename(filename).replace(/\.jpg$/i, '');
-  // Restore colons in time component: T18-30-00.123Z -> T18:30:00.123Z or T18-30-00Z -> T18:30:00Z
-  const restored = base.replace(/T(\d{2})-(\d{2})-(\d{2})/, 'T$1:$2:$3');
+  // Restore colons in time component: T18-30-00.123Z / T18-30-00-123Z / T18-30-00Z -> ISO-8601
+  const restored = /T\d{2}-\d{2}-\d{2}(?:-\d{3})?Z$/.test(base)
+    ? base.replace(/T(\d{2})-(\d{2})-(\d{2})(?:-(\d{3}))?Z$/, (_m, h, min, s, ms) => (
+      ms ? `T${h}:${min}:${s}.${ms}Z` : `T${h}:${min}:${s}Z`
+    ))
+    : base.replace(/T(\d{2})-(\d{2})-(\d{2})/, 'T$1:$2:$3');
   const d = new Date(restored);
   return isNaN(d.getTime()) ? null : d;
 }
@@ -504,6 +511,7 @@ export class CameraBufferWorker {
     this.lastWrittenMs = new Map();
 
     this.stats = {};
+    this._indexCache = new Map();
     for (const cam of this.cameras) {
       this.stats[cam.id] = {
         frames_captured: 0,
@@ -767,6 +775,188 @@ export class CameraBufferWorker {
     } catch (err) {
       console.warn('[CameraBufferWorker Housekeeping Warning]', err.message);
     }
+  }
+
+  /**
+   * Reads and sorts valid non-symlink canonical JPEG frames for `cameraId` (oldest -> newest).
+   * @private
+   */
+  _readSortedCameraFrames(cameraId) {
+    if (!ALLOWED_CAMERA_IDS.has(cameraId)) {
+      throw new Error(`Security Violation: Unrecognized cameraId '${cameraId}'`);
+    }
+
+    const camDir = path.join(this.baseDir, cameraId);
+    if (!fs.existsSync(camDir)) return [];
+
+    const files = fs.readdirSync(camDir);
+    const frames = [];
+    for (const f of files) {
+      if (!CANONICAL_FRAME_FILENAME_REGEX.test(f)) continue;
+      const parsed = parseFrameFilename(f);
+      if (!parsed) continue;
+      const filePath = path.join(camDir, f);
+      try {
+        const stat = fs.lstatSync(filePath);
+        if (stat.isSymbolicLink() || !stat.isFile()) continue;
+      } catch {
+        continue;
+      }
+      frames.push({
+        cameraId,
+        filename: f,
+        filePath,
+        timestamp: parsed.toISOString(),
+        timestampMs: parsed.getTime()
+      });
+    }
+
+    frames.sort((a, b) => a.timestampMs - b.timestampMs);
+    return frames;
+  }
+
+  /**
+   * Validates cameraId and canonical filename against traversal and symlinks [AMEND-S1].
+   * Returns the resolved absolute file path if present on disk, or null if ENOENT.
+   * @param {string} cameraId
+   * @param {string} filename
+   * @returns {string|null}
+   */
+  resolveBufferedFrameFile(cameraId, filename) {
+    if (!ALLOWED_CAMERA_IDS.has(cameraId)) {
+      throw new Error(`Security Violation: Unrecognized cameraId '${cameraId}'`);
+    }
+    if (
+      !filename ||
+      typeof filename !== 'string' ||
+      filename.includes('/') ||
+      filename.includes('\\') ||
+      filename.includes('..') ||
+      !CANONICAL_FRAME_FILENAME_REGEX.test(filename) ||
+      parseFrameFilename(filename) === null
+    ) {
+      throw new Error('Security Violation: Invalid frame filename');
+    }
+
+    const resolvedCamDir = path.resolve(this.baseDir, cameraId);
+    const resolvedFile = path.resolve(resolvedCamDir, filename);
+    if (!resolvedFile.startsWith(resolvedCamDir + path.sep)) {
+      throw new Error('Security Violation: Frame path escapes camera directory');
+    }
+
+    let stat;
+    try {
+      stat = fs.lstatSync(resolvedFile);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null;
+      throw err;
+    }
+
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new Error('Security Violation: Symlinks and non-regular files are prohibited');
+    }
+
+    return resolvedFile;
+  }
+
+  /**
+   * Returns sorted buffered frame timestamps and bounds for `cameraId` [AMEND-S1].
+   * @param {string} cameraId
+   * @returns {{cameraId: string, count: number, bufferBounds: {earliest: string|null, latest: string|null}, timestamps: string[]}}
+   */
+  getCameraBufferIndex(cameraId) {
+    if (!ALLOWED_CAMERA_IDS.has(cameraId)) {
+      throw new Error(`Security Violation: Unrecognized cameraId '${cameraId}'`);
+    }
+
+    const camDir = path.join(this.baseDir, cameraId);
+    let dirMtimeMs = null;
+    try {
+      dirMtimeMs = fs.statSync(camDir).mtimeMs;
+    } catch {
+      dirMtimeMs = null;
+    }
+
+    const nowMs = Date.now();
+    const cached = this._indexCache?.get(cameraId);
+    if (
+      cached &&
+      cached.dirMtimeMs === dirMtimeMs &&
+      (nowMs - cached.cachedAtMs) < 30 * 1000
+    ) {
+      return cached.result;
+    }
+
+    const frames = this._readSortedCameraFrames(cameraId);
+    const count = frames.length;
+    const result = {
+      cameraId,
+      count,
+      bufferBounds: {
+        earliest: count > 0 ? frames[0].timestamp : null,
+        latest: count > 0 ? frames[count - 1].timestamp : null
+      },
+      timestamps: frames.map(f => f.timestamp),
+      frames: frames.map(f => ({
+        timestamp: f.timestamp,
+        filename: f.filename,
+        is_daylight: isDaylight(f.timestamp)
+      }))
+    };
+
+    if (this._indexCache) {
+      this._indexCache.set(cameraId, { dirMtimeMs, cachedAtMs: nowMs, result });
+    }
+    return result;
+  }
+
+  /**
+   * Finds the nearest buffered frame within `toleranceMs` together with neighbor timestamps,
+   * daylight classification, and buffer bounds [AMEND-S1].
+   * @param {string} cameraId
+   * @param {string} targetIso
+   * @param {number} [toleranceMs=1800000]
+   */
+  getNearestFrameWithNeighbors(cameraId, targetIso, toleranceMs = 30 * 60 * 1000) {
+    if (!ALLOWED_CAMERA_IDS.has(cameraId)) {
+      throw new Error(`Security Violation: Unrecognized cameraId '${cameraId}'`);
+    }
+
+    const targetMs = new Date(targetIso).getTime();
+    if (!Number.isFinite(targetMs) || !Number.isFinite(toleranceMs) || toleranceMs < 0) {
+      return null;
+    }
+
+    const frames = this._readSortedCameraFrames(cameraId);
+    if (frames.length === 0) return null;
+
+    let bestIdx = -1;
+    let minDelta = Infinity;
+    for (let i = 0; i < frames.length; i++) {
+      const delta = Math.abs(frames[i].timestampMs - targetMs);
+      if (delta < minDelta) {
+        minDelta = delta;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx < 0 || minDelta > toleranceMs) return null;
+
+    const closest = frames[bestIdx];
+    return {
+      cameraId,
+      filename: closest.filename,
+      filePath: closest.filePath,
+      timestamp: closest.timestamp,
+      deltaMs: minDelta,
+      prevTimestamp: bestIdx > 0 ? frames[bestIdx - 1].timestamp : null,
+      nextTimestamp: bestIdx < frames.length - 1 ? frames[bestIdx + 1].timestamp : null,
+      isDaylight: isDaylight(closest.timestamp),
+      bufferBounds: {
+        earliest: frames[0].timestamp,
+        latest: frames[frames.length - 1].timestamp
+      }
+    };
   }
 
   getFrameNearestTo(cameraId, targetIso, toleranceMs = 20 * 60 * 1000) {

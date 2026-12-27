@@ -111,6 +111,7 @@ export const topologyNodeSchema = object({
  */
 export const apiTopologySchema = object({
   status: string({ pattern: /^ok$/ }),
+  mode: optional(enumValues(['live', 'replay'])),
   catchment_id: string({ minLength: 1 }),
   updated_at: isoDate({ allowSqlite: true }),
   chains: array(topologyChainSchema, { minLength: 1 }),
@@ -152,11 +153,12 @@ export const apiTopologySchema = object({
  * @param {any} payload
  * @returns {{ valid: boolean, errors: string[] }}
  */
-export function validateApiTopologyPayload(payload) {
+export function validateApiTopologyPayload(payload, options = {}) {
   if (!payload || typeof payload !== 'object') {
     return { valid: false, errors: ['/api/topology payload must be a non-null object'] };
   }
 
+  const isReplayMode = payload.mode === 'replay' || options?.mode === 'replay' || Boolean(options?.allowNullStages);
   const res = validate(apiTopologySchema, payload, 'api_topology');
   const errors = [...res.errors];
 
@@ -169,12 +171,21 @@ export function validateApiTopologyPayload(payload) {
         errors.push(...nodeRes.errors);
       }
 
+      const allowNodeNull = isReplayMode && node.status === 'NO_DATA';
       if (node.datum_offset_mAOD === null || node.is_relative_datum === true) {
         if (node.stage_mAOD !== null) {
           errors.push(`api_topology.nodes[${i}] (${node.id}): relative-datum node must set stage_mAOD to null`);
         }
-        if (typeof node.stage_local !== 'number' || Number.isNaN(node.stage_local)) {
+        if (allowNodeNull) {
+          if (node.stage_local !== null && (typeof node.stage_local !== 'number' || Number.isNaN(node.stage_local))) {
+            errors.push(`api_topology.nodes[${i}] (${node.id}): replay relative-datum NO_DATA node must define null or numerical stage_local`);
+          }
+        } else if (typeof node.stage_local !== 'number' || Number.isNaN(node.stage_local)) {
           errors.push(`api_topology.nodes[${i}] (${node.id}): relative-datum node must define numerical stage_local`);
+        }
+      } else if (allowNodeNull) {
+        if (node.stage_mAOD !== null && (typeof node.stage_mAOD !== 'number' || Number.isNaN(node.stage_mAOD))) {
+          errors.push(`api_topology.nodes[${i}] (${node.id}): replay NO_DATA node must define null or numerical stage_mAOD`);
         }
       } else if (typeof node.stage_mAOD !== 'number' || Number.isNaN(node.stage_mAOD)) {
         errors.push(`api_topology.nodes[${i}] (${node.id}): calibrated node must define numerical stage_mAOD`);

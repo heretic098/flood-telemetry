@@ -7,15 +7,11 @@
 import {
   evaluateSpillway,
   evaluateSowyChannel,
-  evaluateOathLock,
-  evaluateBeerWall,
   formatHeadDelta,
   escapeHTML,
   escapeAttr,
-  evaluateHuishEpiscopi,
-  evaluateMidelney,
-  evaluatePumpStatus,
   getSeasonalRegime,
+  getActiveCrestHeight,
   DEFAULT_TOPOLOGY_NODES,
   DEFAULT_TOPOLOGY_EDGES,
   STATION_REGISTRY,
@@ -23,13 +19,11 @@ import {
   GAUGE_DATUMS,
   STATION_BASELINES,
   computeTrendVector,
-  computeStageRates,
   computeTrajectoryMetrics,
   evaluateHuishCutoffMargin,
   evaluateMonksClyseHeadroom,
   disambiguateRiverTrend,
   formatClearanceText,
-  ASSET_DEFINITIONS,
   evaluateStationFreshness,
   TOPOLOGY_NETWORK_CONFIG,
   PRECIPITATION_PALETTE,
@@ -37,19 +31,47 @@ import {
   classifyRainfallIntensity,
   RAINGAUGE_REGISTRY,
   RAINGAUGE_PROVENANCE,
-  evaluateWaveLag,
-  WAVE_LAG_SPINES
+  evaluateWaveLag
 } from './hydro_engine.js';
 
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, initCameraGuideTriggers } from './camera_guide.js';
-import { bindTimeRangeButtons } from './time_window.js';
+import { openCameraTimeMachine, resolveTimeMachineCameraIds } from './modules/camera_modal.js';
+import { buildHistoryQueryUrl } from './time_window.js';
+import { initTimeRangeControls } from './modules/custom_range_picker.js';
+import {
+  REPLAY_CORRELATED_CAMERAS,
+  REPLAY_RADAR_PROVENANCE,
+  buildReplayEventMarkers,
+  buildReplaySnapshot,
+  buildReplayStageReadingsForCamera,
+  buildReplayTimeline,
+  formatReplayUtcTimestamp,
+  isRadarAvailableAtTimestamp
+} from './modules/topology_replay.js';
 import { createRefreshController } from './modules/refresh_controller.js';
 import { setupOfflineBanner as setupResilienceBanner } from './modules/network_resilience.js';
 import { applyFreshnessPill } from './modules/dom_utils.js';
 import { buildStaffGaugePanel, loadFrame } from './modules/staff_gauge_panel.js';
 import { mountTideWatchStrip, renderTideOutlookPanel } from './modules/tide_outlook_ui.js';
 import { loadUpstreamContextIntoDetails } from './modules/ea_warnings_panel.js';
+import {
+  renderInspectorStatsGridHtml,
+  renderActiveEventCardHtml,
+  renderTrajectoryCardHtml,
+  renderTributaryChainHtml,
+  buildInspectorProvenanceItems,
+  renderProvenanceListHtml,
+  renderIntegrityAdvisoryHtml,
+  renderSowyCorroborationHtml,
+  renderAllTimePeakHtml,
+  renderDunballProvenanceHtml,
+  renderInspectorFooterLinksHtml,
+  renderInspectorWaveTransitCard
+} from './modules/topology_inspector_renderers.js';
+
+// Re-exported for existing consumers/tests; implementation lives in the shared renderer module.
+export { renderInspectorWaveTransitCard };
 
 import {
   renderInspectorSparkline,
@@ -58,11 +80,23 @@ import {
   bindSparklineEvents
 } from './sparkline.js';
 
-// Threshold labels derived from the single source of truth [RULE-SSOT-01]
-const T_MONKS = HYDRO_THRESHOLDS['52233'] || {};
-const T_BEER = HYDRO_THRESHOLDS['52157'] || {};
-const fmtM = (v) => (typeof v === 'number' ? v.toFixed(2) : '—');
+/**
+ * Everything the topology view needs to paint one moment in time. The live poller and the
+ * Issue #114 storm-replay scrubber both build one of these and hand it to
+ * `renderTopologyState()` so replay and live share a single renderer ([RULE-PAR-01]).
+ *
+ * @typedef {object} TopologySnapshot
+ * @property {'live'|'replay'} mode `replay` marks archived data (never fetched live).
+ * @property {string|null} timestampIso Moment the snapshot represents (ISO 8601 UTC), or null when unknown.
+ * @property {object|null} topologyData `/api/topology` payload (`{ nodes, edges, ... }`).
+ * @property {object|null} statusData `/api/status` payload.
+ * @property {object|null} historyData `/api/history` payload (`{ measures }`).
+ * @property {Array<object>} eventsData Event ledger rows (`/api/events`).
+ * @property {object|null} rainfallData `/api/rainfall` payload.
+ */
 
+let snapshotMode = 'live';
+let snapshotTimestampIso = null;
 let topologyData = null;
 let statusData = null;
 let historyData = null;
@@ -75,6 +109,11 @@ let selectedNodeId = '52118'; // Default selection: Hookbridge Spillway
 export let refreshController = null;
 
 // Village & Area Focus Mappings (Issue #5)
+// Threshold labels derived from the single source of truth [RULE-SSOT-01]
+const T_MONKS = HYDRO_THRESHOLDS["52233"] || {};
+const T_BEER = HYDRO_THRESHOLDS["52157"] || {};
+const fmtM = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
+
 export const AREA_MAPPINGS = {
   taunton: {
     name: 'Taunton',
@@ -162,7 +201,22 @@ let isDragMoved = false;
 
 
 let currentActiveRange = '24h';
+let currentCustomRange = null;
+let timeRangeController = null;
 let lastSuccessfulSyncTime = null;
+
+// Issue #114: Multi-Day Storm & Event Replay State
+let replayActive = false;
+let replayPlaying = false;
+let replaySpeed = 1;
+let replayWindowRange = '7d';
+let replayPlayTimer = null;
+let replayTimeline = [];
+let replayIndex = 0;
+let replayHistoryData = null;
+let replayEventsData = [];
+let replayRadarPayload = null;
+let replayMarkers = [];
 
 export function setupOfflineBanner() {
   return setupResilienceBanner({
@@ -173,16 +227,460 @@ export function setupOfflineBanner() {
 }
 
 function setupPeriodListeners() {
-  const buttons = document.querySelectorAll('.preset-btn');
-  const controller = bindTimeRangeButtons({
-    buttons,
+  timeRangeController = initTimeRangeControls({
     initialRange: currentActiveRange,
-    onChange: async (nextRange) => {
-      currentActiveRange = nextRange;
-      await loadTopologyData(false);
+    onChange: async ({ range, customRange }) => {
+      currentActiveRange = range;
+      currentCustomRange = customRange;
+      if (replayActive) {
+        await loadReplayWindowData();
+      } else {
+        await loadTopologyData(false);
+      }
+    },
+    fetchArchiveBounds: async () => {
+      try {
+        const res = await fetch('/api/history?range=24h&station=52118');
+        if (!res.ok) return null;
+        const json = await res.json();
+        return json?.archive_bounds || null;
+      } catch {
+        return null;
+      }
     }
   });
-  currentActiveRange = controller.getRange();
+  currentActiveRange = timeRangeController.getRange();
+  currentCustomRange = timeRangeController.getCustomRange();
+}
+
+function stopReplayPlayback() {
+  replayPlaying = false;
+  if (replayPlayTimer) {
+    clearInterval(replayPlayTimer);
+    replayPlayTimer = null;
+  }
+  const playBtn = document.getElementById('replay-play-btn');
+  if (playBtn) {
+    playBtn.innerHTML = '<span aria-hidden="true">▶</span> Play';
+    playBtn.setAttribute('aria-label', 'Play archived storm replay');
+  }
+}
+
+function setLiveControlsPaused(paused) {
+  const liveToggle = document.getElementById('live-toggle');
+  if (liveToggle) {
+    liveToggle.classList.toggle('live-pill--paused', paused);
+    if (paused) {
+      liveToggle.innerHTML = '<span>⏸ Live paused</span>';
+      liveToggle.setAttribute('title', 'Live polling paused during archived replay');
+    } else {
+      liveToggle.innerHTML = '<span class="live-dot"></span><span>RIVER NETWORK MAP</span>';
+      liveToggle.setAttribute('title', 'Telemetry System Operational');
+    }
+  }
+  const countdownPill = document.getElementById('countdown-pill');
+  if (countdownPill && paused) {
+    countdownPill.classList.remove('refreshing', 'syncing');
+    countdownPill.innerText = '⏸ Live paused';
+  }
+  const refreshBtn = document.getElementById('btn-refresh-now');
+  if (refreshBtn) {
+    refreshBtn.disabled = Boolean(paused);
+  }
+  const enterReplayBtn = document.getElementById('btn-enter-replay');
+  if (enterReplayBtn) {
+    enterReplayBtn.classList.toggle('active', Boolean(paused));
+    enterReplayBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+  }
+}
+
+function renderReplayCameraStrip(targetIso) {
+  const container = document.getElementById('replay-camera-tiles');
+  if (!container) return;
+  const ageMs = Date.now() - Date.parse(targetIso || '');
+  const within7d = Number.isFinite(ageMs) && ageMs >= -15 * 60 * 1000 && ageMs <= 7 * 24 * 60 * 60 * 1000;
+
+  const tiles = [...REPLAY_CORRELATED_CAMERAS];
+  if (selectedNodeId && !tiles.some((t) => t.stationId === selectedNodeId)) {
+    const selectedCams = resolveTimeMachineCameraIds(selectedNodeId);
+    if (selectedCams.length > 0) {
+      const nodeObj = topologyData?.nodes?.find((n) => n.id === selectedNodeId);
+      tiles.unshift({
+        stationId: selectedNodeId,
+        label: nodeObj?.name || `Station ${selectedNodeId}`,
+        cameraIds: selectedCams
+      });
+    }
+  }
+
+  container.innerHTML = tiles.map((tile) => {
+    const camsAttr = tile.cameraIds.join(',');
+    const subNote = within7d ? '7d buffer' : 'Outside 7d buffer';
+    return `
+      <button type="button"
+              class="replay-camera-tile${within7d ? '' : ' replay-camera-tile--outside'}"
+              data-replay-cam-station="${escapeAttr(tile.stationId)}"
+              data-replay-cam-ids="${escapeAttr(camsAttr)}"
+              data-replay-cam-label="${escapeAttr(tile.label)}"
+              title="Open 7-Day Camera Replay for ${escapeAttr(tile.label)} at ${escapeAttr(formatReplayUtcTimestamp(targetIso))}">
+        <span class="replay-cam-tile-title">📷 ${escapeHTML(tile.label)}</span>
+        <span class="replay-cam-tile-sub">${escapeHTML(subNote)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderReplayAtIndex(idx) {
+  if (!replayActive || replayTimeline.length === 0) return;
+  const clamped = Math.max(0, Math.min(replayTimeline.length - 1, idx));
+  replayIndex = clamped;
+  const targetIso = replayTimeline[clamped];
+
+  const snapshot = buildReplaySnapshot({
+    historyData: replayHistoryData,
+    eventsData: replayEventsData,
+    targetIso,
+    networkConfig: TOPOLOGY_NETWORK_CONFIG,
+    nowMs: Date.now(),
+    radarPayload: replayRadarPayload
+  });
+
+  renderTopologyState(snapshot);
+
+  const utcLabel = formatReplayUtcTimestamp(targetIso);
+  const safetyTsEl = document.getElementById('replay-safety-timestamp');
+  if (safetyTsEl) safetyTsEl.textContent = `— ${utcLabel}`;
+
+  const currentTimeEl = document.getElementById('replay-current-time-label');
+  if (currentTimeEl) currentTimeEl.textContent = `🕒 ${utcLabel}`;
+
+  const sliderEl = document.getElementById('replay-timeline-scrubber');
+  if (sliderEl) {
+    sliderEl.max = String(Math.max(0, replayTimeline.length - 1));
+    sliderEl.value = String(clamped);
+  }
+
+  const radarPill = document.getElementById('replay-radar-pill');
+  const radarAttr = document.getElementById('replay-radar-attribution');
+  const radarState = snapshot.replayMeta?.radar || isRadarAvailableAtTimestamp(targetIso, Date.now(), replayRadarPayload);
+  if (radarPill) {
+    radarPill.textContent = radarState.label;
+    radarPill.classList.toggle('replay-radar-pill--muted', !radarState.available);
+    radarPill.classList.toggle('replay-radar-pill--active', Boolean(radarState.available));
+  }
+  if (radarAttr) {
+    radarAttr.textContent = radarState.available
+      ? `${REPLAY_RADAR_PROVENANCE.attribution} • EA gauges (OGL v3.0)`
+      : 'EA gauges (OGL v3.0) • Met Office 7d radar buffer covers the most recent 168h only';
+  }
+
+  renderReplayCameraStrip(targetIso);
+}
+
+function stepReplayByMinutes(deltaMinutes) {
+  if (!replayActive || replayTimeline.length === 0) return;
+  const currentMs = Date.parse(replayTimeline[replayIndex] || '');
+  if (!Number.isFinite(currentMs)) return;
+  const targetMs = currentMs + deltaMinutes * 60 * 1000;
+  let bestIdx = replayIndex;
+  let bestDiff = Infinity;
+  for (let i = 0; i < replayTimeline.length; i++) {
+    const ms = Date.parse(replayTimeline[i]);
+    if (!Number.isFinite(ms)) continue;
+    const diff = Math.abs(ms - targetMs);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  renderReplayAtIndex(bestIdx);
+}
+
+function startReplayPlayback() {
+  if (!replayActive || replayTimeline.length <= 1) return;
+  stopReplayPlayback();
+  replayPlaying = true;
+  const playBtn = document.getElementById('replay-play-btn');
+  if (playBtn) {
+    playBtn.innerHTML = '<span aria-hidden="true">⏸</span> Pause';
+    playBtn.setAttribute('aria-label', 'Pause archived storm replay');
+  }
+  const stepMs = replaySpeed === 4 ? 200 : (replaySpeed === 2 ? 400 : 800);
+  replayPlayTimer = setInterval(() => {
+    if (!replayActive) {
+      stopReplayPlayback();
+      return;
+    }
+    const nextIdx = replayIndex + 1 >= replayTimeline.length ? 0 : replayIndex + 1;
+    renderReplayAtIndex(nextIdx);
+  }, stepMs);
+}
+
+function populateReplayEventControls() {
+  const selectEl = document.getElementById('replay-event-jump');
+  const markersEl = document.getElementById('replay-event-markers');
+  replayMarkers = buildReplayEventMarkers(replayEventsData, replayTimeline);
+
+  if (selectEl) {
+    const optionsHtml = replayMarkers.map((m) => (
+      `<option value="${m.timelineIndex}">${escapeHTML(m.label)}</option>`
+    )).join('');
+    selectEl.innerHTML = replayMarkers.length > 0
+      ? `<option value="">Jump to Event (${replayMarkers.length})</option>${optionsHtml}`
+      : '<option value="">No flood events in window</option>';
+  }
+
+  if (markersEl) {
+    markersEl.innerHTML = replayMarkers.map((m) => (
+      `<span class="replay-event-marker replay-marker-${escapeAttr(m.zone)}" style="left: ${m.pct}%;" title="${escapeAttr(m.label)}"></span>`
+    )).join('');
+  }
+
+  const startEl = document.getElementById('replay-bounds-start');
+  const endEl = document.getElementById('replay-bounds-end');
+  if (startEl) {
+    startEl.textContent = replayTimeline.length > 0 ? formatReplayUtcTimestamp(replayTimeline[0]) : '--';
+  }
+  if (endEl) {
+    endEl.textContent = replayTimeline.length > 0 ? formatReplayUtcTimestamp(replayTimeline[replayTimeline.length - 1]) : '--';
+  }
+}
+
+function syncReplayWindowUI() {
+  document.querySelectorAll('.replay-window-btn[data-replay-window]').forEach((btn) => {
+    const win = btn.getAttribute('data-replay-window');
+    const active = win === replayWindowRange;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const badgeEl = document.getElementById('replay-window-badge');
+  if (badgeEl) {
+    const labelMap = { '24h': 'Last 24h', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+    const winLabel = replayWindowRange === 'custom'
+      ? `Custom (${currentCustomRange?.label || 'selected dates'})`
+      : (labelMap[replayWindowRange] || replayWindowRange);
+    const spanStr = replayTimeline.length >= 2
+      ? ` · ${formatReplayUtcTimestamp(replayTimeline[0]).replace(/ \d{2}:\d{2} UTC$/, '')} – ${formatReplayUtcTimestamp(replayTimeline[replayTimeline.length - 1]).replace(/ \d{2}:\d{2} UTC$/, '')}`
+      : '';
+    badgeEl.textContent = `Scanning: ${winLabel}${spanStr}`;
+  }
+}
+
+async function loadReplayWindowData() {
+  const replayRange = (replayWindowRange === 'custom' && currentCustomRange?.fromIso && currentCustomRange?.toIso)
+    ? 'custom'
+    : (['24h', '7d', '30d'].includes(replayWindowRange) ? replayWindowRange : '7d');
+  const historyUrl = replayRange === 'custom'
+    ? buildHistoryQueryUrl({ format: 'json', range: 'custom', customRange: currentCustomRange, downsample: 'raw' })
+    : buildHistoryQueryUrl({ format: 'json', range: replayRange, downsample: replayRange === '30d' ? '1h' : 'raw' });
+
+  syncReplayWindowUI();
+
+  const [histRes, evRes, radarRes] = await Promise.allSettled([
+    fetch(historyUrl),
+    fetch('/api/events?limit=100'),
+    fetch('/api/rainfall?period=7d')
+  ]);
+
+  if (histRes.status === 'fulfilled' && histRes.value.ok) {
+    replayHistoryData = await histRes.value.json();
+    if (replayHistoryData?.archive_bounds && timeRangeController) {
+      timeRangeController.updateArchiveBounds(replayHistoryData.archive_bounds);
+    }
+  } else if (!replayHistoryData) {
+    replayHistoryData = historyData || { status: 'ok', measures: {} };
+  }
+
+  if (evRes.status === 'fulfilled' && evRes.value.ok) {
+    const evJson = await evRes.value.json();
+    if (Array.isArray(evJson?.events)) {
+      replayEventsData = evJson.events;
+    }
+  } else if (!replayEventsData.length) {
+    replayEventsData = Array.isArray(eventsData) ? eventsData : [];
+  }
+
+  if (radarRes.status === 'fulfilled' && radarRes.value.ok) {
+    replayRadarPayload = await radarRes.value.json();
+  }
+
+  replayTimeline = buildReplayTimeline(replayHistoryData?.measures || {}, {
+    resolution: replayHistoryData?.resolution || null
+  });
+  if (replayTimeline.length === 0) {
+    replayTimeline = [new Date().toISOString()];
+  }
+  syncReplayWindowUI();
+  populateReplayEventControls();
+  renderReplayAtIndex(replayTimeline.length - 1);
+}
+
+export async function enterReplayMode() {
+  stopReplayPlayback();
+  replayActive = true;
+  // Default to a scannable 7-day window unless the user explicitly selected Custom Dates
+  replayWindowRange = (currentActiveRange === 'custom' && currentCustomRange?.fromIso && currentCustomRange?.toIso)
+    ? 'custom'
+    : '7d';
+  if (refreshController) refreshController.pause();
+  setLiveControlsPaused(true);
+
+  const timeEl = document.getElementById('replay-current-time-label');
+  if (timeEl) timeEl.textContent = '🕒 Loading archived replay…';
+
+  document.getElementById('replay-safety-banner')?.classList.remove('hidden');
+  document.getElementById('storm-replay-bar')?.classList.remove('hidden');
+
+  await loadReplayWindowData();
+}
+
+export async function exitReplayMode() {
+  stopReplayPlayback();
+  replayActive = false;
+  snapshotMode = 'live';
+  setLiveControlsPaused(false);
+
+  document.getElementById('replay-safety-banner')?.classList.add('hidden');
+  document.getElementById('storm-replay-bar')?.classList.add('hidden');
+
+  const freshnessPill = document.getElementById('ea-freshness-pill');
+  if (freshnessPill) freshnessPill.textContent = '📡 Refreshing live telemetry…';
+  const alertBanner = document.getElementById('alert-banner');
+  if (alertBanner && alertBanner.textContent?.includes('ARCHIVED REPLAY')) {
+    alertBanner.className = 'alert-banner banner-secure';
+    alertBanner.textContent = 'Restoring live Somerset Levels telemetry…';
+  }
+
+  if (refreshController) refreshController.resume();
+  await loadTopologyData(false);
+}
+
+function setupReplayControls() {
+  const enterBtn = document.getElementById('btn-enter-replay');
+  if (enterBtn) {
+    enterBtn.addEventListener('click', () => {
+      if (replayActive) {
+        void exitReplayMode();
+      } else {
+        void enterReplayMode();
+      }
+    });
+  }
+
+  document.getElementById('btn-replay-return-live')?.addEventListener('click', () => {
+    void exitReplayMode();
+  });
+  document.getElementById('btn-replay-bar-return-live')?.addEventListener('click', () => {
+    void exitReplayMode();
+  });
+
+  document.getElementById('replay-play-btn')?.addEventListener('click', () => {
+    if (replayPlaying) stopReplayPlayback();
+    else startReplayPlayback();
+  });
+
+  document.getElementById('replay-step-back-btn')?.addEventListener('click', () => {
+    stopReplayPlayback();
+    stepReplayByMinutes(-15);
+  });
+
+  document.getElementById('replay-step-fwd-btn')?.addEventListener('click', () => {
+    stopReplayPlayback();
+    stepReplayByMinutes(15);
+  });
+
+  document.querySelectorAll('.replay-speed-btn[data-replay-speed]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const spd = parseInt(btn.getAttribute('data-replay-speed') || '1', 10);
+      replaySpeed = [1, 2, 4].includes(spd) ? spd : 1;
+      document.querySelectorAll('.replay-speed-btn[data-replay-speed]').forEach((b) => {
+        const active = parseInt(b.getAttribute('data-replay-speed') || '1', 10) === replaySpeed;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (replayPlaying) {
+        startReplayPlayback();
+      }
+    });
+  });
+
+  document.querySelectorAll('.replay-window-btn[data-replay-window]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextWin = btn.getAttribute('data-replay-window');
+      if (!nextWin || nextWin === replayWindowRange) return;
+      stopReplayPlayback();
+      replayWindowRange = nextWin;
+      const timeEl = document.getElementById('replay-current-time-label');
+      if (timeEl) timeEl.textContent = '🕒 Loading archived replay…';
+      void loadReplayWindowData();
+    });
+  });
+
+  const sliderEl = document.getElementById('replay-timeline-scrubber');
+  const tooltipEl = document.getElementById('replay-scrubber-tooltip');
+  if (sliderEl) {
+    sliderEl.addEventListener('input', (e) => {
+      stopReplayPlayback();
+      const idx = parseInt(e.target.value, 10);
+      if (Number.isInteger(idx)) {
+        renderReplayAtIndex(idx);
+      }
+    });
+    if (tooltipEl) {
+      sliderEl.addEventListener('pointermove', (e) => {
+        if (!replayActive || replayTimeline.length === 0) return;
+        const rect = sliderEl.getBoundingClientRect();
+        if (!rect.width) return;
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const hoverIdx = Math.round(ratio * (replayTimeline.length - 1));
+        const hoverIso = replayTimeline[hoverIdx];
+        if (!hoverIso) return;
+        let label = formatReplayUtcTimestamp(hoverIso);
+        const hoverPct = ratio * 100;
+        const nearMarker = replayMarkers.find((m) => Math.abs(m.pct - hoverPct) <= 2.0);
+        if (nearMarker) {
+          label += ` • ${nearMarker.label}`;
+        }
+        tooltipEl.textContent = label;
+        tooltipEl.style.left = `${Math.max(10, Math.min(90, hoverPct)).toFixed(1)}%`;
+        tooltipEl.classList.remove('hidden');
+      });
+      sliderEl.addEventListener('pointerleave', () => {
+        tooltipEl.classList.add('hidden');
+      });
+    }
+  }
+
+  const jumpSelect = document.getElementById('replay-event-jump');
+  if (jumpSelect) {
+    jumpSelect.addEventListener('change', (e) => {
+      stopReplayPlayback();
+      const idx = parseInt(e.target.value, 10);
+      if (Number.isInteger(idx)) {
+        renderReplayAtIndex(idx);
+      }
+    });
+  }
+
+  const camStrip = document.getElementById('replay-camera-tiles');
+  if (camStrip) {
+    camStrip.addEventListener('click', (e) => {
+      const tile = e.target.closest('.replay-camera-tile');
+      if (!tile) return;
+      const stationId = tile.getAttribute('data-replay-cam-station') || '';
+      const rawIds = tile.getAttribute('data-replay-cam-ids') || '';
+      const label = tile.getAttribute('data-replay-cam-label') || `Station ${stationId}`;
+      const cameraIds = rawIds.split(',').map((s) => s.trim()).filter(Boolean);
+      const targetIso = replayTimeline[replayIndex] || snapshotTimestampIso || new Date().toISOString();
+      openCameraTimeMachine({
+        stationId,
+        cameraIds,
+        timestampIso: targetIso,
+        stageReadings: buildReplayStageReadingsForCamera(topologyData, stationId, targetIso),
+        stationLabel: label
+      }, tile);
+    });
+  }
 }
 
 async function initTopology() {
@@ -217,6 +715,31 @@ async function initTopology() {
   setupSVGDelegation();
   setupZoomPanControls();
   setupKeyboardNavigation();
+  setupReplayControls();
+
+  const inspectorDrawer = document.getElementById('node-inspector-drawer');
+  if (inspectorDrawer && !inspectorDrawer._tmInspectorBound) {
+    inspectorDrawer._tmInspectorBound = true;
+    inspectorDrawer.addEventListener('click', (e) => {
+      const btn = e.target.closest('.camera-timemachine-trigger');
+      if (!btn) return;
+      e.preventDefault();
+      const stationId = btn.getAttribute('data-tm-station') || selectedNodeId || '';
+      const rawIds = btn.getAttribute('data-tm-cameras') || '';
+      const cameraIds = rawIds ? rawIds.split(',').map((s) => s.trim()).filter(Boolean) : resolveTimeMachineCameraIds(stationId);
+      const nodeObj = topologyData?.nodes?.find((n) => n.id === stationId);
+      const targetIso = snapshotMode === 'replay'
+        ? (snapshotTimestampIso || new Date().toISOString())
+        : (statusData?.system_timestamps?.latest_ea_reading_at || snapshotTimestampIso || new Date().toISOString());
+      openCameraTimeMachine({
+        stationId,
+        cameraIds,
+        timestampIso: targetIso,
+        stageReadings: buildReplayStageReadingsForCamera(topologyData, stationId, targetIso),
+        stationLabel: nodeObj?.name || `Station ${stationId}`
+      }, btn);
+    });
+  }
 
   // Re-sync active state on area focus buttons
   if (activeAreaFilter) {
@@ -620,89 +1143,191 @@ export function setupFilterListeners() {
 
 
 
-async function loadTopologyData(isSilentRefresh = false) {
+/**
+ * Normalises a partial snapshot into the full `TopologySnapshot` contract.
+ *
+ * @param {Partial<TopologySnapshot>} [partial]
+ * @returns {TopologySnapshot}
+ */
+export function createTopologySnapshot(partial = {}) {
+  const src = partial || {};
+  return {
+    mode: src.mode === 'replay' ? 'replay' : 'live',
+    timestampIso: typeof src.timestampIso === 'string' && src.timestampIso ? src.timestampIso : null,
+    topologyData: src.topologyData ?? null,
+    statusData: src.statusData ?? null,
+    historyData: src.historyData ?? null,
+    eventsData: Array.isArray(src.eventsData) ? src.eventsData : [],
+    rainfallData: src.rainfallData ?? null
+  };
+}
+
+/**
+ * The snapshot currently on screen (a fresh object; the data slices are shared by reference).
+ *
+ * @returns {TopologySnapshot}
+ */
+export function getTopologySnapshot() {
+  return createTopologySnapshot({
+    mode: snapshotMode,
+    timestampIso: snapshotTimestampIso,
+    topologyData,
+    statusData,
+    historyData,
+    eventsData,
+    rainfallData
+  });
+}
+
+/**
+ * Network layer: fetches the five live feeds and merges them over the last good snapshot
+ * (a failed feed keeps its previous data). Performs no rendering.
+ *
+ * @returns {Promise<TopologySnapshot>}
+ */
+export async function fetchLiveTopologySnapshot() {
+  const historyUrl = currentActiveRange === 'custom' && currentCustomRange?.fromIso && currentCustomRange?.toIso
+    ? buildHistoryQueryUrl({ format: 'json', range: 'custom', customRange: currentCustomRange })
+    : buildHistoryQueryUrl({ format: 'json', range: currentActiveRange });
+  const results = await Promise.allSettled([
+    fetch('/api/topology'),
+    fetch('/api/status'),
+    fetch(historyUrl),
+    fetch('/api/events?limit=30'),
+    fetch('/api/rainfall')
+  ]);
+
+  let nextTopology = topologyData;
+  let nextStatus = statusData;
+  let nextHistory = historyData;
+  let nextEvents = eventsData;
+  let nextRainfall = rainfallData;
+
+  if (results[0].status === 'fulfilled' && results[0].value.ok) {
+    nextTopology = await results[0].value.json();
+    lastSuccessfulSyncTime = new Date();
+  } else if (!nextTopology) {
+    nextTopology = { nodes: DEFAULT_TOPOLOGY_NODES, edges: DEFAULT_TOPOLOGY_EDGES };
+  }
+
+  if (results[1].status === 'fulfilled' && results[1].value.ok) {
+    nextStatus = await results[1].value.json();
+    lastSuccessfulSyncTime = new Date();
+  }
+
+  if (results[2].status === 'fulfilled' && results[2].value.ok) {
+    nextHistory = await results[2].value.json();
+    if (nextHistory?.archive_bounds && timeRangeController) {
+      timeRangeController.updateArchiveBounds(nextHistory.archive_bounds);
+    }
+  }
+
+  if (results[3]?.status === 'fulfilled' && results[3].value.ok) {
+    const evJson = await results[3].value.json();
+    if (Array.isArray(evJson?.events)) {
+      nextEvents = evJson.events;
+    }
+  }
+
+  if (results[4]?.status === 'fulfilled' && results[4].value.ok) {
+    nextRainfall = await results[4].value.json();
+  }
+
+  return createTopologySnapshot({
+    mode: 'live',
+    timestampIso: new Date().toISOString(),
+    topologyData: nextTopology,
+    statusData: nextStatus,
+    historyData: nextHistory,
+    eventsData: nextEvents,
+    rainfallData: nextRainfall
+  });
+}
+
+function syncCameraEventsCatalog() {
+  const activeEvents = Array.isArray(statusData?.active_events) ? statusData.active_events : [];
+  const seenEventIds = new Set();
+  const mergedCatalog = [];
+  for (const ev of [...activeEvents, ...eventsData]) {
+    if (!ev) continue;
+    const key = ev.id !== undefined ? `id:${ev.id}` : `${ev.asset_id}:${ev.start_time}`;
+    if (!seenEventIds.has(key)) {
+      seenEventIds.add(key);
+      mergedCatalog.push(ev);
+    }
+  }
+  setCameraEventsCatalog(mergedCatalog);
+}
+
+function mountTideWatch() {
+  const mountEl = document.getElementById('tide-watch-strip');
+  if (snapshotMode === 'replay') {
+    if (mountEl) {
+      mountEl.classList.add('hidden');
+      mountEl.innerHTML = '';
+    }
+    return;
+  }
+  const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
+  mountTideWatchStrip(mountEl, ti, {
+    onInspectDunball: () => {
+      inspectNode('52163', false);
+      const drawer = document.getElementById('node-inspector-drawer');
+      if (drawer && typeof drawer.scrollIntoView === 'function') {
+        drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  });
+}
+
+/**
+ * Presentation layer: paints one `TopologySnapshot` (header banner, tide watch strip, SVG
+ * network and the active node inspector). It never fetches live feeds, so the Issue #114
+ * replay scrubber can pass archived snapshots through the exact same code path.
+ *
+ * @param {Partial<TopologySnapshot>} snapshot
+ * @param {object} [options]
+ * @param {boolean} [options.inspectSelected=true] Re-render the selected node's inspector.
+ * @returns {TopologySnapshot} The normalised snapshot that was rendered.
+ */
+export function renderTopologyState(snapshot, options = {}) {
+  const snap = createTopologySnapshot(snapshot);
+  snapshotMode = snap.mode;
+  snapshotTimestampIso = snap.timestampIso;
+  topologyData = snap.topologyData || { nodes: DEFAULT_TOPOLOGY_NODES, edges: DEFAULT_TOPOLOGY_EDGES };
+  statusData = snap.statusData;
+  historyData = snap.historyData;
+  eventsData = snap.eventsData;
+  rainfallData = snap.rainfallData;
+
+  syncCameraEventsCatalog();
+  updateHeaderBanner();
+  mountTideWatch();
+  renderSVGNetwork();
+
+  if (selectedNodeId && options.inspectSelected !== false) {
+    inspectNode(selectedNodeId);
+  }
+  return snap;
+}
+
+/**
+ * Live polling entry point: fetch, then render. Replay callers skip this and call
+ * `renderTopologyState()` directly with archived data.
+ *
+ * @param {boolean} [isSilentRefresh=false]
+ */
+export async function loadTopologyData(isSilentRefresh = false) {
+  void isSilentRefresh;
+  if (replayActive) return;
   try {
-    const results = await Promise.allSettled([
-      fetch('/api/topology'),
-      fetch('/api/status'),
-      fetch(`/api/history?range=${currentActiveRange}`),
-      fetch('/api/events?limit=30'),
-      fetch('/api/rainfall')
-    ]);
-
-    if (results[0].status === 'fulfilled' && results[0].value.ok) {
-      topologyData = await results[0].value.json();
-      lastSuccessfulSyncTime = new Date();
-    } else if (!topologyData) {
-      topologyData = { nodes: DEFAULT_TOPOLOGY_NODES, edges: DEFAULT_TOPOLOGY_EDGES };
-    }
-
-    if (results[1].status === 'fulfilled' && results[1].value.ok) {
-      statusData = await results[1].value.json();
-      lastSuccessfulSyncTime = new Date();
-    }
-
-    if (results[2].status === 'fulfilled' && results[2].value.ok) {
-      historyData = await results[2].value.json();
-    }
-
-    if (results[3]?.status === 'fulfilled' && results[3].value.ok) {
-      const evJson = await results[3].value.json();
-      if (Array.isArray(evJson?.events)) {
-        eventsData = evJson.events;
-      }
-    }
-
-    if (results[4]?.status === 'fulfilled' && results[4].value.ok) {
-      rainfallData = await results[4].value.json();
-    }
-
-    const activeEvents = Array.isArray(statusData?.active_events) ? statusData.active_events : [];
-    const seenEventIds = new Set();
-    const mergedCatalog = [];
-    for (const ev of [...activeEvents, ...eventsData]) {
-      if (!ev) continue;
-      const key = ev.id !== undefined ? `id:${ev.id}` : `${ev.asset_id}:${ev.start_time}`;
-      if (!seenEventIds.has(key)) {
-        seenEventIds.add(key);
-        mergedCatalog.push(ev);
-      }
-    }
-    setCameraEventsCatalog(mergedCatalog);
-
-    updateHeaderBanner();
-    const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
-    mountTideWatchStrip(document.getElementById('tide-watch-strip'), ti, {
-      onInspectDunball: () => {
-        inspectNode('52163', false);
-        const drawer = document.getElementById('node-inspector-drawer');
-        if (drawer && typeof drawer.scrollIntoView === 'function') {
-          drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }
-    });
-    renderSVGNetwork();
-
-    if (selectedNodeId) {
-      inspectNode(selectedNodeId);
-    }
+    const snapshot = await fetchLiveTopologySnapshot();
+    if (replayActive) return;
+    renderTopologyState(snapshot);
   } catch (err) {
     console.error('[Topology Error] Failed to fetch data:', err);
-    if (!topologyData) {
-      topologyData = { nodes: DEFAULT_TOPOLOGY_NODES, edges: DEFAULT_TOPOLOGY_EDGES };
-    }
-    updateHeaderBanner();
-    const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
-    mountTideWatchStrip(document.getElementById('tide-watch-strip'), ti, {
-      onInspectDunball: () => {
-        inspectNode('52163', false);
-        const drawer = document.getElementById('node-inspector-drawer');
-        if (drawer && typeof drawer.scrollIntoView === 'function') {
-          drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }
-    });
-    renderSVGNetwork();
+    if (replayActive) return;
+    renderTopologyState(getTopologySnapshot(), { inspectSelected: false });
   }
 }
 
@@ -710,6 +1335,35 @@ function updateHeaderBanner() {
   const counterPill = document.getElementById('counter-pill');
   const alertBanner = document.getElementById('alert-banner');
   const freshnessPill = document.getElementById('ea-freshness-pill');
+
+  if (snapshotMode === 'replay' && !statusData?.global_status) {
+    const nodes = Array.isArray(topologyData?.nodes) ? topologyData.nodes : [];
+    const recordedCount = nodes.filter((n) => n && n.status !== 'NO_DATA').length;
+    const overtoppingCount = nodes.filter((n) => n && (n.status === 'OVERSPILLING' || n.status === 'OVERTOPPING')).length;
+    const alertCount = nodes.filter((n) => n && ['ALERT', 'THROTTLED', 'REVERSE_LOCK', 'NEAR_CREST'].includes(n.status)).length;
+    const replayTimeLabel = formatReplayUtcTimestamp(snapshotTimestampIso);
+
+    if (counterPill) {
+      counterPill.innerText = `[ Replay: ${recordedCount}/${nodes.length} Gauges Recorded ]`;
+    }
+    if (alertBanner) {
+      if (overtoppingCount > 0) {
+        alertBanner.innerText = `ARCHIVED REPLAY (${replayTimeLabel}) — ${overtoppingCount} STRUCTURE${overtoppingCount > 1 ? 'S' : ''} OVERTOPPING`;
+        alertBanner.className = 'alert-banner banner-critical';
+      } else if (alertCount > 0) {
+        alertBanner.innerText = `ARCHIVED REPLAY (${replayTimeLabel}) — ${alertCount} STATION${alertCount > 1 ? 'S' : ''} ABOVE ALERT / TRIGGER`;
+        alertBanner.className = 'alert-banner banner-alert';
+      } else {
+        alertBanner.innerText = `ARCHIVED REPLAY (${replayTimeLabel}) — HISTORICAL NETWORK SNAPSHOT (NOT LIVE)`;
+        alertBanner.className = 'alert-banner banner-secure';
+      }
+    }
+    if (freshnessPill) {
+      freshnessPill.className = 'telemetry-freshness-pill freshness-replay';
+      freshnessPill.innerText = `🕒 Replay Time: ${replayTimeLabel}`;
+    }
+    return;
+  }
 
   if (statusData && statusData.global_status) {
     if (counterPill) counterPill.innerText = statusData.global_status.counter_pill;
@@ -1034,26 +1688,30 @@ function renderSVGNetwork() {
       `;
     } else if (edge.from === '52157' && edge.to === 'E9531') {
       const bX = 748, bY = 142, bW = 142;
-      const stage52157 = typeof fromNode?.stage_mAOD === 'number' ? fromNode.stage_mAOD : STATION_REGISTRY['52157']?.fallback_stage_mAOD;
+      const stage52157 = typeof fromNode?.stage_mAOD === 'number'
+        ? fromNode.stage_mAOD
+        : (snapshotMode === 'replay' ? null : STATION_REGISTRY['52157']?.fallback_stage_mAOD);
       let bLabel = `Beer Wall ${fmtM(T_BEER.CREST_MAOD)}m / Weirs ${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m`;
       let bBg = 'rgba(15, 23, 42, 0.92)';
       let bStroke = '#475569';
       let bTextFill = '#cbd5e1';
-      if (stage52157 >= T_BEER.CREST_MAOD) {
-        bLabel = `▲ Beer Wall Relief ${fmtM(T_BEER.CREST_MAOD)}m`;
-        bBg = 'rgba(127, 29, 29, 0.95)';
-        bStroke = '#ef4444';
-        bTextFill = '#fca5a5';
-      } else if (stage52157 >= 7.15) {
-        bLabel = `⚠️ Beer Wall Near Crest ${fmtM(T_BEER.CREST_MAOD)}m`;
-        bBg = 'rgba(120, 53, 15, 0.95)';
-        bStroke = '#f59e0b';
-        bTextFill = '#fde68a';
-      } else if (stage52157 >= T_BEER.KSD_CONVEYANCE_MAOD) {
-        bLabel = `🔵 Tilting Weirs Active ${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m`;
-        bBg = 'rgba(12, 74, 110, 0.95)';
-        bStroke = '#0284c7';
-        bTextFill = '#38bdf8';
+      if (typeof stage52157 === 'number' && Number.isFinite(stage52157)) {
+        if (stage52157 >= T_BEER.CREST_MAOD) {
+          bLabel = `▲ Beer Wall Relief ${fmtM(T_BEER.CREST_MAOD)}m`;
+          bBg = 'rgba(127, 29, 29, 0.95)';
+          bStroke = '#ef4444';
+          bTextFill = '#fca5a5';
+        } else if (stage52157 >= 7.15) {
+          bLabel = `⚠️ Beer Wall Near Crest ${fmtM(T_BEER.CREST_MAOD)}m`;
+          bBg = 'rgba(120, 53, 15, 0.95)';
+          bStroke = '#f59e0b';
+          bTextFill = '#fde68a';
+        } else if (stage52157 >= T_BEER.KSD_CONVEYANCE_MAOD) {
+          bLabel = `🔵 Tilting Weirs Active ${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m`;
+          bBg = 'rgba(12, 74, 110, 0.95)';
+          bStroke = '#0284c7';
+          bTextFill = '#38bdf8';
+        }
       }
       edgeBadgesHTML += `
         <g class="topology-edge-badge ${dimmed ? 'dimmed' : ''}" data-target-node="52157" tabindex="0" role="button" aria-label="Beer Wall Box Culverts at ${fmtM(T_BEER.CREST_MAOD)}m AOD (Beazeley Spillway crest pending EA Asset Survey) and Sowy Spur Tilting Weirs at ${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m AOD">
@@ -1106,17 +1764,18 @@ function renderSVGNetwork() {
       pulseRing = `<circle cx="${coord.x}" cy="${coord.y}" r="22" class="node-pulse-ring diverting" />`;
     }
 
+    const dashRingAttr = statusObj.isNoData ? ' stroke-dasharray="4 3"' : '';
     let nodeShape = `
       <circle cx="${coord.x}" cy="${coord.y}" r="14" 
               class="node-circle ${isSelected ? 'selected' : ''}" 
-              stroke="${statusObj.stroke}" stroke-width="3" fill="${statusObj.fill}" />
+              stroke="${statusObj.stroke}" stroke-width="3"${dashRingAttr} fill="${statusObj.fill}" />
     `;
 
     if (node.node_type === 'polder_basin') {
       nodeShape = `
         <rect x="${coord.x - 12}" y="${coord.y - 12}" width="24" height="24" rx="5" 
               class="node-rect ${isSelected ? 'selected' : ''}" 
-              stroke="${statusObj.stroke}" stroke-width="3" fill="${statusObj.fill}" />
+              stroke="${statusObj.stroke}" stroke-width="3"${dashRingAttr} fill="${statusObj.fill}" />
       `;
     }
 
@@ -1350,6 +2009,17 @@ function getNodeCoordinates(nodeId, nodes, edges, visited = new Set()) {
 }
 
 export function getNodeStatusVisual(node) {
+  if (node.status === 'NO_DATA') {
+    return {
+      stroke: '#64748b',
+      fill: '#1e293b',
+      symbol: '⚪',
+      label: 'NO READING AT TIMESTAMP',
+      badgeClass: 'badge-no-data',
+      sparklineColor: '#64748b',
+      isNoData: true
+    };
+  }
   if (node.node_type === 'tidal_outfall') {
     if (node.status === 'ALERT') {
       return { stroke: '#f59e0b', fill: '#78350f', symbol: '⚠️', label: 'STORM SURGE ALERT', badgeClass: 'badge-near-crest', sparklineColor: '#f59e0b' };
@@ -1524,9 +2194,16 @@ function inspectNode(nodeId, restoreFocus = false) {
   const govukLink = document.getElementById('node-govuk-link');
 
   const vis = getNodeStatusVisual(node);
+  const effectiveEndIso = snapshotMode === 'replay'
+    ? (snapshotTimestampIso || new Date().toISOString())
+    : (historyData?.to || historyData?.until || currentCustomRange?.toIso || statusData?.system_timestamps?.latest_ea_reading_at || new Date().toISOString());
+  const effectiveEndDate = new Date(effectiveEndIso);
+  const activeRangeLabel = currentActiveRange === 'custom'
+    ? (currentCustomRange?.label || 'Custom')
+    : currentActiveRange;
 
   // Progressive Disclosure Level 2: Seasonal Regime & Active Session [RULE-ENT-01]
-  const regime = getSeasonalRegime();
+  const regime = getSeasonalRegime(Number.isNaN(effectiveEndDate.getTime()) ? new Date() : effectiveEndDate);
   if (typeBadge) typeBadge.innerText = node.node_type ? node.node_type.toUpperCase().replace('_', ' ') : 'GAUGE NODE';
   if (title) title.innerText = node.name;
   if (subtitle) subtitle.innerHTML = `EA Station ID: ${escapeHTML(node.id)} (${escapeHTML(node.river)}) • <span style="color:#38bdf8;">${regime.isSummer ? '☀️ Summer Penning' : '❄️ Winter Flood'}</span>`;
@@ -1544,7 +2221,10 @@ function inspectNode(nodeId, restoreFocus = false) {
     : null;
   const stage = typeof node.stage_mAOD === 'number' ? node.stage_mAOD : null;
   const stageUnit = document.querySelector('.inspector-hero-metric .stage-unit');
-  const crest = isUncalibratedRel ? alertLocal : (node.crest_elevation_mAOD || node.alert_level_mAOD || null);
+  const resolvedCrestHeight = !isUncalibratedRel && node.node_type === 'spillway'
+    ? getActiveCrestHeight(node.id, effectiveEndIso, node.crest_elevation_mAOD)
+    : node.crest_elevation_mAOD;
+  const crest = isUncalibratedRel ? alertLocal : (resolvedCrestHeight || node.alert_level_mAOD || null);
 
   const isRelativeGauge = !isUncalibratedRel && GAUGE_DATUMS[node.id] !== undefined;
   const datum = isUncalibratedRel ? null : GAUGE_DATUMS[node.id];
@@ -1553,10 +2233,13 @@ function inspectNode(nodeId, restoreFocus = false) {
   // Extract readings for 3h trend calculation [Progressive Disclosure Level 1]
   const historyMeasures = historyData?.measures || {};
   const statusMeasures = statusData?.measures || {};
+  const isCustomHistory = currentActiveRange === 'custom' || historyData?.range === 'custom';
   const measureKey = Object.keys(historyMeasures).find(k => k.startsWith(`${node.id}-`)) ||
                      Object.keys(statusMeasures).find(k => k.startsWith(`${node.id}-`)) ||
                      `${node.id}-level-stage-i-15_min-mAOD`;
-  const readings = historyMeasures[measureKey] || statusMeasures[measureKey] || [];
+  const readings = isCustomHistory
+    ? (historyMeasures[measureKey] || [])
+    : (historyMeasures[measureKey] || statusMeasures[measureKey] || []);
   let trendVector = computeTrendVector(readings);
   if (node.id === '52118') {
     const bpKey = Object.keys(historyMeasures).find(k => k.startsWith('52162-')) ||
@@ -1595,10 +2278,53 @@ function inspectNode(nodeId, restoreFocus = false) {
   });
   const durTimer = activeEvent?.duration_formatted ? ` • ⏱️ ${activeEvent.duration_formatted}` : '';
 
+  const isReplay = snapshotMode === 'replay';
+  const isNoData = node.status === 'NO_DATA' || (isUncalibratedRel ? stageLocal === null : stage === null);
   const isDunballTidalNode = node.id === '52163' || node.id === 'E9094';
   if (trackSection) trackSection.classList.toggle('hidden', isDunballTidalNode);
 
-  if (isUncalibratedRel) {
+  if (isNoData) {
+    if (stageNum) stageNum.innerText = '--';
+    if (stageUnit) {
+      if (isUncalibratedRel) stageUnit.innerText = `${localUnit} (local depth)`;
+      else if (isRelativeGauge) stageUnit.innerText = 'm depth';
+      else stageUnit.innerHTML = renderJargonTerm('mAOD');
+    }
+
+    if (isUncalibratedRel) {
+      if (crestLabel) crestLabel.innerText = 'EA Alert Level (Local):';
+      if (crestVal) crestVal.innerText = alertLocal !== null ? `${alertLocal.toFixed(2)} ${localUnit}` : 'Not set';
+      if (trackMin) trackMin.innerText = `Local Zero: 0.00 ${localUnit}`;
+      if (trackMax) trackMax.innerText = alertLocal !== null ? `Local Alert: ${alertLocal.toFixed(2)} ${localUnit}` : 'Local Scale';
+    } else if (isRelativeGauge && datum !== undefined) {
+      if (crestLabel) crestLabel.innerText = 'Surveyed Gauge Zero:';
+      if (crestVal) crestVal.innerText = `${datum.toFixed(2)}mAOD`;
+      if (trackMin) trackMin.innerText = 'Channel Bed: 0.00m';
+      if (trackMax) trackMax.innerText = 'No reading recorded';
+    } else {
+      const hasCrest = !!resolvedCrestHeight && !isPolder;
+      const effectiveCrest = resolvedCrestHeight || node.alert_level_mAOD || 7.45;
+      const minLevel = node.ground_elevation_mAOD || STATION_BASELINES[node.id] || (effectiveCrest > 3.0 ? effectiveCrest - 3.0 : 0.0);
+      if (crestLabel) {
+        if (isPolder) crestLabel.innerText = 'Spillway Capacity Crest:';
+        else if (node.node_type === 'tidal_outfall') crestLabel.innerText = 'Storm Surge Alert:';
+        else crestLabel.innerText = hasCrest ? 'Engineered Crest:' : 'Alert Level:';
+      }
+      if (crestVal) crestVal.innerText = `${effectiveCrest.toFixed(2)}mAOD`;
+      if (trackMin) trackMin.innerText = isPolder ? `Moor Bed: ${minLevel.toFixed(2)}mAOD` : `Baseline: ${minLevel.toFixed(2)}m`;
+      if (trackMax) trackMax.innerText = isPolder ? `Capacity: ${effectiveCrest.toFixed(2)}mAOD` : (hasCrest ? `Crest: ${effectiveCrest.toFixed(2)}mAOD` : `Alert: ${effectiveCrest.toFixed(2)}mAOD`);
+    }
+
+    if (clearancePill) {
+      clearancePill.className = 'clearance-pill pill-no-data';
+      clearancePill.innerText = 'Data unavailable at this time';
+    }
+    if (progressbar) progressbar.setAttribute('aria-valuenow', '0');
+    if (trackFill) {
+      trackFill.style.width = '0%';
+      trackFill.className = 'track-bar-fill';
+    }
+  } else if (isUncalibratedRel) {
     if (stageNum) stageNum.innerText = stageLocal !== null ? stageLocal.toFixed(2) : '--';
     if (stageUnit) stageUnit.innerText = `${localUnit} (local depth)`;
 
@@ -1659,8 +2385,8 @@ function inspectNode(nodeId, restoreFocus = false) {
     if (stageUnit) stageUnit.innerHTML = renderJargonTerm('mAOD');
 
     // Compute Crest / Alert Clearance
-    const hasCrest = !!node.crest_elevation_mAOD && !isPolder;
-    const effectiveCrest = node.crest_elevation_mAOD || node.alert_level_mAOD || 7.45;
+    const hasCrest = !!resolvedCrestHeight && !isPolder;
+    const effectiveCrest = resolvedCrestHeight || node.alert_level_mAOD || 7.45;
     let minLevel = node.ground_elevation_mAOD || STATION_BASELINES[node.id] || (effectiveCrest > 3.0 ? effectiveCrest - 3.0 : 0.0);
 
     if (crestLabel) {
@@ -1674,19 +2400,27 @@ function inspectNode(nodeId, restoreFocus = false) {
     if (stage !== null) {
       const delta = stage - effectiveCrest;
       if (node.node_type === 'tidal_outfall' && delta < 0) {
-        const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
+        const ti = isReplay ? null : (statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null);
         const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
-        const inlandFallback = STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62;
-        const inlandStage = typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (typeof inlandNode?.stage_mAOD === 'number' ? inlandNode.stage_mAOD : inlandFallback);
-        const isTideLocked = ti?.dunball_tide_lock
-          ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
-          : (stage >= inlandStage);
-        if (isTideLocked) {
-          clearanceText = `🕒 Closed by Tide (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
-          if (clearancePill) clearancePill.className = 'clearance-pill pill-tide-locked';
-        } else {
-          clearanceText = `✓ Discharging (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
+        const inlandFallback = isReplay ? null : (STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62);
+        const inlandStage = typeof node.inland_stage_mAOD === 'number'
+          ? node.inland_stage_mAOD
+          : (typeof inlandNode?.stage_mAOD === 'number' ? inlandNode.stage_mAOD : inlandFallback);
+        const hasValidInland = typeof inlandStage === 'number' && Number.isFinite(inlandStage);
+        if (!hasValidInland) {
+          clearanceText = `Inland ${renderJargonTerm('KSD')} unavailable at this time (${trendVector})${durTimer}`;
           if (clearancePill) clearancePill.className = 'clearance-pill pill-secure';
+        } else {
+          const isTideLocked = ti?.dunball_tide_lock
+            ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
+            : (stage >= inlandStage);
+          if (isTideLocked) {
+            clearanceText = `🕒 Closed by Tide (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
+            if (clearancePill) clearancePill.className = 'clearance-pill pill-tide-locked';
+          } else {
+            clearanceText = `✓ Discharging (Inland ${renderJargonTerm('KSD')}: ${inlandStage.toFixed(2)}mAOD) (${trendVector})${durTimer}`;
+            if (clearancePill) clearancePill.className = 'clearance-pill pill-secure';
+          }
         }
       } else if (delta >= 0) {
         const deltaFormatted = delta < 1.0 ? `${Math.round(delta * 100)}cm` : `${delta.toFixed(2)}m`;
@@ -1726,436 +2460,78 @@ function inspectNode(nodeId, restoreFocus = false) {
   // control-structure branch when its status is DIVERTING.
   const useControlStructureCard = isControlStructure && node.id !== '52234';
 
-  let activeEventCardHTML = '';
-  if (activeEvent) {
-    activeEventCardHTML = `
-      <div class="stat-card" style="grid-column: span 2; background: rgba(30, 41, 59, 0.85); border: 1px solid #38bdf8;">
-        <span class="stat-title">⚡ ACTIVE TELEMETRY EVENT SESSION (${escapeHTML(activeEvent.asset_id)})</span>
-        <strong class="stat-val" style="font-size: 0.85rem; color: #f8fafc;">
-          State: <code style="color: #38bdf8;">${escapeHTML(activeEvent.to_state)}</code> (Tier ${activeEvent.severity_tier}) • ⏱️ ${escapeHTML(activeEvent.duration_formatted)}
-        </strong>
-        <p style="font-size: 0.78rem; color: #cbd5e1; margin-top: 0.35rem; line-height: 1.4;">${escapeHTML(activeEvent.narrative)}</p>
-      </div>
-    `;
-  }
+  const activeEventCardHTML = renderActiveEventCardHtml(activeEvent);
 
-  const nodeTrajectory = node.trajectory ||
-    statusData?.trajectories?.[node.id] ||
-    topologyData?.trajectories?.[node.id] ||
-    computeTrajectoryMetrics(statusMeasures[measureKey] || readings, {
-      stationId: node.id,
-      stageMAOD: stage,
-      stageLocalM: stageLocal
-    });
-  const huishCutoffMargin = topologyData?.huish_cutoff_margin ||
-    statusData?.huish_cutoff_margin ||
-    evaluateHuishCutoffMargin(statusMeasures, { stageMAOD: node.id === '52120' ? stage : undefined });
-  const monksClyseHeadroom = topologyData?.monks_clyse_headroom ||
-    statusData?.monks_clyse_headroom ||
-    evaluateMonksClyseHeadroom(statusMeasures);
-  const traj52152 = topologyData?.trajectories?.['52152'] ||
-    statusData?.trajectories?.['52152'] ||
-    computeTrajectoryMetrics(statusMeasures['52152-level-stage-i-15_min-mASD'] || [], { stationId: '52152' });
-  const traj52155 = topologyData?.trajectories?.['52155'] ||
-    statusData?.trajectories?.['52155'] ||
-    computeTrajectoryMetrics(statusMeasures['52155-level-sump_level-i-15_min-mAOD'] || [], { stationId: '52155' });
-  const effectiveWaveLag = topologyData?.wave_lag || statusData?.wave_lag || evaluateWaveLag(statusMeasures, {
-    catchmentSaturation: topologyData?.catchment_saturation || statusData?.catchment_saturation || null,
-    tidalIntelligence: topologyData?.tidal_intelligence || statusData?.tidal_intelligence || null,
-    trajectories: statusData?.trajectories || topologyData?.trajectories || null
-  });
+  const nodeTrajectory = isNoData
+    ? {
+        regime: 'NO_DATA',
+        badge_tone: 'slate',
+        label: 'No reading recorded at this replay time',
+        detail: 'Missing telemetry is never estimated or backfilled from calm baselines.',
+        suppressed: true,
+        is_pumped_basin: isPolder
+      }
+    : (node.trajectory ||
+      statusData?.trajectories?.[node.id] ||
+      topologyData?.trajectories?.[node.id] ||
+      computeTrajectoryMetrics(statusMeasures[measureKey] || readings, {
+        stationId: node.id,
+        stageMAOD: stage,
+        stageLocalM: stageLocal
+      }));
+  const huishCutoffMargin = isReplay
+    ? (topologyData?.huish_cutoff_margin || null)
+    : (topologyData?.huish_cutoff_margin ||
+      statusData?.huish_cutoff_margin ||
+      evaluateHuishCutoffMargin(statusMeasures, { stageMAOD: node.id === '52120' ? stage : undefined }));
+  const monksClyseHeadroom = isReplay
+    ? (topologyData?.monks_clyse_headroom || null)
+    : (topologyData?.monks_clyse_headroom ||
+      statusData?.monks_clyse_headroom ||
+      evaluateMonksClyseHeadroom(statusMeasures));
+  const traj52152 = isReplay
+    ? (topologyData?.trajectories?.['52152'] || null)
+    : (topologyData?.trajectories?.['52152'] ||
+      statusData?.trajectories?.['52152'] ||
+      computeTrajectoryMetrics(statusMeasures['52152-level-stage-i-15_min-mASD'] || [], { stationId: '52152' }));
+  const traj52155 = isReplay
+    ? (topologyData?.trajectories?.['52155'] || null)
+    : (topologyData?.trajectories?.['52155'] ||
+      statusData?.trajectories?.['52155'] ||
+      computeTrajectoryMetrics(statusMeasures['52155-level-sump_level-i-15_min-mAOD'] || [], { stationId: '52155' }));
+  const effectiveWaveLag = isReplay
+    ? null
+    : (topologyData?.wave_lag || statusData?.wave_lag || evaluateWaveLag(statusMeasures, {
+        catchmentSaturation: topologyData?.catchment_saturation || statusData?.catchment_saturation || null,
+        tidalIntelligence: topologyData?.tidal_intelligence || statusData?.tidal_intelligence || null,
+        trajectories: statusData?.trajectories || topologyData?.trajectories || null
+      }));
 
-  const trajTone = nodeTrajectory?.badge_tone || 'slate';
-  const trajTitle = nodeTrajectory?.is_pumped_basin
-    ? '6h Cycle-Matched Rate &amp; Inflection (Anti-Sawtooth)'
-    : '1h / 3h Stage Rate &amp; Inflection';
-  const trajExplainCopy = nodeTrajectory?.is_pumped_basin
-    ? 'Pumped drains &amp; moors cycle every 60–90 min, causing noisy 1h swings. A 6h least-squares trend and 6h-vs-prior-6h inflection strip out routine pump cycling while catching sustained rises or slowdowns.'
-    : 'Compares 1h stage rate against the 3h rate (and for 52120, headroom to the 8.20 mAOD Huish pump cut-off). All rates and runways pause automatically if a sensor freezes or goes stale.';
-  const trajectoryCardHTML = nodeTrajectory ? `
-    <div class="stat-card trajectory-stat-card" id="node-trajectory-card">
-      <span class="stat-title">${trajTitle}</span>
-      <div>
-        <span class="trajectory-pill-badge trajectory-pill--${escapeAttr(trajTone)}">${escapeHTML(nodeTrajectory.label)}</span>
-      </div>
-      <div class="trajectory-subtext">${escapeHTML(nodeTrajectory.detail)}</div>
-      ${(!nodeTrajectory.suppressed && nodeTrajectory.runway) ? `
-        <div class="trajectory-runway-box">
-          ${escapeHTML(nodeTrajectory.runway.label)} <span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span>
-        </div>
-      ` : ''}
-      ${(!nodeTrajectory.suppressed && nodeTrajectory.observed_drawdown_band) ? `
-        <div class="trajectory-subtext" style="color:#93c5fd;">
-          📊 ${escapeHTML(nodeTrajectory.observed_drawdown_band.comparison_note)}
-        </div>
-      ` : ''}
-      <details class="trajectory-explain-details">
-        <summary class="trajectory-explain-trigger">ℹ️ Why 6h Rate &amp; Cut-Off Margin?</summary>
-        <p class="trajectory-explain-body">${trajExplainCopy}</p>
-      </details>
-    </div>
-  ` : '';
+  const trajectoryCardHTML = renderTrajectoryCardHtml(nodeTrajectory);
 
   if (statsGrid) {
     statsGrid.style.display = 'grid';
-    if (node.id === '52120') {
-      const huishEval = evaluateHuishEpiscopi(stage, regime.isSummer);
-      const isCutoff = huishEval.isPumpsCutoff;
-      const isAlert = huishEval.code === 'ALERT';
-      const pumpText = isCutoff
-        ? '🔒 PUMPS LOCKED (RIVER FULL - ≥8.20m Cut-off)'
-        : (isAlert ? '▲ ABOVE TYPICAL RANGE (≥8.48m AOD)' : '🟢 STANDBY (GRAVITY DRAIN - <8.20m Cut-off)');
-      const cutoffDisplay = huishCutoffMargin?.suppressed
-        ? huishCutoffMargin.status_label
-        : (huishCutoffMargin?.status_label || (stage !== null ? (8.20 - stage >= 0 ? `+${(8.20 - stage).toFixed(2)}m clearance` : `${Math.abs(8.20 - stage).toFixed(2)}m above cutoff`) : '--'));
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">8.20m River Cut-off Margin &amp; Closing Rate</span>
-          <strong class="stat-val" style="color: ${isCutoff ? '#ef4444' : '#38bdf8'}; font-size:0.82rem;">${escapeHTML(cutoffDisplay)}</strong>
-          ${(!huishCutoffMargin?.suppressed && typeof huishCutoffMargin?.runway_hours === 'number' && Number.isFinite(huishCutoffMargin.runway_hours)) ? '<span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span>' : ''}
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">8.48m Typical High Margin</span>
-          <strong class="stat-val" style="color: ${isAlert ? '#ef4444' : '#10b981'}">${stage !== null ? (8.48 - stage >= 0 ? `+${(8.48 - stage).toFixed(2)}m margin` : `▲ ABOVE TYPICAL RANGE`) : '--'}</strong>
-        </div>
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Longload Main Drain @ Huish PS (52152 • 6h Cycle-Matched)</span>
-          <strong class="stat-val" style="font-size:0.8rem; color:#f8fafc;">${escapeHTML(traj52152?.label || '--')}</strong>
-          ${(!traj52152?.suppressed && traj52152?.runway) ? `<span class="trajectory-subtext" style="color:#fef3c7;">${escapeHTML(traj52152.runway.label)} <span class="trajectory-runway-disclaimer">(linear rate estimate, not a flood forecast)</span></span>` : ''}
-        </div>
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Huish Episcopi Pumping Station (8.20m River Cut-off Interlock)</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${pumpText}</strong>
-        </div>
-      `;
-    } else if (node.id === '52153') {
-      const parrettNode = topologyData?.nodes?.find(n => n.id === '52233' || n.id === '52158');
-      const parrettStage = typeof parrettNode?.stage_mAOD === 'number' ? parrettNode.stage_mAOD : null;
-      const midelneyEval = evaluateMidelney(stage, parrettStage);
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">Midelney Sluice State</span>
-          <strong class="stat-val" style="color:${midelneyEval.isAlert ? '#ef4444' : (midelneyEval.isHeadLocked ? '#f59e0b' : '#10b981')}">${midelneyEval.isAlert ? '🚨 FSA Overflow / Alert' : (midelneyEval.isHeadLocked ? '🔒 Head-Locked (Pumping)' : '🟢 Gravity Flap Sluice')}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">West Moor FSA Pumping (Inferred)</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${midelneyEval.isPumping ? '⚡ PUMP TRIGGER MET (≥6.40m, Inferred)' : 'Lead: 6.40m | Duty: 6.70m'}</strong>
-        </div>
-      `;
-    } else if (node.id === '52163' || node.id === 'E9094') {
-      const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
-      const seaNode = topologyData?.nodes?.find(n => n.id === '52163');
-      const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
-      const seaFallback = STATION_REGISTRY['52163']?.fallback_stage_mAOD ?? 0.84;
-      const inlandFallback = STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62;
-      const seaVal = node.id === '52163' ? stage : (typeof node.sea_stage_mAOD === 'number' ? node.sea_stage_mAOD : (seaNode?.stage_mAOD ?? seaFallback));
-      const inlandVal = node.id === 'E9094' ? stage : (typeof node.inland_stage_mAOD === 'number' ? node.inland_stage_mAOD : (inlandNode?.stage_mAOD ?? inlandFallback));
-      const isTideLocked = ti?.dunball_tide_lock
-        ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
-        : ((typeof seaVal === 'number' && typeof inlandVal === 'number') ? (seaVal >= inlandVal) : (node.status === 'SLACK_RESTRICTED'));
-      const doorStateText = isTideLocked ? '🕒 CLOSED BY TIDE' : '🟢 OPEN';
-      const doorStateColor = isTideLocked ? '#e2e8f0' : '#34d399';
-      const outfallStatusText = isTideLocked ? 'Sea > KSD (Shut)' : 'KSD > Sea (Open)';
-      const nextLock = ti?.dunball_tide_lock?.next_lock || null;
-      const nextClosureText = nextLock && typeof nextLock.duration_min === 'number'
-        ? `≈ ${Math.round(nextLock.duration_min)} min`
-        : '--';
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Dunball Sea Door State</span>
-          <strong class="stat-val" style="color: ${doorStateColor}; font-size:0.84rem;">${doorStateText}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">Tidal Outfall Status</span>
-          <strong class="stat-val" style="font-size:0.82rem; color:#f8fafc;">${outfallStatusText}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">Next Closure by Tide</span>
-          <strong class="stat-val" style="font-size:0.82rem; color:#f8fafc;">${escapeHTML(nextClosureText)}</strong>
-        </div>
-      `;
-    } else if (isPolder) {
-      const regime = getSeasonalRegime();
-      if (node.id === '52127') {
-        const pumpText = formatPolderPumpSummary(stage, ASSET_DEFINITIONS.curry_moor, 'Currymoor PS', 2, regime.isSummer);
-
-        const athelneyDelta = stage !== null ? (7.35 - stage) : null;
-        let athelneyText = '🟢 DRY: >0.30m below crest';
-        if (stage !== null) {
-          if (stage >= 7.35) athelneyText = '🔴 OVERTOPPING CASCADE (7.35m crest)';
-          else if (stage >= 7.05) athelneyText = `⚠️ NEAR CREST: ${athelneyDelta.toFixed(2)}m margin`;
-          else athelneyText = `🟢 DRY: ${athelneyDelta.toFixed(2)}m below crest`;
-        }
-
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card">
-            <span class="stat-title">Currymoor Pumping Station (Inferred)</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${pumpText}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Athelney Spillway &amp; Cuts Rd</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${athelneyText}</strong>
-          </div>
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">Hydraulic Flow Pathways</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-weight:normal; color:#cbd5e1;">
-              Inflow from River Tone via Hookbridge Spillway (7.45m). Overspill cascade to Northmoor Basin via Athelney Spillway (7.35m AOD crest).
-            </strong>
-          </div>
-        `;
-      } else {
-        const pumpText = formatPolderPumpSummary(stage, ASSET_DEFINITIONS.northmoor, 'Saltmoor & Northmoor PS', 4, regime.isSummer);
-
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card">
-            <span class="stat-title">Saltmoor &amp; Northmoor PS (Inferred)</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${pumpText}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Baltmoor Wall Defence</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">Crest: 7.80mAOD (Levee Defence)</strong>
-          </div>
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">Dual Inflow Pathways</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-weight:normal; color:#cbd5e1;">
-              1. Inter-moor cascade from Curry Moor via Athelney Spillway (7.35m AOD crest).<br/>
-              2. Extreme Parrett river overtopping via Baltmoor Wall (7.80m levee crest at Burrowbridge).
-            </strong>
-          </div>
-        `;
-      }
-    } else if (useControlStructureCard) {
-      let durText = '⏱️ Inactive';
-      if (node.status === 'OVERSPILLING') {
-        const cardData = statusData?.spillways?.[node.id];
-        durText = cardData?.spill_duration_formatted ? `⏱️ ${cardData.spill_duration_formatted}` : '⏱️ Active Spill';
-      } else if (node.status === 'DIVERTING') {
-        durText = '⏱️ Active Diversion';
-      }
-
-      if (node.id === '52118') {
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card">
-            <span class="stat-title">Spill Duration</span>
-            <strong class="stat-val" id="node-duration-val">${durText}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Relief Overflow Pathway</span>
-            <strong class="stat-val" style="font-size:0.8rem; color:#38bdf8;">River Tone ➔ Curry Moor Basin</strong>
-          </div>
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">Fluvial Conveyance</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-weight:normal; color:#cbd5e1;">
-              Crest 7.45mAOD. When river &lt; 7.45m, Tone channel flows uninterrupted downstream to Baltmoor Wall / Burrowbridge confluence.
-            </strong>
-          </div>
-        `;
-      } else if (node.id === '52158') {
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card">
-            <span class="stat-title">Overtopping Status</span>
-            <strong class="stat-val" id="node-duration-val">${durText}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Measured Channel</span>
-            <strong class="stat-val" style="font-size:0.8rem; color:#38bdf8;">Saltmoor Main Drain (3.55–3.97m typical)</strong>
-          </div>
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">Levee Defence Function</span>
-            <strong class="stat-val" style="font-size:0.8rem; font-weight:normal; color:#cbd5e1;">
-              EA gauge 52158 monitors Saltmoor Main Drain at Baltmoor Wall Saltmoor Barrier behind the 7.80m AOD flood bank at the Tone/Parrett confluence. Inter-moor floodwaters from Curry Moor enter Northmoor via Athelney Spillway (7.35m).
-            </strong>
-          </div>
-        `;
-      } else if (node.id === '52233') {
-        const downNode = topologyData?.nodes?.find(n => n.id === '52234');
-        const downStage = typeof downNode?.stage_mAOD === 'number' ? downNode.stage_mAOD : STATION_REGISTRY['52234']?.fallback_stage_mAOD;
-        const upStageForOath = stage ?? STATION_REGISTRY['52233']?.fallback_stage_mAOD;
-        // Oath Lock is inferred from the 52233 - 52234 head difference. Suppress the inference
-        // when either reading is a cached fallback or the downstream sensor is offline / stale.
-        const downMeasureKey = Object.keys(statusData?.measures || {}).find(k => k.startsWith('52234-'));
-        const downReadings = (downMeasureKey && (statusData?.measures?.[downMeasureKey] || historyData?.measures?.[downMeasureKey])) || [];
-        const downFreshness = evaluateStationFreshness(downReadings, {
-          stationId: '52234',
-          extendedFlatlineHours: topologyData?.station_flatline_hours?.['52234'] ?? statusData?.station_flatline_hours?.['52234']
-        });
-        const oathDegraded = node.telemetry_source === 'cached_fallback' ||
-          downNode?.telemetry_source === 'cached_fallback' ||
-          !Number.isFinite(downStage) || !Number.isFinite(upStageForOath) ||
-          Boolean(downFreshness.isOffline || downFreshness.isStale || downFreshness.isFlatlined);
-        const oathEval = oathDegraded
-          ? {
-              statusText: '⚠️ NOT ASSESSED (52234 reading unavailable)',
-              narrative: 'Not assessed: the downstream Monk\'s Leaze reading (52234) is offline, stale or a cached fallback, so no head difference can be inferred.'
-            }
-          : evaluateOathLock(upStageForOath, downStage);
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">Differential Head Margin (52233 vs 52234)</span>
-            <strong class="stat-val" style="font-size:0.8rem; color:${monksClyseHeadroom?.suppressed ? '#cbd5e1' : (monksClyseHeadroom?.shrinkage_warning ? '#fbbf24' : '#38bdf8')};">${escapeHTML(monksClyseHeadroom?.status_label || '--')}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Monk's Leaze ${renderJargonTerm('Clyse')} Sluice</span>
-            <strong class="stat-val" style="font-size:0.78rem; font-family:monospace; color:#38bdf8;">Sill: ${fmtM(T_MONKS.SILL_MAOD)}m • Trigger: ${fmtM(T_MONKS.TRIGGER_MAOD)}m AOD</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Oath Lock ${renderJargonTerm('Penning')} (Inferred)</span>
-            <strong class="stat-val" style="font-size:0.78rem; font-family:monospace;">${oathEval.statusText}</strong>
-          </div>
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">3-Structure Control Complex (Monk's Leaze, Allermoor &amp; Oath Lock)</span>
-            <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
-              1. <strong>Monk's Leaze ${renderJargonTerm('Clyse')} Sluice:</strong> Concrete Sill ${fmtM(T_MONKS.SILL_MAOD)}m AOD • Headwall ${fmtM(T_MONKS.HEADWALL_MAOD)}m AOD • EA Diversion Trigger ${fmtM(T_MONKS.TRIGGER_MAOD)}m AOD • Sowy Cap ${fmtM(T_MONKS.DOWNSTREAM_ALERT_MAOD)}m AOD.<br/>
-              2. <strong>Allermoor Spillway:</strong> ⚠️ Crest pending EA Asset Survey. Allermoor's own crest level is not published; ~7.50m AOD is Beasley's Spillway guidance used only as a proxy and is not used to declare overtopping. When running, EA protocol closes Monk's Leaze ${renderJargonTerm('Clyse')} and curtails upstream tributary pumping at Huish Episcopi, Midelney &amp; Long Load.<br/>
-              3. <strong>Oath Lock Twin Radial Gates:</strong> ${oathEval.narrative}
-            </strong>
-          </div>
-        `;
-      } else if (node.id === '52157') {
-        const bwReg = STATION_REGISTRY['52157'] || {};
-        const bwEval = evaluateBeerWall(stage ?? bwReg.fallback_stage_mAOD, bwReg.crest_elevation_mAOD, {
-          ksdConveyanceThreshold: bwReg.ksd_conveyance_mAOD,
-          channelAlert: bwReg.alert_level_mAOD
-        });
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card">
-            <span class="stat-title">Sowy Spur &amp; Lang Acre Tilting Weirs</span>
-            <strong class="stat-val" style="font-size:0.78rem; font-family:monospace; color:${bwEval.isTiltingWeirsActive ? '#38bdf8' : '#cbd5e1'};">${bwEval.isTiltingWeirsActive ? `🔵 ACTIVE CONVEYANCE (≥${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m)` : `⚪ PENNING (<${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m AOD)`}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-title">Beer Wall Culverts &amp; Beazeley Spillway</span>
-            <strong class="stat-val" style="font-size:0.78rem; font-family:monospace;">${bwEval.statusText} (${fmtM(T_BEER.CREST_MAOD)}m AOD)</strong>
-          </div>
-          <div class="stat-card" style="grid-column: span 2;">
-            <span class="stat-title">4-Tier Hydraulic Elevation Profile (Greylake / A372)</span>
-            <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
-              • <strong>${fmtM(T_BEER.ALERT_MAOD)}m AOD:</strong> In-channel Sowy high-water alert envelope.<br/>
-              • <strong>${fmtM(T_BEER.KSD_CONVEYANCE_MAOD)}m AOD:</strong> Sowy Spur &amp; Lang Acre tilting weirs lower into ${renderJargonTerm('KSD')} conveyance.<br/>
-              • <strong>${fmtM(T_BEER.CREST_MAOD)}m AOD:</strong> 4-bay A372 concrete box culverts relief threshold (Beazeley Spillway crest: ⚠️ Pending EA Asset Survey).<br/>
-              • <strong>&gt;${fmtM(T_BEER.A372_CROWN_MAOD)}m AOD:</strong> Raised A372 highway carriageway crown (⚠️ Pending As-Built Highways Survey).
-            </strong>
-          </div>
-        `;
-      } else {
-        statsGrid.innerHTML = `
-          ${activeEventCardHTML}
-          ${trajectoryCardHTML}
-          <div class="stat-card">
-            <span class="stat-title">Spill / Flow Duration</span>
-            <strong class="stat-val" id="node-duration-val">${durText}</strong>
-          </div>
-        `;
-      }
-    } else if (node.id === '52234') {
-      const bwNode = topologyData?.nodes?.find(n => n.id === '52157');
-      const bwStage = typeof bwNode?.stage_mAOD === 'number' ? bwNode.stage_mAOD : STATION_REGISTRY['52157']?.fallback_stage_mAOD;
-      const bwReadings = historyData?.measures?.['52157-level-stage-i-15_min-mAOD'] || statusData?.measures?.['52157-level-stage-i-15_min-mAOD'] || [];
-      const bwRates = computeStageRates(bwReadings);
-      const waveDetected = (bwRates.rate_1h_m_per_hr !== null && bwRates.rate_1h_m_per_hr >= 0.02) || bwStage >= T_BEER.ALERT_MAOD;
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">Sowy Intake Channel Envelope</span>
-          <strong class="stat-val" style="font-size:0.78rem; font-family:monospace;">Bed: ${fmtM(T_MONKS.SILL_MAOD)}m • Cap: ${fmtM(T_MONKS.DOWNSTREAM_ALERT_MAOD)}m AOD</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">Beer Wall (52157) Wave Check</span>
-          <strong class="stat-val" style="font-size:0.78rem; font-family:monospace; color:${waveDetected ? '#38bdf8' : '#cbd5e1'};">${waveDetected ? `🔵 Wave Active (${bwStage.toFixed(2)}m)` : `⚪ Baseflow (${bwStage.toFixed(2)}m)`}</strong>
-        </div>
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Stilling-Well Ponding &amp; Downstream Wave Verification</span>
-          <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
-            When Monk's Leaze ${renderJargonTerm('Clyse')} is shut, the downstream Sowy intake stilling well (52234) frequently ponds at a static flatline (~${fmtM(STATION_REGISTRY['52234']?.fallback_stage_mAOD)}m AOD). Active Sowy conveyance is cross-verified against downstream wave arrival (dh/dt &ge; +0.02m/h) at Beer Wall Upstream (Station 52157).
-          </strong>
-        </div>
-      `;
-    } else if (isUncalibratedRel) {
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">Hydraulic Asset Type</span>
-          <strong class="stat-val">Relative-Datum Feeder Gauge</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">Ordnance Datum (mAOD)</span>
-          <strong class="stat-val" style="font-size:0.78rem; color:#fde68a;">⚠️ Unsurveyed (Local Zero Only)</strong>
-        </div>
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Datum &amp; Slope Notice</span>
-          <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
-            EA reports local water depth only (${escapeHTML(localUnit)}); sea-level height (mAOD) is not published. Excluded from cross-station mAOD slope calculations.
-          </strong>
-        </div>
-      `;
-    } else if (node.id === '52125') {
-      const sumpKey = Object.keys(statusMeasures).find(k => k.startsWith('52155-')) || '52155-level-sump_level-i-15_min-mAOD';
-      const sumpReadings = historyMeasures[sumpKey] || statusMeasures[sumpKey] || [];
-      const sumpRaw = Array.isArray(sumpReadings) && sumpReadings.length > 0 ? sumpReadings[0]?.value : null;
-      const sumpFallback = STATION_REGISTRY['52155']?.fallback_stage_mAOD ?? 4.64;
-      const sumpStage = (typeof sumpRaw === 'number' && Number.isFinite(sumpRaw)) ? sumpRaw : sumpFallback;
-      const hasValidSump = typeof sumpStage === 'number' && Number.isFinite(sumpStage);
-      const riverHeadAboveSump = (stage !== null && hasValidSump) ? (stage - sumpStage) : null;
-      const headDiffText = riverHeadAboveSump !== null
-        ? `${riverHeadAboveSump >= 0 ? '+' : ''}${riverHeadAboveSump.toFixed(2)}m ${riverHeadAboveSump >= 0 ? 'river head above sump' : 'sump above river'}`
-        : '--';
-      const sumpStageDisplay = hasValidSump ? `${sumpStage.toFixed(2)}m AOD (52155)` : '--';
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">River Parrett vs Sump (52155)</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace; color:#38bdf8;">${escapeHTML(headDiffText)}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">West Sedgemoor Drain Sump</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${escapeHTML(sumpStageDisplay)}</strong>
-        </div>
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">West Sedgemoor Sump 6h Trajectory (52155)</span>
-          <strong class="stat-val" style="font-size:0.8rem; color:#f8fafc;">${escapeHTML(traj52155?.label || '--')}</strong>
-        </div>
-        <div class="stat-card" style="grid-column: span 2;">
-          <span class="stat-title">Lower Parrett Channel &amp; Oath Lock Context</span>
-          <strong class="stat-val" style="font-size:0.78rem; font-weight:normal; color:#cbd5e1; line-height:1.45;">
-            Monitors the River Parrett river-side channel outside West Sedgemoor Pumping Station (below Oath Lock). Subject to Oath Lock penning drawdown; polder pump trigger elevations remain pending EA Trigger Point Plan verification.
-          </strong>
-        </div>
-      `;
-    } else {
-      const datumSubtext = datum !== undefined ? `Gauge Zero: ${datum.toFixed(2)}mAOD` : `River Corridor`;
-      statsGrid.innerHTML = `
-        ${activeEventCardHTML}
-        ${trajectoryCardHTML}
-        <div class="stat-card">
-          <span class="stat-title">Hydraulic Asset Type</span>
-          <strong class="stat-val">In-Channel River Gauging</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-title">Surveyed Datum</span>
-          <strong class="stat-val" style="font-size:0.8rem; font-family:monospace;">${datumSubtext}</strong>
-        </div>
-      `;
-    }
+    statsGrid.innerHTML = renderInspectorStatsGridHtml({
+      node,
+      stage,
+      regime,
+      isPolder,
+      isUncalibratedRel,
+      localUnit,
+      datum,
+      useControlStructureCard,
+      topologyData,
+      statusData,
+      historyData,
+      statusMeasures,
+      historyMeasures,
+      activeEventCardHTML,
+      trajectoryCardHTML,
+      huishCutoffMargin,
+      monksClyseHeadroom,
+      traj52152,
+      traj52155
+    });
 
     const waveCardHtml = renderInspectorWaveTransitCard(node.id, effectiveWaveLag);
     if (waveCardHtml) {
@@ -2180,17 +2556,6 @@ function inspectNode(nodeId, restoreFocus = false) {
   // Upstream Tributary Feeder Chain Accordion Rendering
   const tribChainEl = document.getElementById('node-tributary-chain');
   const tribStepperEl = document.getElementById('tributary-chain-stepper');
-  const UPSTREAM_STATIONS_META = {
-    '52121': { name: 'Sherborne Lake', role: 'Headwater Attenuation Reservoir', loc: 'Sherborne, Dorset' },
-    '52130': { name: 'Chetnole (River Wriggle)', role: 'Upper Wriggle Tributary Gauge', loc: 'Chetnole, Dorset' },
-    '52117': { name: 'Pen Mill (Yeovil)', role: 'Urban Yeo Early Warning', loc: 'Yeovil, Somerset' },
-    '52113': { name: 'Weston Bampfylde (River Cam)', role: 'River Cam Feeder Gauge', loc: 'Weston Bampfylde, Somerset' },
-    '52112': { name: 'Ilchester', role: 'Mid-Yeo Floodplain Reach', loc: 'Ilchester, Somerset' },
-    '52115': { name: 'Donyatt', role: 'Upper Isle Runoff Gauge', loc: 'Ilminster, Somerset' },
-    '52114': { name: 'Ashford Mill', role: 'Mid-Isle Conveyance Reach', loc: 'Ilton, Somerset' },
-    '52125': { name: 'West Sedgemoor PS (River Parrett)', role: 'Lower Parrett River-Side Gauge', loc: 'Stathe / Oath, Somerset' }
-  };
-
   if (tribChainEl && tribStepperEl) {
     if (node.upstream_tributaries && node.upstream_tributaries.length > 0) {
       tribChainEl.classList.remove('hidden');
@@ -2203,45 +2568,21 @@ function inspectNode(nodeId, restoreFocus = false) {
           if (targetId) inspectNode(targetId, false);
         });
       }
-      tribStepperEl.innerHTML = node.upstream_tributaries.map(stId => {
-        const meta = UPSTREAM_STATIONS_META[stId] || { name: `Station ${stId}`, role: 'Feeder Reach', loc: 'Somerset' };
-        const feederNode = topologyData?.nodes?.find(n => n.id === stId);
-        const feederReg = STATION_REGISTRY[stId];
-        const feederIsRel = feederReg?.datum_offset_mAOD === null || feederNode?.is_relative_datum;
-        const feederStageStr = feederIsRel
-          ? (typeof feederNode?.stage_local === 'number' ? `${feederNode.stage_local.toFixed(2)} ${feederNode.unit || feederReg?.stage_unit || 'm'}` : `${(feederReg?.fallback_stage_local_m ?? 0).toFixed(2)} ${feederReg?.stage_unit || 'm'}`)
-          : (typeof feederNode?.stage_mAOD === 'number' ? `${feederNode.stage_mAOD.toFixed(2)}m AOD` : (typeof feederReg?.fallback_stage_mAOD === 'number' ? `${feederReg.fallback_stage_mAOD.toFixed(2)}m AOD` : '--'));
-        const relBadgeHtml = feederIsRel
-          ? `<span class="gauge-rel-badge" title="Local datum only — sea-level height (mAOD) is not published">REL • No mAOD</span>`
-          : '';
-        return `
-          <div class="tributary-step-card">
-            <div class="tributary-step-info">
-              <span class="tributary-step-name">${escapeHTML(meta.name)} <code style="color:#64748b; font-size:0.75rem;">(${escapeHTML(stId)})</code> ${relBadgeHtml}</span>
-              <span class="tributary-step-role">${escapeHTML(meta.role)} • ${escapeHTML(meta.loc)} • <strong>${escapeHTML(feederStageStr)}</strong></span>
-            </div>
-            <div class="tributary-step-actions">
-              <button type="button" class="tributary-step-inspect-btn" data-inspect-node="${escapeAttr(stId)}" title="Inspect ${escapeAttr(meta.name)} on topology map" aria-label="Inspect ${escapeAttr(meta.name)} on topology map">Inspect</button>
-              <a href="https://environment.data.gov.uk/flood-monitoring/id/stations/${escapeAttr(stId)}.html" target="_blank" rel="noopener noreferrer" class="tributary-step-link" title="View EA official telemetry for ${escapeAttr(meta.name)}">
-                EA ↗
-              </a>
-            </div>
-          </div>
-        `;
-      }).join('');
+      tribStepperEl.innerHTML = renderTributaryChainHtml(node, topologyData);
     } else {
       tribChainEl.classList.add('hidden');
     }
   }
 
   // Correlated Upland TBR Hyetograph (Stacked Above River Stage Hydrograph) [Issue #67]
+  // Suppressed in replay mode to guarantee zero live TBR leakage (AMEND-H2)
   const hyetoSection = document.getElementById('node-hyetograph-section');
   const hyetoBadge = document.getElementById('node-hyetograph-badge');
   const hyetoSummary = document.getElementById('node-hyetograph-summary');
   const hyetoBox = document.getElementById('node-hyetograph-box');
   const hyetoProv = document.getElementById('node-hyetograph-provenance');
   if (hyetoSection && hyetoBox) {
-    const correlated = resolveCorrelatedUplandTbr(node.id, rainfallData);
+    const correlated = isReplay ? null : resolveCorrelatedUplandTbr(node.id, rainfallData);
     if (correlated && correlated.station) {
       const tbr = correlated.station;
       const peerSuffix = correlated.peerCount > 0 ? ` (+${correlated.peerCount} gauge)` : '';
@@ -2292,10 +2633,10 @@ function inspectNode(nodeId, restoreFocus = false) {
     }
   }
 
-  const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
+  const ti = isReplay ? null : (statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null);
   const tideOutlookSection = document.getElementById('node-tide-outlook-section');
   if (tideOutlookSection) {
-    if (isDunballTidalNode) {
+    if (isDunballTidalNode && !isReplay) {
       const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
       tideOutlookSection.innerHTML = renderTideOutlookPanel(ti, { mode: 'inspector', isMobile });
       tideOutlookSection.classList.remove('hidden');
@@ -2307,10 +2648,15 @@ function inspectNode(nodeId, restoreFocus = false) {
 
   const titleRow = document.querySelector('.inspector-sparkline-section .sparkline-title-row');
   if (titleRow) {
+    const chartRangePrefix = activeRangeLabel === '24h' ? '24h' : escapeHTML(activeRangeLabel);
     if (isDunballTidalNode) {
-      titleRow.innerHTML = '<span>24h Level Chart — Sea Tide (52163) &amp; Inland KSD (E9094)</span><span class="sparkline-legend-tag">Shaded = Closed by Tide</span>';
+      titleRow.innerHTML = activeRangeLabel === '24h'
+        ? '<span>24h Level Chart — Sea Tide (52163) &amp; Inland KSD (E9094)</span><span class="sparkline-legend-tag">Shaded = Closed by Tide</span>'
+        : `<span>${chartRangePrefix} Level Chart — Sea Tide (52163) &amp; Inland KSD (E9094)</span><span class="sparkline-legend-tag">Shaded = Closed by Tide</span>`;
     } else {
-      titleRow.innerHTML = `<span>24h Stage Hydrograph Trend</span><span class="sparkline-station-badge" id="node-sparkline-badge">Gauge ${escapeHTML(node.id)}</span>`;
+      titleRow.innerHTML = activeRangeLabel === '24h'
+        ? `<span>24h Stage Hydrograph Trend</span><span class="sparkline-station-badge" id="node-sparkline-badge">Gauge ${escapeHTML(node.id)}</span>`
+        : `<span>${chartRangePrefix} Stage Hydrograph Trend</span><span class="sparkline-station-badge" id="node-sparkline-badge">Gauge ${escapeHTML(node.id)}</span>`;
     }
   } else if (sparklineBadge) {
     sparklineBadge.innerText = `Gauge ${node.id}`;
@@ -2320,6 +2666,7 @@ function inspectNode(nodeId, restoreFocus = false) {
   if (sparklineBox) {
     const isSpillway = node.node_type === 'spillway';
     const crestForSparkline = isSpillway ? (node.crest_elevation_mAOD || null) : null;
+    const effectiveCrestForSparkline = isSpillway ? (resolvedCrestHeight || crestForSparkline) : null;
 
     const historyMeasures = historyData?.measures || {};
     const statusMeasures = statusData?.measures || {};
@@ -2331,24 +2678,41 @@ function inspectNode(nodeId, restoreFocus = false) {
       const inlandKey = Object.keys(historyMeasures).find(k => k.startsWith('E9094-')) ||
                         Object.keys(statusMeasures).find(k => k.startsWith('E9094-')) ||
                         'E9094-level-stage-i-15_min-mAOD';
-      const seaRaw = historyMeasures[seaKey] || statusMeasures[seaKey] || [];
-      const inlandRaw = historyMeasures[inlandKey] || statusMeasures[inlandKey] || [];
+      const seaRaw = isCustomHistory
+        ? (historyMeasures[seaKey] || [])
+        : (historyMeasures[seaKey] || statusMeasures[seaKey] || []);
+      const inlandRaw = isCustomHistory
+        ? (historyMeasures[inlandKey] || [])
+        : (historyMeasures[inlandKey] || statusMeasures[inlandKey] || []);
       const toDualSeries = (arr) => (Array.isArray(arr) ? arr : [])
-        .filter(r => r && typeof r.value === 'number' && Number.isFinite(r.value))
-        .slice(0, 96)
+        .filter(r => r && (r.value === null || (typeof r.value === 'number' && Number.isFinite(r.value))))
         .map(r => ({ value: r.value, time: r.dateTime || '' }))
         .reverse();
       const seaSeries = toDualSeries(seaRaw);
       const inlandSeries = toDualSeries(inlandRaw);
       const seaNode = topologyData?.nodes?.find(n => n.id === '52163');
       const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
-      const seaFallback = STATION_REGISTRY['52163']?.fallback_stage_mAOD ?? 0.84;
-      const inlandFallback = STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62;
+      const seaFallback = isReplay ? null : (STATION_REGISTRY['52163']?.fallback_stage_mAOD ?? 0.84);
+      const inlandFallback = isReplay ? null : (STATION_REGISTRY.E9094?.fallback_stage_mAOD ?? 2.62);
       const seaVal = node.id === '52163' ? stage : (seaNode?.stage_mAOD ?? seaFallback);
       const inlandVal = node.id === 'E9094' ? stage : (inlandNode?.stage_mAOD ?? inlandFallback);
       const dualLocked = ti?.dunball_tide_lock
         ? (ti.dunball_tide_lock.status === 'TIDE_LOCKED')
         : (typeof seaVal === 'number' && typeof inlandVal === 'number' ? seaVal >= inlandVal : node.status === 'SLACK_RESTRICTED');
+
+      const tmCamIds = resolveTimeMachineCameraIds(node.id);
+      const handleChartPointClick = tmCamIds.length > 0
+        ? (pt) => {
+            const targetIso = pt?.timestamp || effectiveEndIso;
+            openCameraTimeMachine({
+              stationId: node.id,
+              cameraIds: tmCamIds,
+              timestampIso: targetIso,
+              stageReadings: buildReplayStageReadingsForCamera(topologyData, node.id, targetIso),
+              stationLabel: node.name
+            }, pt?.wrapper || sparklineBox);
+          }
+        : undefined;
 
       sparklineBox.innerHTML = renderDualSparkline(seaSeries, inlandSeries, dualLocked, {
         secondaryName: 'Sea',
@@ -2356,22 +2720,42 @@ function inspectNode(nodeId, restoreFocus = false) {
         secondaryColor: '#0284c7',
         primaryColor: '#34d399',
         showTideLock: true,
-        currentRange: '24h',
-        statusPill: dualLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge',
+        currentRange: currentActiveRange,
+        statusPill: (isNoData || typeof seaVal !== 'number' || typeof inlandVal !== 'number')
+          ? '⚪ No reading at timestamp'
+          : (dualLocked ? '🔒 Closed by Tide' : '✓ Gravity Discharge'),
         streamLabel: `<span class="sparkline-legend-item"><span class="stream-dot" style="background:#34d399; color:#34d399"></span><span class="sparkline-title">Inland KSD (E9094)</span></span> <span style="color:#64748b; font-size:0.65rem;">vs</span> <span class="sparkline-legend-item"><span class="stream-dot" style="background:#0284c7; color:#0284c7"></span><span class="sparkline-title">Sea Tide (52163)</span></span>`
       });
-      bindSparklineEvents(sparklineBox, { refreshController });
+      bindSparklineEvents(sparklineBox, { refreshController, onPointClick: handleChartPointClick });
     } else {
     const measureKey = Object.keys(historyMeasures).find(k => k.startsWith(`${node.id}-`)) ||
                        Object.keys(statusMeasures).find(k => k.startsWith(`${node.id}-`)) ||
                        `${node.id}-level-stage-i-15_min-mAOD`;
-    const readings = historyMeasures[measureKey] || statusMeasures[measureKey] || [];
+    const readings = isCustomHistory
+      ? (historyMeasures[measureKey] || [])
+      : (historyMeasures[measureKey] || statusMeasures[measureKey] || []);
 
     const sparklineColor = vis.sparklineColor || vis.stroke;
-    const sparklineUnitOpts = isUncalibratedRel ? { unit: localUnit } : {};
-    if (readings.length > 0) {
-      sparklineBox.innerHTML = renderInspectorSparkline(readings, sparklineColor, crestForSparkline, isRelativeGauge, sparklineUnitOpts);
-      bindInspectorSparklineEvents(sparklineBox, { refreshController });
+    const sparklineUnitOpts = {
+      ...(isUncalibratedRel ? { unit: localUnit } : {}),
+      rangeLabel: activeRangeLabel
+    };
+    const tmCamIds = resolveTimeMachineCameraIds(node.id);
+    const handleInspectorChartClick = tmCamIds.length > 0
+      ? (pt) => {
+          const targetIso = pt?.timestamp || effectiveEndIso;
+          openCameraTimeMachine({
+            stationId: node.id,
+            cameraIds: tmCamIds,
+            timestampIso: targetIso,
+            stageReadings: buildReplayStageReadingsForCamera(topologyData, node.id, targetIso),
+            stationLabel: node.name
+          }, pt?.wrapper || sparklineBox);
+        }
+      : undefined;
+    if (readings.length > 0 || isCustomHistory || isReplay) {
+      sparklineBox.innerHTML = renderInspectorSparkline(readings, sparklineColor, effectiveCrestForSparkline, isRelativeGauge, sparklineUnitOpts);
+      bindInspectorSparklineEvents(sparklineBox, { refreshController, onPointClick: handleInspectorChartClick });
     } else {
       sparklineBox.innerHTML = `<div style="padding:1rem; text-align:center; color:#38bdf8; font-size:0.8rem;">📡 Fetching live 24h EA telemetry hydrograph...</div>`;
       const candidateKeys = [
@@ -2414,7 +2798,9 @@ function inspectNode(nodeId, restoreFocus = false) {
   }
 
   if (narrative) {
-    if (isDunballTidalNode) {
+    if (isNoData) {
+      narrative.innerHTML = 'No reading recorded at this replay time. Missing telemetry is never estimated or backfilled from calm baselines.';
+    } else if (isDunballTidalNode) {
       const seaNode = topologyData?.nodes?.find(n => n.id === '52163');
       const inlandNode = topologyData?.nodes?.find(n => n.id === 'E9094');
       const seaVal = node.id === '52163' ? stage : (typeof node.sea_stage_mAOD === 'number' ? node.sea_stage_mAOD : (seaNode?.stage_mAOD ?? null));
@@ -2425,9 +2811,11 @@ function inspectNode(nodeId, restoreFocus = false) {
         : (typeof seaVal === 'number' && typeof inlandVal === 'number' ? seaVal >= inlandVal : node.status === 'SLACK_RESTRICTED');
       const seaStr = typeof seaVal === 'number' ? `${seaVal.toFixed(2)} mAOD` : '--';
       const inlandStr = typeof inlandVal === 'number' ? `${inlandVal.toFixed(2)} mAOD` : '--';
-      let summaryText = isTideLocked
-        ? `Sea level at Dunball (${seaStr}) is higher than the inland ${renderJargonTerm('KSD')} (${inlandStr}), holding the one-way outfall doors shut.`
-        : `Inland ${renderJargonTerm('KSD')} stage (${inlandStr}) sits ${typeof seaVal === 'number' && typeof inlandVal === 'number' ? (inlandVal - seaVal).toFixed(2) : '--'} m above sea level (${seaStr}), allowing gravity discharge through the Dunball outfall doors until the next incoming tide.`;
+      let summaryText = (typeof seaVal !== 'number' || typeof inlandVal !== 'number')
+        ? 'No reading recorded at this replay time for Dunball Sea / Inland KSD comparison.'
+        : (isTideLocked
+          ? `Sea level at Dunball (${seaStr}) is higher than the inland ${renderJargonTerm('KSD')} (${inlandStr}), holding the one-way outfall doors shut.`
+          : `Inland ${renderJargonTerm('KSD')} stage (${inlandStr}) sits ${(inlandVal - seaVal).toFixed(2)} m above sea level (${seaStr}), allowing gravity discharge through the Dunball outfall doors until the next incoming tide.`);
       if (lockState?.compound_overtopping_setup?.watch_active) {
         const lock48h = lockState.budget?.total_lock_48h;
         const lock48hStr = typeof lock48h === 'number' ? ` (≈ ${lock48h.toFixed(1)} h over the next 48 h)` : '';
@@ -2436,12 +2824,15 @@ function inspectNode(nodeId, restoreFocus = false) {
       narrative.innerHTML = summaryText;
     } else {
       const nodeExtendedFlatlineHours = topologyData?.station_flatline_hours?.[node.id] ?? statusData?.station_flatline_hours?.[node.id];
-      const nodeFreshness = Array.isArray(readings) && readings.length > 0
-        ? evaluateStationFreshness(readings, { stationId: node.id, extendedFlatlineHours: nodeExtendedFlatlineHours })
-        : (node.telemetry_source === 'cached_fallback' ? { isOffline: true, isStale: true, isFlatlined: false } : null);
+      const nodeFreshness = isReplay
+        ? null
+        : (Array.isArray(readings) && readings.length > 0
+          ? evaluateStationFreshness(readings, { stationId: node.id, extendedFlatlineHours: nodeExtendedFlatlineHours })
+          : (node.telemetry_source === 'cached_fallback' ? { isOffline: true, isStale: true, isFlatlined: false } : null));
       narrative.innerHTML = getInspectorNarrative(node, stage, crest, {
         freshness: nodeFreshness,
-        trajectory: nodeTrajectory
+        trajectory: nodeTrajectory,
+        seasonalRegime: regime
       });
     }
     narrative.className = `inspector-narrative status-border-${node.status.toLowerCase().replace('_', '-')}`;
@@ -2461,121 +2852,15 @@ function inspectNode(nodeId, restoreFocus = false) {
       if (summaryEl) summaryEl.textContent = 'Upstream Context (Prior 24–72h)';
       if (bodyEl) bodyEl.innerHTML = '<p class="upstream-context-status">Expand to load prior 24–72h upstream observations.</p>';
     }
-    upstreamCtxEl.classList.toggle('hidden', !trailStationId);
+    upstreamCtxEl.classList.toggle('hidden', isReplay || !trailStationId);
   }
 
   // Populate Hydraulic Thresholds & Provenance Breakdown
   const provList = document.getElementById('node-provenance-list');
   if (provList) {
-    const provItems = [];
-    const prov = node.provenance || STATION_REGISTRY[node.id]?.provenance || {};
+    const provItems = buildInspectorProvenanceItems(node, { isPolder, isUncalibratedRel, alertLocal, localUnit, datum });
 
-    if (node.crest_elevation_mAOD !== undefined && node.crest_elevation_mAOD !== null) {
-      const crestProv = prov.crest || { tier: 1, label: 'Surveyed Crest', authority: 'EA Asset Survey (ODN)' };
-      provItems.push({
-        label: isPolder ? 'Spillway Capacity Crest' : 'Engineered Crest',
-        value: `${Number(node.crest_elevation_mAOD).toFixed(2)}m AOD`,
-        tier: crestProv.tier,
-        tierLabel: crestProv.label,
-        authority: crestProv.authority,
-        icon: '📐'
-      });
-    }
-
-    if (node.sill_elevation_mAOD !== undefined && node.sill_elevation_mAOD !== null) {
-      const sillProv = prov.sill || { tier: 1, label: 'Surveyed Sill', authority: 'EA Intake Sill Survey' };
-      provItems.push({
-        label: 'Concrete Intake Sill',
-        value: `${Number(node.sill_elevation_mAOD).toFixed(2)}m AOD`,
-        tier: sillProv.tier,
-        tierLabel: sillProv.label,
-        authority: sillProv.authority,
-        icon: '📐'
-      });
-    }
-
-    if (isUncalibratedRel) {
-      if (alertLocal !== null) {
-        const alertProv = prov.alert || { tier: 2, label: 'EA Local Alert', authority: 'GOV.UK Local Alert Threshold' };
-        provItems.push({
-          label: 'EA Alert Level (Local)',
-          value: `${Number(alertLocal).toFixed(2)} ${localUnit}`,
-          tier: alertProv.tier,
-          tierLabel: alertProv.label,
-          authority: alertProv.authority,
-          icon: '📋'
-        });
-      }
-      const datumProv = prov.datum || { tier: 3, label: 'Local Zero Only', authority: 'EA stageScale.datum = 0 (UNSURVEYED)' };
-      provItems.push({
-        label: 'Ordnance Datum (mAOD)',
-        value: 'Unsurveyed (Local Zero Only)',
-        tier: datumProv.tier,
-        tierLabel: datumProv.label,
-        authority: datumProv.authority,
-        icon: '⚠️'
-      });
-    } else if (node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
-      const alertProv = prov.alert || { tier: 3, label: 'EA Typical High', authority: 'EA stageScale.typicalRangeHigh' };
-      provItems.push({
-        label: 'Typical High Range',
-        value: `${Number(node.alert_level_mAOD).toFixed(2)}m AOD`,
-        tier: alertProv.tier,
-        tierLabel: alertProv.label,
-        authority: alertProv.authority,
-        icon: alertProv.tier === 2 ? '📋' : (alertProv.tier === 1 ? '📐' : '📊')
-      });
-    }
-
-    if (datum !== undefined && datum !== null) {
-      const datumProv = prov.datum || { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (ODN)' };
-      provItems.push({
-        label: 'Surveyed Datum (ODN)',
-        value: `+${Number(datum).toFixed(2)}m AOD`,
-        tier: datumProv.tier,
-        tierLabel: datumProv.label,
-        authority: datumProv.authority,
-        icon: '📐'
-      });
-    }
-
-    if (prov.operational) {
-      provItems.push({
-        label: 'Operational Trigger Plan',
-        value: isPolder ? 'Mobile Pumps Trigger' : 'Operating Rules',
-        tier: prov.operational.tier,
-        tierLabel: prov.operational.label,
-        authority: prov.operational.authority,
-        icon: '📋'
-      });
-    }
-
-    if (prov.near_crest) {
-      provItems.push({
-        label: 'Near-Crest Pre-Warning',
-        value: '15cm Buffer',
-        tier: prov.near_crest.tier,
-        tierLabel: prov.near_crest.label,
-        authority: prov.near_crest.authority,
-        icon: '⚙️'
-      });
-    }
-
-    provList.innerHTML = provItems.map(item => `
-      <div class="provenance-item">
-        <div class="provenance-item-meta">
-          <span class="provenance-item-label">${escapeHTML(item.label)}:</span>
-          <code class="provenance-item-val">${escapeHTML(item.value)}</code>
-        </div>
-        <span class="prov-pill prov-tier-${item.tier}" 
-              title="Tier ${item.tier} (${escapeAttr(item.tierLabel)}): ${escapeAttr(item.authority)}"
-              tabindex="0"
-              role="note"
-              aria-label="Provenance: Tier ${item.tier} ${escapeAttr(item.tierLabel)} - ${escapeAttr(item.authority)}">
-          ${item.icon} ${escapeHTML(item.tierLabel)}
-        </span>
-      </div>
-    `).join('');
+    provList.innerHTML = renderProvenanceListHtml(provItems);
   }
 
   const provSection = document.getElementById('node-provenance-section');
@@ -2591,10 +2876,7 @@ function inspectNode(nodeId, restoreFocus = false) {
       adv.id = 'node-integrity-advisory';
       adv.className = 'sensor-integrity-advisory';
       adv.setAttribute('role', 'status');
-      adv.innerHTML = `
-        <div class="sensor-integrity-advisory-title">⚠️ ${escapeHTML(anomaly.headline)}</div>
-        <p class="sensor-integrity-advisory-body">${escapeHTML(anomaly.message)}</p>
-      `;
+      adv.innerHTML = renderIntegrityAdvisoryHtml(anomaly);
       provSection.prepend(adv);
     }
 
@@ -2608,167 +2890,62 @@ function inspectNode(nodeId, restoreFocus = false) {
         const sowyBox = document.createElement('div');
         sowyBox.id = 'node-sowy-corroboration';
         sowyBox.className = 'all-time-peak-card';
-        const parts = [];
-        if (sc && sc.is_fresh && typeof sc.ea_gauged_value === 'number') {
-          const flowTone = sc.is_corroborating_diversion ? '#38bdf8' : '#cbd5e1';
-          parts.push(`
-            <div class="all-time-peak-label">SOWY FLOW · ALLER DROVE BRIDGE (EA 520618)</div>
-            <div class="all-time-peak-val"><span style="color:${flowTone};">${sc.ea_gauged_value.toFixed(1)} m³/s</span> <small style="color:#94a3b8; font-weight:400;">3.8 km downstream · ${escapeHTML(sc.quality || 'Unchecked')}</small></div>
-          `);
-        }
-        if (upRef && node.id === '52233') {
-          parts.push(`
-            <div class="all-time-peak-label" style="margin-top:0.45rem;">1 KM UPSTREAM REFERENCE (LANGPORT GREAT BOW · 52230)</div>
-            <div class="all-time-peak-sub">${upRef.stage_mAOD.toFixed(2)} mAOD</div>
-          `);
-        }
-        sowyBox.innerHTML = parts.join('');
+        sowyBox.innerHTML = renderSowyCorroborationHtml(node.id, sc, upRef);
         provSection.appendChild(sowyBox);
       }
     }
 
     // #112 All-Time Recorded Peak (EA stageScale.maxOnRecord)
-    const hasPeak = (typeof node.max_on_record_mAOD === 'number' || typeof node.max_on_record_local_m === 'number') && node.max_on_record_at;
-    if (hasPeak) {
+    const peakHtml = renderAllTimePeakHtml(node);
+    if (peakHtml) {
       const peakCard = document.createElement('div');
       peakCard.id = 'node-all-time-peak';
       peakCard.className = 'all-time-peak-card';
-      const isMaodPeak = typeof node.max_on_record_mAOD === 'number';
-      const peakValText = isMaodPeak
-        ? `${node.max_on_record_mAOD.toFixed(2)} mAOD`
-        : `${node.max_on_record_local_m.toFixed(2)} m (local depth)`;
-      const peakDt = new Date(node.max_on_record_at);
-      const peakDateText = Number.isFinite(peakDt.getTime())
-        ? peakDt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-        : String(node.max_on_record_at).slice(0, 10);
-      const marginLine = (isMaodPeak && typeof node.stage_mAOD === 'number')
-        ? (node.max_on_record_mAOD >= node.stage_mAOD
-          ? `Currently ${(node.max_on_record_mAOD - node.stage_mAOD).toFixed(2)}m below highest recorded level (EA OGL v3.0)`
-          : `Currently ${(node.stage_mAOD - node.max_on_record_mAOD).toFixed(2)}m above prior EA record`)
-        : 'EA OGL v3.0 · stageScale.maxOnRecord';
-      peakCard.innerHTML = `
-        <div class="all-time-peak-label">ALL-TIME RECORDED PEAK (EA)</div>
-        <div class="all-time-peak-val">${escapeHTML(peakValText)} <small style="color:#94a3b8; font-weight:400;">· ${escapeHTML(peakDateText)}</small></div>
-        <div class="all-time-peak-sub">${escapeHTML(marginLine)}</div>
-      `;
+      peakCard.innerHTML = peakHtml;
       provSection.appendChild(peakCard);
     }
   }
-  if (provSection && isDunballTidalNode) {
-    const isFailover = ti?.coastal_nowcast?.reference?.mode === 'FAILOVER';
-    const refText = isFailover
-      ? 'Ilfracombe (E72439) — backup gauge active while Hinkley Point (52106) is not updating.'
-      : 'Hinkley Point (52106).';
+  if (provSection && isDunballTidalNode && !isReplay) {
     const dunballProv = document.createElement('div');
     dunballProv.id = 'node-dunball-provenance';
     dunballProv.className = 'dunball-provenance-note';
-    dunballProv.innerHTML = `
-      <p class="dunball-prov-ref"><strong>Coast reference gauge in use:</strong> ${escapeHTML(refText)}</p>
-      <p>Tide predictions are built from 5 years of Bristol Channel tide records; door timings were checked against a year of local Dunball readings (usually within ±18–24 min in summer, or up to ~1 hour in winter when drain levels change fast).</p>
-      <p class="dunball-prov-attr">Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0).</p>
-      <p class="dunball-prov-attr">Tidal reference constants derived from UK National Tide Gauge Network (EA / NTSLF / BODC) data (OGL v3.0).</p>
-    `;
+    dunballProv.innerHTML = renderDunballProvenanceHtml(ti);
     provSection.appendChild(dunballProv);
   }
 
   const footerLinks = document.getElementById('node-footer-links');
   if (footerLinks) {
-    const mainGovUkUrl = node.govuk_link || node.ea_link || `https://environment.data.gov.uk/flood-monitoring/id/stations/${node.id}.html`;
-    const mainGovUkText = node.govuk_link ? '📊 View GOV.UK Gauge Page ↗' : '📡 View EA Open Telemetry API ↗';
-    
-    const cardTargetId = getDashboardCardIdForNode(node.id);
-    const dashboardCardBtn = `
-      <a href="index.html#card-${cardTargetId}" class="ext-link-btn" id="btn-view-dashboard-card" title="View Full Dashboard Card for ${escapeAttr(node.name)}">
-        📊 View Full Dashboard Card ↗
-      </a>
-    `;
+    footerLinks.innerHTML = renderInspectorFooterLinksHtml(node, {
+      cardTargetId: getDashboardCardIdForNode(node.id),
+      statusData: isReplay ? null : statusData,
+      eventsData,
+      activeRange: currentActiveRange,
+      customRange: currentCustomRange
+    });
 
-    const NODE_CAM_MAP = {
-      '52118': 'hookbridge',
-      '52127': 'currymoor',
-      'currymoor_ps': 'currymoor',
-      '52159': 'saltmoor',
-      'saltmoor_ps': 'saltmoor',
-      '52233': 'monksleaze',
-      '52234': 'monksleaze',
-      '52157': 'beerwall',
-      '52163': 'dunball',
-      'E9094': 'dunball'
-    };
-    const camSite = NODE_CAM_MAP[node.id];
-    const camGuideHtml = camSite ? `
-      <button type="button" class="ext-link-btn camera-guide-trigger" data-camera-guide="${camSite}" title="Open Layperson Camera Guide">🧭 Camera Guide</button>
-    ` : '';
-
-    const NODE_ASSET_CANDIDATES = {
-      '52118': ['hookbridge', 'curry_moor', 'stanmoor'],
-      '52127': ['curry_moor', 'stanmoor', 'cuts_road', 'new_road_curry'],
-      '52158': ['baltmoor_wall', 'a361_burrowbridge', 'stan_moor_road', 'west_sedgemoor'],
-      '52159': ['northmoor', 'westonzoyland', 'moorland_new_cut_road'],
-      '52157': ['beer_wall', 'beer_wall_a372', 'westonzoyland'],
-      '52163': ['dunball_outfall'],
-      'E9094': ['dunball_outfall'],
-      '52233': ['monks_leaze_clyse', 'allermoor_spillway', 'west_sedgemoor'],
-      '52234': ['monks_leaze_clyse', 'allermoor_spillway'],
-      '52120': ['wet_moor', 'muchelney_access', 'bicknells_bridge_access'],
-      '52153': ['wet_moor']
-    };
-    const candidateAssets = NODE_ASSET_CANDIDATES[node.id] || [];
-    const allKnownEvents = [...(statusData?.active_events || []), ...(eventsData || [])];
-    const correlatedEvidenceEvent = allKnownEvents.find(ev => ev && ev.camera_evidence && candidateAssets.includes(ev.asset_id)) || null;
-    const evCe = correlatedEvidenceEvent?.camera_evidence || null;
-    const evSeqCount = Array.isArray(evCe?.sequence_frames) ? evCe.sequence_frames.length : 0;
-    const evIsNight = Boolean(evCe && evCe.fallback_mode === 'NIGHT_TELEMETRY' && evSeqCount === 0);
-    const visualEvidenceBtnHtml = (correlatedEvidenceEvent && evCe) ? `
-      <button type="button"
-              class="ext-link-btn visual-evidence-btn ${evIsNight ? 'visual-evidence-btn-night' : ''} visual-evidence-trigger"
-              data-visual-evidence-event-id="${escapeAttr(String(correlatedEvidenceEvent.id || ''))}"
-              data-visual-evidence-asset="${escapeAttr(correlatedEvidenceEvent.asset_id || '')}"
-              title="${evIsNight ? 'Inspect Night Telemetry Verification' : 'Inspect Archived Event Keyframes & Transition Sequence'}">
-        <span aria-hidden="true">${evIsNight ? '🌙' : '📷'}</span> ${evIsNight ? 'Night Telemetry' : `Visual Evidence${evSeqCount > 1 ? ` (${evSeqCount})` : ''}`}
-      </button>
-    ` : '';
-
-    const cameraHtml = node.id === '52233' ? `
-      <a href="https://thecfh.org/parretttonewsom.php#monksleaze" target="_blank" rel="noopener noreferrer" class="ext-link-btn" style="border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" title="View Monk's Leaze Clyse Spillway Crest &amp; Intake Camera at thecfh.org">📷 Spillway Crest &amp; Intake Camera ↗</a>
-    ` : (node.id === '52157' ? `
-      <a href="https://thecfh.org/parretttonewsom.php#Beerwall" target="_blank" rel="noopener noreferrer" class="ext-link-btn" style="border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" title="View Beer Wall Box Culverts &amp; Beazeley Spillway Camera at thecfh.org">📷 Beer Wall Culverts &amp; Beazeley Camera ↗</a>
-    ` : '');
-
-    const csvDownloadHtml = `
-      <a href="/api/history?format=csv&amp;station_id=${encodeURIComponent(node.id)}&amp;range=30d" download class="ext-link-btn csv-download-btn" id="node-csv-download" title="Download 30-day stage telemetry as CSV (EA OGL v3.0)">⬇ Download CSV (30d)</a>
-    `;
-
-    footerLinks.innerHTML = `
-      ${visualEvidenceBtnHtml}
-      ${dashboardCardBtn}
-      ${cameraHtml}
-      ${camGuideHtml}
-      ${csvDownloadHtml}
-      <a href="${escapeAttr(mainGovUkUrl)}" target="_blank" rel="noopener noreferrer" class="ext-link-btn" id="node-govuk-link">${escapeHTML(mainGovUkText)}</a>
-    `;
-
-    // Staff gauge camera cross-check (Issue #54)
-    // An already-opened panel for the same node (frame loaded or loading) is kept across
-    // refreshes so it is not torn down and re-fetched; only its age caption is refreshed.
+    // Staff gauge camera cross-check (Issue #54) — suppressed in replay mode (AMEND-H2)
     const existingPanel = document.getElementById('node-staff-gauge-camera');
-    const keepOpenPanel = Boolean(
-      existingPanel &&
-      existingPanel.dataset?.nodeId === String(node.id) &&
-      existingPanel._staffGaugeEntry &&
-      !existingPanel.querySelector('.staff-gauge-load')
-    );
-    if (keepOpenPanel) {
-      const body = existingPanel.querySelector('.staff-gauge-body');
-      if (body && body.querySelector('img.staff-gauge-frame')) {
-        loadFrame(existingPanel._staffGaugeEntry, body, { silent: true });
-      }
-    } else {
+    if (isReplay) {
       existingPanel?.remove();
-      const staffGaugePanel = buildStaffGaugePanel(node, readings, {
-        extendedFlatlineHours: topologyData?.station_flatline_hours?.[node.id] ?? statusData?.station_flatline_hours?.[node.id]
-      });
-      if (staffGaugePanel) footerLinks.insertAdjacentElement('beforebegin', staffGaugePanel);
+    } else {
+      const keepOpenPanel = Boolean(
+        existingPanel &&
+        existingPanel.dataset?.nodeId === String(node.id) &&
+        existingPanel._staffGaugeEntry &&
+        !existingPanel.querySelector('.staff-gauge-load')
+      );
+      if (keepOpenPanel) {
+        const body = existingPanel.querySelector('.staff-gauge-body');
+        if (body && body.querySelector('img.staff-gauge-frame')) {
+          loadFrame(existingPanel._staffGaugeEntry, body, { silent: true });
+        }
+      } else {
+        existingPanel?.remove();
+        const staffGaugePanel = buildStaffGaugePanel(node, readings, {
+          extendedFlatlineHours: topologyData?.station_flatline_hours?.[node.id] ?? statusData?.station_flatline_hours?.[node.id]
+        });
+        if (staffGaugePanel) footerLinks.insertAdjacentElement('beforebegin', staffGaugePanel);
+      }
     }
   }
 }
@@ -2849,37 +3026,6 @@ export function getInspectorNarrative(node, stage, crest, options = {}) {
   const regime = options.seasonalRegime || getSeasonalRegime();
   const baseflowPhrase = regime.isSummer ? 'steady summer baseflow' : 'steady winter baseflow';
   return `NOMINAL / SECURE: Telemetry is live & active. River stage (${stageStr}) is in ${baseflowPhrase}, well below the warning threshold (${crestStr}).`;
-}
-
-function formatPolderPumpSummary(stage, def, stationName, pumpCount, isSummer) {
-  const leadThresh = isSummer ? def.lead_pump_summer_mAOD : def.lead_pump_winter_mAOD;
-  const dutyThresh = isSummer ? def.duty_pump_summer_mAOD : def.duty_pump_winter_mAOD;
-  const pumpEval = evaluatePumpStatus(
-    stage ?? 0,
-    stationName,
-    pumpCount,
-    leadThresh,
-    dutyThresh,
-    def.mobile_ordered_mAOD,
-    def.mobile_active_mAOD,
-    def.critical_mAOD,
-    isSummer
-  );
-  if (stage !== null) {
-    if (pumpEval.mode === 'CRITICAL_OVERSPILL' || pumpEval.mode === 'EMERGENCY_MOBILE_ACTIVE') {
-      return `⚡ EA MOBILE TRIGGER MET (≥${def.mobile_active_mAOD.toFixed(2)}m, Inferred)`;
-    }
-    if (pumpEval.mode === 'MOBILE_ORDERED') {
-      return `⚠️ EA MOBILE ORDER TRIGGER MET (≥${def.mobile_ordered_mAOD.toFixed(2)}m, Inferred)`;
-    }
-    if (pumpEval.mode === 'FULL_CAPACITY') {
-      return `⚡ ABOVE DUTY TRIGGER (≥${dutyThresh.toFixed(2)}m, Inferred)`;
-    }
-    if (pumpEval.mode === 'PARTIAL_DUTY') {
-      return `⚡ ABOVE LEAD TRIGGER (≥${leadThresh.toFixed(2)}m, Inferred)`;
-    }
-  }
-  return `🟢 Standby (Lead ${leadThresh.toFixed(2)}m, Duty ${dutyThresh.toFixed(2)}m)`;
 }
 
 /**
@@ -3327,273 +3473,6 @@ export function bindInspectorHyetographEvents(container, options = {}) {
   });
 }
 
-function formatWaveClockUK(startIso, endIso) {
-  if (!startIso || !endIso) return null;
-  try {
-    const fmt = new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: 'Europe/London'
-    });
-    const s = new Date(startIso);
-    const e = new Date(endIso);
-    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return null;
-    return `${fmt.format(s)}–${fmt.format(e)}`;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Renders `#node-wave-transit-card` directly inside `#node-stats-grid` below `#node-trajectory-card`
- * (`grid-column: 1 / -1`). Clear text status card + >=44px clickable jump button; zero mini-charts/sparklines.
- */
-export function renderInspectorWaveTransitCard(nodeId, waveLag) {
-  if (!waveLag || typeof waveLag !== 'object') return '';
-
-  let groundLabel = waveLag.regime_selector?.ground_label || 'Baseflow: Unknown';
-  const spines = waveLag.spines || {};
-  const convergence = waveLag.langport_convergence || null;
-  const secondWave = waveLag.second_wave || null;
-  const tideCollision = waveLag.tide_lock_collision || null;
-  const relief = waveLag.relief_on_the_way || null;
-
-  const incomingMap = {
-    '52109': '52108->52109',
-    '52118': '52162->52118',
-    '52119': '52116->52119',
-    '52233': '52119->52233',
-    '52120': '52119->52120'
-  };
-  const outgoingMap = {
-    '52108': '52108->52109',
-    '52162': '52162->52118',
-    '52116': '52116->52119'
-  };
-
-  let variant = 'muted';
-  let titleText = '🌊 Upstream Wave-Lag & Timing';
-  const badges = [];
-  const paragraphs = [];
-  let disclaimerText = null;
-  let jumpTargetId = null;
-  let jumpLabel = null;
-
-  if (nodeId === '52125') {
-    const unsurveyed = waveLag.unsurveyed_stations?.['52125'] || WAVE_LAG_SPINES.unsurveyed_stations['52125'];
-    titleText = '🌊 Upstream Wave-Lag Status (Unsurveyed Reach)';
-    badges.push({ tone: 'slate', text: `${unsurveyed?.status || 'UNSURVEYED_LAG'} (n=0 archive events)` });
-    paragraphs.push(
-      'West Sedgemoor PS River-Side (52125) has zero historical lag events in the 384-day archive and is omitted from archive threat bands. No automated arrival window is published here.'
-    );
-    jumpTargetId = '52233';
-    jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
-  } else if (nodeId === '52163') {
-    titleText = '🌊 Outfall Surge Watch';
-    const tideTransitKey = tideCollision?.collisions?.[0]?.pair_id || tideCollision?.open_ebb_transits?.[0]?.pair_id || '52119->52233';
-    if (spines[tideTransitKey]?.ground_label) groundLabel = spines[tideTransitKey].ground_label;
-    if (tideCollision?.status === 'COLLISION') {
-      variant = 'tide';
-      badges.push({ tone: 'tide', text: tideCollision.label || '🕒 Crest × Tide-Lock Overlap' });
-      const primary = tideCollision.collisions?.[0];
-      const tideClock = primary ? formatWaveClockUK(primary.tide_start_at, primary.tide_end_at) : null;
-      const stormExtraH = Number.isFinite(Number(tideCollision.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
-      const stormNote = tideCollision.storm_tail_widened
-        ? ` (+${stormExtraH.toFixed(1)}h storm-surge buffer included)`
-        : '';
-      paragraphs.push(tideCollision.detail || 'Incoming crest window overlaps Dunball high-tide closure.');
-      if (tideClock) paragraphs.push(`Tide-lock window: ${tideClock} UK${stormNote}.`);
-      disclaimerText = 'Observational timing & astronomical tide window — not a flood forecast.';
-      jumpTargetId = primary?.upstream_id || '52233';
-      jumpLabel = `Inspect Upstream Gauge (${jumpTargetId}) →`;
-    } else if (tideCollision?.status === 'OPEN_EBB') {
-      variant = 'emerald';
-      badges.push({ tone: 'emerald', text: tideCollision.label || '🟢 ARRIVAL ON OPEN EBB' });
-      const stormExtraH = Number.isFinite(Number(tideCollision.storm_tail_extra_h)) ? Number(tideCollision.storm_tail_extra_h) : 2.5;
-      const stormNote = tideCollision.storm_tail_widened
-        ? ` Checked with +${stormExtraH.toFixed(1)}h storm-surge buffer.`
-        : '';
-      paragraphs.push(`${tideCollision.detail || 'Incoming crest window falls between Dunball high-tide closures.'}${stormNote}`);
-      disclaimerText = 'Observational timing & astronomical tide window — not a flood forecast.';
-      jumpTargetId = tideCollision.open_ebb_transits?.[0]?.upstream_id || '52233';
-      jumpLabel = `Inspect Upstream Gauge (${jumpTargetId}) →`;
-    } else {
-      paragraphs.push('No upstream flood crest is currently in transit toward Dunball Sea Outfall.');
-      jumpTargetId = '52233';
-      jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
-    }
-  } else if (incomingMap[nodeId]) {
-    const pairKey = incomingMap[nodeId];
-    const spine = spines[pairKey];
-    if (spine?.ground_label) groundLabel = spine.ground_label;
-    const isTone = spine?.spine_group === 'tone';
-    const spineRelief = isTone ? relief?.by_spine?.tone : relief?.by_spine?.parrett;
-    const spineReload = isTone ? secondWave?.by_spine?.tone : secondWave?.by_spine?.parrett;
-
-    if (spineRelief?.active) {
-      variant = 'emerald';
-      badges.push({ tone: 'emerald', text: isTone ? '🟢 Relief on the Way (River Tone)' : '🟢 Relief on the Way (River Parrett)' });
-    }
-    if (spineReload) {
-      variant = 'amber';
-      badges.push({ tone: 'amber', text: '🔄 Second Wave Reloading Upstream' });
-    }
-    if ((nodeId === '52233' || nodeId === '52120') && convergence?.active) {
-      const convTone = (convergence.high_stage && convergence.arm_count >= 3) ? 'amber' : 'sky';
-      if (variant === 'muted') variant = convTone;
-      badges.push({ tone: convTone, text: convergence.label });
-    }
-    const hasParrettCollision = nodeId === '52233'
-      && tideCollision?.status === 'COLLISION'
-      && Array.isArray(tideCollision.collisions)
-      && tideCollision.collisions.some(c => c && c.pair_id === '52119->52233');
-    if (hasParrettCollision) {
-      badges.push({ tone: 'tide', text: '🕒 Crest × Tide-Lock Overlap' });
-    }
-
-    if (spine?.in_transit) {
-      if (variant === 'muted') variant = 'sky';
-      const upShort = (spine.upstream_name || spine.upstream_id || '').split(/[(/]/)[0].trim();
-      const downShort = (spine.downstream_name || spine.downstream_id || '').split(/[(/]/)[0].trim();
-      titleText = `🌊 Upstream Wave: ${upShort && downShort ? `${upShort} → ${downShort}` : spine.pair_id}`;
-      if (spine.summary_text) paragraphs.push(spine.summary_text);
-      const clock = formatWaveClockUK(spine.arrival_window_start_at, spine.arrival_window_end_at);
-      if (Number.isFinite(spine.eta_hours_low) && Number.isFinite(spine.eta_hours_high)) {
-        if (spine.eta_hours_low <= 0 && spine.eta_hours_high <= 0) {
-          paragraphs.push(clock ? `Typical arrival window recently passed (${clock} UK).` : 'Typical arrival window recently passed.');
-        } else if (spine.eta_hours_low <= 0) {
-          paragraphs.push(`Arriving now — up to ~${spine.eta_hours_high.toFixed(1)}h left${clock ? ` (${clock} UK)` : ''}.`);
-        } else {
-          paragraphs.push(`Typical arrival window: ~${spine.eta_hours_low.toFixed(1)}–${spine.eta_hours_high.toFixed(1)}h${clock ? ` (${clock} UK)` : ''}.`);
-        }
-      } else if (clock) {
-        paragraphs.push(`Typical arrival window: ${clock} UK.`);
-      }
-      if (spine.archive_context?.summary_text) {
-        paragraphs.push(spine.archive_context.summary_text);
-      }
-      if (spine.lag_window?.storage_widening_note) {
-        paragraphs.push(spine.lag_window.storage_widening_note);
-      }
-      disclaimerText = 'Observational timing & archive base-rates — not a flood forecast.';
-    } else if (spine?.upstream_stale) {
-      paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
-    } else if (spine?.bore_gate_suppressed) {
-      const isMinPeakGate = /minimum-peak/i.test(String(spine.bore_gate_reason || ''));
-      paragraphs.push(
-        isMinPeakGate
-          ? 'Minor Bathpool (52162) ripple below typical river range — no flood crest currently in transit toward Hookbridge.'
-          : 'Shallow Hookbridge ripples (< 6.10 mAOD) are filtered unless Bathpool (52162) rises by >= 0.20m.'
-      );
-    } else if (spineRelief?.active) {
-      paragraphs.push(spineRelief.reason || 'All active upstream feeders are cleanly receding while the trunk remains elevated.');
-    } else {
-      const upShort = (spine?.upstream_name || spine?.upstream_id || 'Upstream').split('(')[0].trim();
-      const downShort = (spine?.downstream_name || spine?.downstream_id || 'Downstream').split('(')[0].trim();
-      const reachName = (spine?.upstream_id && spine?.downstream_id)
-        ? `${upShort} (${spine.upstream_id}) → ${downShort} (${spine.downstream_id})`
-        : (spine?.label || pairKey);
-      paragraphs.push(`${upShort} (${spine?.upstream_id || '--'}) is steady — no flood crest currently in transit along ${reachName}.`);
-    }
-
-    if (spine?.upstream_id) {
-      const upShort = (spine.upstream_name || spine.upstream_id).split('(')[0].trim();
-      jumpTargetId = spine.upstream_id;
-      jumpLabel = `Inspect Upstream Feeder (${upShort} ${spine.upstream_id}) →`;
-    }
-  } else if (outgoingMap[nodeId]) {
-    const pairKey = outgoingMap[nodeId];
-    const spine = spines[pairKey];
-    if (spine?.ground_label) groundLabel = spine.ground_label;
-    const gaugeReload = secondWave?.by_gauge?.[nodeId];
-    if (gaugeReload?.reloading) {
-      variant = 'amber';
-      badges.push({ tone: 'amber', text: `🔄 Second Wave Reloading (+${gaugeReload.rise_6h_m.toFixed(2)}m in 6h)` });
-    }
-    if (spine?.in_transit) {
-      if (variant === 'muted') variant = 'sky';
-      if (spine.summary_text) paragraphs.push(spine.summary_text);
-      if (spine.archive_context?.summary_text) paragraphs.push(spine.archive_context.summary_text);
-      disclaimerText = 'Observational timing & archive base-rates — not a flood forecast.';
-    } else if (spine?.upstream_stale) {
-      paragraphs.push(spine.summary_text || 'Upstream gauge is stale (>6h since last reading; crest timing paused).');
-    } else {
-      const downShort = (spine?.downstream_name || spine?.downstream_id || 'downstream').split('(')[0].trim();
-      paragraphs.push(`Monitoring upper feeder crest turnarounds toward ${downShort} (${spine?.downstream_id || pairKey}).`);
-    }
-    if (spine?.downstream_id) {
-      const downShort = (spine.downstream_name || spine.downstream_id).split('(')[0].trim();
-      jumpTargetId = spine.downstream_id;
-      jumpLabel = `Inspect Downstream Trunk (${downShort} ${spine.downstream_id}) →`;
-    }
-  } else if (nodeId === '52153') {
-    titleText = '🌊 Langport Confluence Arm (River Isle)';
-    if (convergence?.active) {
-      const convTone = (convergence.high_stage && convergence.arm_count >= 3) ? 'amber' : 'sky';
-      variant = convTone;
-      badges.push({ tone: convTone, text: convergence.label });
-    }
-    paragraphs.push(
-      'Midelney (52153) participates in multi-arm convergence timing into Langport & Monk\'s Leaze alongside Gaw Bridge (52119) and Huish Episcopi (52120). Standalone 52153 lag timing is not published.'
-    );
-    jumpTargetId = '52233';
-    jumpLabel = "Inspect Downstream Monk's Leaze (52233) →";
-  } else if (nodeId === '52158') {
-    if (spines['52119->52233']?.ground_label) groundLabel = spines['52119->52233'].ground_label;
-    const parrettRelief = relief?.by_spine?.parrett;
-    const parrettReload = secondWave?.by_spine?.parrett;
-    if (parrettRelief?.active) {
-      variant = 'emerald';
-      badges.push({ tone: 'emerald', text: '🟢 Relief on the Way (River Parrett)' });
-    }
-    if (parrettReload) {
-      variant = 'amber';
-      badges.push({ tone: 'amber', text: '🔄 Second Wave Reloading (Upper Parrett)' });
-    }
-    paragraphs.push(
-      parrettRelief?.active
-        ? (parrettRelief.reason || 'Upper Parrett feeders receding while trunk stays elevated.')
-        : 'Baltmoor Wall (52158) levels are governed by downstream tidal & spillway plateaus; monitor upper Parrett timing at Monk\'s Leaze (52233).'
-    );
-    jumpTargetId = '52233';
-    jumpLabel = "Inspect Upstream Monk's Leaze (52233) →";
-  } else {
-    return '';
-  }
-
-  const baseflowText = /high/i.test(groundLabel)
-    ? 'Baseflow: High'
-    : (/low/i.test(groundLabel) ? 'Baseflow: Low' : 'Baseflow: Unknown');
-  const baseflowTooltip = /high/i.test(groundLabel)
-    ? 'Upstream river level at or above seasonal 65th-percentile (P65) baseline'
-    : (/low/i.test(groundLabel)
-      ? 'Upstream river level below seasonal 65th-percentile (P65) baseline'
-      : 'Upstream river baseflow relative to seasonal P65 baseline unavailable');
-  const badgesHtml = badges.map(b =>
-    `<span class="wave-transit-badge wave-transit-badge--${escapeAttr(b.tone)}">${escapeHTML(b.text)}</span>`
-  ).join('');
-  const bodyHtml = [
-    ...paragraphs.map(p => `<p class="wave-transit-summary">${escapeHTML(p)}</p>`),
-    disclaimerText ? `<div class="wave-transit-disclaimer">${escapeHTML(disclaimerText)}</div>` : ''
-  ].join('');
-
-  return `
-    <div class="stat-card wave-transit-stat-card wave-transit--${escapeAttr(variant)}" id="node-wave-transit-card">
-      <div class="wave-transit-header">
-        <span class="stat-title">${escapeHTML(titleText)}</span>
-        <span class="wave-transit-ground" title="${escapeAttr(baseflowTooltip)}">${escapeHTML(baseflowText)}</span>
-      </div>
-      ${badgesHtml ? `<div class="wave-transit-badges">${badgesHtml}</div>` : ''}
-      <div class="wave-transit-body">${bodyHtml}</div>
-      ${jumpTargetId ? `
-        <button type="button" class="wave-transit-jump-btn" data-inspect-node="${escapeAttr(jumpTargetId)}">
-          ${escapeHTML(jumpLabel)}
-        </button>
-      ` : ''}
-    </div>
-  `;
-}
 
 // Auto-boot if in browser context
 if (typeof window !== 'undefined') {
