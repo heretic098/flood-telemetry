@@ -381,7 +381,7 @@ test('Issue #54 Dashboard: on-demand only (no auto-load), click loads frame via 
 });
 
 test('Issue #54 Dashboard CSS: .staff-gauge-load reuses palette and enforces >= 44px touch target', () => {
-  const css = fs.readFileSync(path.resolve('src/css/styles.css'), 'utf8');
+  const css = fs.readFileSync(path.resolve('src/css/base.css'), 'utf8');
   const match = css.match(/\.staff-gauge-load\s*\{[^}]+\}/);
   assert.ok(match, '.staff-gauge-load CSS rule must exist');
   assert.match(match[0], /min-height:\s*44px/);

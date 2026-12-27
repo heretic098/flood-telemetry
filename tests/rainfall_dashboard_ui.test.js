@@ -29,7 +29,8 @@ import { aggregateCatchmentRainfall, PRECIPITATION_PALETTE } from '../src/js/hyd
 const indexHtml = fs.readFileSync(path.resolve('src/index.html'), 'utf8');
 const rainfallHtml = fs.readFileSync(path.resolve('src/rainfall.html'), 'utf8');
 const topologyHtml = fs.readFileSync(path.resolve('src/topology.html'), 'utf8');
-const stylesCss = fs.readFileSync(path.resolve('src/css/styles.css'), 'utf8');
+const stylesCss = fs.readFileSync(path.resolve('src/css/base.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.resolve('src/css/rainfall.css'), 'utf8');
 
 function setupMinimalDom() {
   const elementsById = new Map();
@@ -621,7 +622,7 @@ test('Rainfall gauges drawer uses .is-compact-list container when rendering .is-
     html.includes('rainfall-station-inspector-card is-compact'),
     'Station cards must include is-compact'
   );
-  const css = fs.readFileSync(path.resolve('src/css/styles.css'), 'utf8');
+  const css = fs.readFileSync(path.resolve('src/css/rainfall.css'), 'utf8');
   assert.match(
     css,
     /\.rainfall-station-inspector-card\.is-compact\s+\.rainfall-station-hyetograph-details\[open\]\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1/

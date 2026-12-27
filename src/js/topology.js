@@ -26,6 +26,8 @@ import {
   formatClearanceText,
   evaluateStationFreshness,
   TOPOLOGY_NETWORK_CONFIG,
+  PATCH_PROFILES,
+  buildAreaMappings,
   PRECIPITATION_PALETTE,
   RADAR_RATE_PALETTE,
   classifyRainfallIntensity,
@@ -33,6 +35,7 @@ import {
   RAINGAUGE_PROVENANCE,
   evaluateWaveLag
 } from './hydro_engine.js';
+import topologyCoordinates from './config/topology_coordinates.json' with { type: 'json' };
 
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, initCameraGuideTriggers } from './camera_guide.js';
@@ -114,87 +117,14 @@ const T_MONKS = HYDRO_THRESHOLDS["52233"] || {};
 const T_BEER = HYDRO_THRESHOLDS["52157"] || {};
 const fmtM = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
 
-export const AREA_MAPPINGS = {
-  taunton: {
-    name: 'Taunton',
-    primaryNodeId: '52111',
-    catchment: 'tone',
-    stations: ['52108', '52109', '52111', '52162']
-  },
-  langport: {
-    name: 'Langport',
-    primaryNodeId: '52233',
-    catchment: 'parrett',
-    stations: ['52233', '52234', '52125', '52120', '52153']
-  },
-  burrowbridge: {
-    name: 'Burrowbridge',
-    primaryNodeId: '52158',
-    catchment: 'all',
-    stations: ['52158', '52125', '52118', '52159', '52127']
-  },
-  muchelney: {
-    name: 'Muchelney',
-    primaryNodeId: '52120',
-    catchment: 'tributaries',
-    stations: ['52120', '52153', '52119', '52112']
-  },
-  curry_moor: {
-    name: 'Curry Moor',
-    primaryNodeId: '52118',
-    catchment: 'tone',
-    stations: ['52118', '52127']
-  },
-  bridgwater: {
-    name: 'Bridgwater',
-    primaryNodeId: '52124',
-    catchment: 'parrett',
-    stations: ['52124', '52163', 'E9094']
-  }
-};
+export const AREA_MAPPINGS = buildAreaMappings(PATCH_PROFILES);
 
 let activeAreaFilter = null;
 
-// Node layout mapping for 1160x680 SVG viewBox (Geographically Calibrated Somerset Topology)
-const NODE_COORDINATES = {
-  // Northern Terminus: Dunball Estuary & King's Sedgemoor Drain (Tier 1: y = 70 to 110)
-  '52163': { x: 320, y: 74,  labelPos: 'top' },    // Dunball Tidal Outfall (Parrett Estuary terminus)
-  'E9094': { x: 440, y: 70,  labelPos: 'top' },    // Dunball Inland KSD Outfall (Discharges into Estuary)
-  'E9531': { x: 640, y: 110, labelPos: 'top' },    // Bradney (King's Sedgemoor Drain)
-  '52157': { x: 770, y: 200, labelPos: 'right' },  // Beerwall Upstream (Greylake / Mid-Sowy Relief)
-
-  // Lower Parrett, Bridgwater & Burrowbridge Confluence (Tier 2: y = 170 to 276)
-  '52124': { x: 340, y: 170, labelPos: 'left' },   // West Quay Bridgwater (Tidal Parrett)
-  '52158': { x: 490, y: 230, labelPos: 'top' },    // Baltmoor Wall (Burrowbridge Tone + Parrett Confluence)
-  '52159': { x: 590, y: 200, labelPos: 'right' },  // Northmoor Basin (Embanked Lowland Polder)
-  '52125': { x: 606, y: 276, labelPos: 'right' },  // West Sedgemoor PS (River Parrett river-side)
-
-  // River Tone Catchment (Tier 3: South-West Upland to North-East Lowland Confluence)
-  '52108': { x: 80,  y: 500, labelPos: 'top' },    // Greenham (Upper Tone, Blackdown Hills)
-  '52109': { x: 170, y: 440, labelPos: 'top' },    // Bishops Hull (Mid Tone, West of Taunton)
-  '52111': { x: 260, y: 390, labelPos: 'top' },    // Taunton Market (Urban Tone)
-  '52162': { x: 350, y: 340, labelPos: 'top' },    // Bathpool Outfall (Lower Tone, East of Taunton)
-  '52118': { x: 440, y: 300, labelPos: 'top' },    // Hookbridge Spillway / Currymoor PS (Tone Relief)
-  '52127': { x: 440, y: 415, labelPos: 'bottom' }, // Curry Moor Basin (Lowland Embanked Polder)
-
-  // Upper Parrett Catchment, Confluence Gateways & Upstream Feeders (Tier 4: South & East)
-  '52116': { x: 730, y: 540, labelPos: 'right' },  // Chiselborough (Upper Parrett Upland — right-aligned clear of Dorset Hills badge)
-  '52119': { x: 690, y: 460, labelPos: 'left' },   // Gaw Bridge (Mid Parrett)
-  '52153': { x: 580, y: 415, labelPos: 'left' },   // Midelney (River Isle Gateway, South-West of Langport)
-  '52114': { x: 512, y: 496, labelPos: 'bottom' }, // Ashford Mill (Mid River Isle)
-  '52115': { x: 375, y: 512, labelPos: 'left' },   // Donyatt (Upper River Isle)
-  '52120': { x: 800, y: 420, labelPos: 'right' },  // Huish Episcopi PS (River Yeo Gateway, East of Langport)
-  '52112': { x: 970, y: 445, labelPos: 'bottom' }, // Ilchester (Mid River Yeo)
-  '52113': { x: 1045, y: 360, labelPos: 'top' },   // Weston Bampfylde (River Cam, local datum)
-  '52117': { x: 992, y: 550, labelPos: 'left' },   // Pen Mill (Yeovil, Upper River Yeo, local datum)
-  '52130': { x: 930, y: 625, labelPos: 'left' },   // Chetnole (River Wriggle)
-  '52121': { x: 1075, y: 590, labelPos: 'top' },   // Sherborne Lake (Upper River Yeo)
-  '52233': { x: 680, y: 355, labelPos: 'top' },    // Monk's Leaze Clyse Upstream (Parrett at Langport)
-  '52234': { x: 780, y: 310, labelPos: 'right' }   // Monk's Leaze Clyse Downstream (Sowy Relief Intake)
-};
-
-let currentViewBox = { x: 0, y: 0, w: 1160, h: 680 };
-const DEFAULT_VIEWBOX = { x: 0, y: 0, w: 1160, h: 680 };
+// Node layout mapping loaded from declarative config (src/js/config/topology_coordinates.json) [RULE-SSOT-01]
+const NODE_COORDINATES = topologyCoordinates.nodes;
+const DEFAULT_VIEWBOX = topologyCoordinates.viewBox;
+let currentViewBox = { ...DEFAULT_VIEWBOX };
 let isPanning = false;
 let panStart = { x: 0, y: 0 };
 let isDragMoved = false;

@@ -15,8 +15,11 @@ test('Link Integrity: No file passes 5-digit WISKI station IDs to check-for-floo
     'src/topology.html',
     'src/methodology.html',
     'src/js/app.js',
+    'src/js/modules/dashboard_cards.js',
     'src/js/topology.js',
     'src/js/hydro_engine.js',
+    'src/js/hydro/registry.js',
+    'src/js/hydro/topology_eval.js',
     'src/js/config/topology_network.json',
     'server.js'
   ];
@@ -71,7 +74,8 @@ test('Link Integrity: All DEFAULT_TOPOLOGY_NODES with govuk_link point to valid 
 });
 
 test('Link Integrity: EA Somerset Levels Trigger Point Plan link is current', () => {
-  const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/app.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/app.js'), 'utf8') + '\n' +
+    fs.readFileSync(path.join(ROOT_DIR, 'src/js/modules/dashboard_cards.js'), 'utf8');
   assert.ok(
     !appJs.includes('guidance/somerset-levels-and-moors-reducing-the-risk-of-flooding'),
     'Old 404 guidance URL for Somerset Levels Trigger Point Plan found in app.js'

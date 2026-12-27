@@ -322,5 +322,117 @@
         }
       ]
     }
-  }
+  },
+  "status_rollup": {
+    "tidal_outfall": {
+      "sea_station_id": "52163",
+      "inland_station_id": "E9094",
+      "tidal_intelligence_key": "dunball_tide_lock"
+    },
+    "evaluations": [
+      {
+        "type": "spillway",
+        "name": "Curry Moor System",
+        "river_station_id": "52118",
+        "moor_station_id": "52127",
+        "crest_source": "moors.curry_moor.spillway",
+        "threshold_ref": "HOOKBRIDGE.CREST_MAOD",
+        "fallback_crest_mAOD": 7.45
+      },
+      {
+        "type": "spillway",
+        "name": "Athelney Spillway & Cuts Road",
+        "river_station_id": "52127",
+        "moor_station_id": "52159",
+        "asset_crest_id": "cuts_road",
+        "crest_source": "moors.curry_moor.athelney_spillway",
+        "fallback_crest_mAOD": 7.35
+      },
+      {
+        "type": "spillway",
+        "name": "Northmoor & Saltmoor",
+        "river_station_id": "52158",
+        "moor_station_id": "52159",
+        "crest_source": "moors.northmoor.spillway",
+        "threshold_ref": "BALTMOOR.CREST_MAOD",
+        "fallback_crest_mAOD": 7.80
+      },
+      {
+        "type": "confluence_gateways",
+        "name": "Langport Confluence",
+        "yeo_station_id": "52120",
+        "isle_station_id": "52153",
+        "parrett_station_id": "52233"
+      }
+    ]
+  },
+  "dashboard_cards": [
+    {
+      "id": "card-52118",
+      "archetype": "spillway_polder",
+      "fault_group": "curry_moor",
+      "station_id": "52118",
+      "moor_id": "52127",
+      "moor_key": "curry_moor",
+      "title": "Curry Moor System",
+      "fallback_title": "Curry Moor System",
+      "river_name": "River Tone",
+      "moor_name": "Curry Moor Basin"
+    },
+    {
+      "id": "card-52127",
+      "archetype": "inter_moor_spillway",
+      "fault_group": "curry_moor",
+      "station_id": "52127",
+      "downstream_station_id": "52159",
+      "moor_key": "curry_moor",
+      "title": "Athelney Spillway (Inter-Moor Relief)",
+      "fallback_title": "Athelney Spillway"
+    },
+    {
+      "id": "card-52158",
+      "archetype": "spillway_polder",
+      "fault_group": "northmoor",
+      "station_id": "52158",
+      "moor_id": "52159",
+      "moor_key": "northmoor",
+      "title": "Northmoor & Saltmoor",
+      "fallback_title": "Northmoor & Saltmoor",
+      "river_name": "River Parrett",
+      "moor_name": "Northmoor Main Drain"
+    },
+    {
+      "id": "card-52233",
+      "archetype": "relief_sluice",
+      "fault_group": "sowy_channel",
+      "station_id": "52233",
+      "downstream_station_id": "52234",
+      "moor_key": "sowy_channel",
+      "title": "Sowy Relief Channel",
+      "fallback_title": "Sowy Relief Channel & Sedgemoor Drain"
+    },
+    {
+      "id": "card-52163",
+      "archetype": "tidal_outfall",
+      "fault_group": "dunball_outfall",
+      "station_id": "52163",
+      "inland_station_id": "E9094",
+      "moor_key": "dunball_outfall",
+      "title": "Dunball Sea Outfall",
+      "fallback_title": "Dunball Clyse & Sea Outfall",
+      "fallback_station_id": "E9094"
+    },
+    {
+      "id": "card-52120",
+      "archetype": "confluence_tributaries",
+      "fault_group": "langport_confluence",
+      "station_id": "52120",
+      "secondary_station_id": "52153",
+      "drain_station_id": "52152",
+      "moor_key": "langport_confluence",
+      "title": "Langport Confluence & Tributaries",
+      "fallback_title": "Langport Confluence & Tributaries",
+      "feeder_station_ids": ["52121", "52117", "52112", "52113", "52130", "52115", "52114"]
+    }
+  ]
 }

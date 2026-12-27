@@ -939,9 +939,31 @@ export function createTelemetryService({
     ];
   }
 
+  function getCatchmentConfig(catchmentId = 'somerset') {
+    const cleanId = String(catchmentId || 'somerset').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'somerset';
+    const candidatePath = path.resolve(path.join(catchmentsDir, `${cleanId}.json`));
+    if (candidatePath.startsWith(catchmentsDir + path.sep) && fs.existsSync(candidatePath)) {
+      try {
+        return JSON.parse(fs.readFileSync(candidatePath, 'utf8'));
+      } catch (err) {
+        console.warn(`[Server Warning] Could not parse catchment config ${cleanId}.json:`, err.message);
+      }
+    }
+    const fallbackPath = path.resolve(path.join(catchmentsDir, 'somerset.json'));
+    if (fs.existsSync(fallbackPath)) {
+      try {
+        return JSON.parse(fs.readFileSync(fallbackPath, 'utf8'));
+      } catch (err) {
+        console.warn('[Server Warning] Could not parse fallback somerset.json:', err.message);
+      }
+    }
+    return null;
+  }
+
   return {
     catchmentsDir,
     topologyNetworkConfig: getTopologyNetworkConfig(),
+    getCatchmentConfig,
     getStoredTelemetry,
     computeStationFlatlineHours,
     resetFlatlineHoursCache,

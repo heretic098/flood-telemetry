@@ -42,9 +42,13 @@ const indexHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'sr
 const roadsHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/roads.html'), 'utf8'), 'roads.html');
 const topologyHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/topology.html'), 'utf8'), 'topology.html');
 const methodologyHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/methodology.html'), 'utf8'), 'methodology.html');
-const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src/css/styles.css'), 'utf8');
+const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src/css/base.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(ROOT_DIR, 'src/css/roads.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(ROOT_DIR, 'src/css/dashboard.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(ROOT_DIR, 'src/css/topology.css'), 'utf8');
 const captureViewsJs = fs.readFileSync(path.join(ROOT_DIR, 'scripts/capture_views.js'), 'utf8');
-const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/app.js'), 'utf8');
+const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/app.js'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(ROOT_DIR, 'src/js/modules/dashboard_cards.js'), 'utf8');
 const navPartialHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/partials/nav.html'), 'utf8');
 const topologyJs = fs.readFileSync(path.join(ROOT_DIR, 'src/js/topology.js'), 'utf8') + '\n' +
   fs.readFileSync(path.join(ROOT_DIR, 'src/js/modules/topology_inspector_renderers.js'), 'utf8');

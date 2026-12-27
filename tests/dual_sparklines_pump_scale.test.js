@@ -240,14 +240,14 @@ test('Issue #104: Flat Steady badge clears centerY line and mobile My Patch rese
   const labelY = Number(match[1]);
   assert.ok(labelY <= centerY - 4, `Steady labelY (${labelY}) must sit cleanly above telemetry centerY (${centerY})`);
 
-  const stylesCss = readFileSync('src/css/styles.css', 'utf8');
+  const stylesCss = readFileSync('src/css/base.css', 'utf8') + '\n' + readFileSync('src/css/dashboard.css', 'utf8');
   assert.match(stylesCss, /@media \(max-width: 640px\)[\s\S]*?\.my-patch-controls[\s\S]*?flex:\s*0 1 auto;/);
   assert.match(stylesCss, /\.gauge-pin[\s\S]*?top:\s*-54px;/);
   assert.match(stylesCss, /\.jargon-term[\s\S]*?white-space:\s*nowrap;/);
 });
 
 test('Sowy Relief Channel renders dual Parrett (52233) vs Sowy (52234) sparkline and tooltips contain no raw HTML', () => {
-  const appJs = readFileSync('src/js/app.js', 'utf8');
+  const appJs = readFileSync('src/js/app.js', 'utf8') + '\n' + readFileSync('src/js/modules/dashboard_cards.js', 'utf8');
   assert.ok(
     appJs.includes('renderDualSparkline(monksDownHistory, monksUpHistory'),
     'Sowy Relief Channel card must render dual sparkline comparing Parrett (52233) vs Sowy (52234)'

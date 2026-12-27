@@ -438,9 +438,11 @@ test('Issue #127 Part A: sparkline onPointClick fires on pointer click and Enter
 });
 
 test('Issue #127 & #114 Static Wiring: card-52233 trigger, topology.html DOM & styles.css rules exist', () => {
-  const appJs = fs.readFileSync(path.join(ROOT, 'src/js/app.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(ROOT, 'src/js/app.js'), 'utf8') + '\n' +
+    fs.readFileSync(path.join(ROOT, 'src/js/modules/dashboard_cards.js'), 'utf8');
   const topoHtml = fs.readFileSync(path.join(ROOT, 'src/topology.html'), 'utf8');
-  const stylesCss = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(ROOT, 'src/css/base.css'), 'utf8') + '\n' +
+    fs.readFileSync(path.join(ROOT, 'src/css/topology.css'), 'utf8');
 
   assert.ok(appJs.includes('openCameraTimeMachine'));
   assert.ok(appJs.includes("cameraIds: ['monks_leaze_clyse', 'allermoor_spillway']"));

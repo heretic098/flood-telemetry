@@ -16,15 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  evaluateSpillway,
-  evaluateHuishEpiscopi,
-  evaluateMidelney,
-  aggregateGlobalStatus,
-  getSeasonalRegime,
-  HYDRO_THRESHOLDS,
-  ASSET_DEFINITIONS,
+  evaluateCatchmentGlobalRollup,
   evaluateTopologyNetwork,
-  extractStationStage,
   evaluateRoadNetwork,
   computeAllStationTrajectories,
   evaluateSensorIntegrity,
@@ -164,6 +157,7 @@ export function createTelemetryRouteHandler({
   const {
     catchmentsDir,
     topologyNetworkConfig,
+    getCatchmentConfig,
     getStoredTelemetry,
     computeStationFlatlineHours,
     getTidalIntelligenceMemoized,
@@ -344,12 +338,12 @@ export function createTelemetryRouteHandler({
           console.error(`[API Error] Failed to read config for ${catchmentId}:`, err);
         }
       } else if (catchmentId === 'somerset') {
-        const fallbackFile = path.join(publicDir, 'js', 'config', 'hydro_config.json');
+        const fallbackFile = path.resolve(path.join(catchmentsDir, 'somerset.json'));
         if (fs.existsSync(fallbackFile)) {
           try {
             configData = fs.readFileSync(fallbackFile, 'utf8');
           } catch (err) {
-            console.error('[API Error] Failed to read fallback hydro_config.json:', err);
+            console.error('[API Error] Failed to read somerset.json:', err);
           }
         }
       }
@@ -573,32 +567,15 @@ export function createTelemetryRouteHandler({
       const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
 
       const measures = stored.measures;
-      const hookbridgeStage = extractStationStage(measures, '52118');
-      const curryMoorStage = extractStationStage(measures, '52127');
-      const baltmoorStage = extractStationStage(measures, '52158');
-      const northMoorStage = extractStationStage(measures, '52159');
-      const monksUpStage = extractStationStage(measures, '52233');
-      const huishStage = extractStationStage(measures, '52120');
-      const midelneyStage = extractStationStage(measures, '52153');
-      const dunballInlandStage = extractStationStage(measures, 'E9094');
-      const seaStage = extractStationStage(measures, '52163');
-      const isTideLocked = tidalIntelligence?.dunball_tide_lock
-        ? (tidalIntelligence.dunball_tide_lock.status === 'TIDE_LOCKED')
-        : (seaStage >= dunballInlandStage);
-      const regime = getSeasonalRegime(new Date(nowMs));
-
-      const hookbridgeOverspill = { ...evaluateSpillway(hookbridgeStage, curryMoorStage, HYDRO_THRESHOLDS.HOOKBRIDGE.CREST_MAOD), name: 'Curry Moor System' };
-      const athelneyOverspill = { ...evaluateSpillway(curryMoorStage, northMoorStage, ASSET_DEFINITIONS.cuts_road.crown_elevation_mAOD), name: 'Athelney Spillway & Cuts Road' };
-      const baltmoorOverspill = { ...evaluateSpillway(baltmoorStage, northMoorStage, HYDRO_THRESHOLDS.BALTMOOR.CREST_MAOD), name: 'Northmoor & Saltmoor' };
-      const huishEval = evaluateHuishEpiscopi(huishStage, regime.isSummer);
-      const midelneyEval = evaluateMidelney(midelneyStage, monksUpStage);
-      const confluenceEval = { name: 'Langport Confluence', severity: Math.min(huishEval.severity, midelneyEval.severity) };
-
+      const requestedCatchmentId = urlObj.searchParams.get('catchment') || 'somerset';
+      const catchmentConfig = typeof getCatchmentConfig === 'function'
+        ? getCatchmentConfig(requestedCatchmentId)
+        : null;
       const eaWarningsSummary = getEAWarningsSummary(db);
-      const globalStat = aggregateGlobalStatus(
-        [hookbridgeOverspill, athelneyOverspill, baltmoorOverspill, confluenceEval],
-        isTideLocked,
-        eaWarningsSummary
+      const { isTideLocked, globalStatus: globalStat } = evaluateCatchmentGlobalRollup(
+        measures,
+        catchmentConfig,
+        { nowMs, tidalIntelligence, eaWarningsSummary }
       );
 
       // Source active sessions directly from canonical telemetry_events ledger [RULE-ENT-01]

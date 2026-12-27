@@ -99,7 +99,7 @@ test('WP 1.2: roads.js derives telemetry freshness from latest_ea_reading_at (no
 });
 
 test('WP 1.2: styles.css enforces subtle slate for .freshness-stale (no panic red per [UI-COL-03])', () => {
-  const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src', 'css', 'styles.css'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src', 'css', 'base.css'), 'utf8');
 
   const staleBlockMatch = stylesCss.match(/\.freshness-stale\s*\{([^}]+)\}/);
   assert.ok(staleBlockMatch, 'styles.css must define .freshness-stale');

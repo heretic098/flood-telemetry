@@ -111,8 +111,8 @@ test('GET /somerset and /somerset/ return 200 and serve index.html', async () =>
   assert.ok(res2.headers['content-type'].includes('text/html'));
 });
 
-test('GET /somerset/css/styles.css serves static CSS asset correctly', async () => {
-  const res = await httpGet('/somerset/css/styles.css');
+test('GET /somerset/css/base.css serves static CSS asset correctly', async () => {
+  const res = await httpGet('/somerset/css/base.css');
   assert.equal(res.status, 200);
   assert.ok(res.headers['content-type'].includes('text/css'));
 });
@@ -359,32 +359,32 @@ test('GET /api/events/:eventId/frames/:cameraId/:filename enforces cameraId allo
 });
 
 test('Static Asset ETag: returns strong ETag, 304 on strong/weak W/ and * If-None-Match, and 200 on mismatch', async () => {
-  const initialRes = await httpGet('/css/styles.css');
+  const initialRes = await httpGet('/css/base.css');
   assert.equal(initialRes.status, 200);
   const etag = initialRes.headers.etag;
   assert.ok(etag && /^"[0-9a-f]{16}"$/.test(etag), `expected quoted 16-hex ETag, got ${etag}`);
   assert.ok(initialRes.body.length > 0);
 
   // Strong match -> 304
-  const strongMatchRes = await httpGet('/css/styles.css', { 'If-None-Match': etag });
+  const strongMatchRes = await httpGet('/css/base.css', { 'If-None-Match': etag });
   assert.equal(strongMatchRes.status, 304);
   assert.equal(strongMatchRes.headers.etag, etag);
   assert.equal(strongMatchRes.body, '');
 
   // RFC 9110 §13.1.2 weak W/ match (proxy-weakened ETag inside comma-separated header) -> 304
-  const weakMatchRes = await httpGet('/css/styles.css', { 'If-None-Match': `"stale-tag", W/${etag}` });
+  const weakMatchRes = await httpGet('/css/base.css', { 'If-None-Match': `"stale-tag", W/${etag}` });
   assert.equal(weakMatchRes.status, 304);
   assert.equal(weakMatchRes.headers.etag, etag);
   assert.equal(weakMatchRes.body, '');
 
   // Wildcard * -> 304
-  const wildcardRes = await httpGet('/css/styles.css', { 'If-None-Match': '*' });
+  const wildcardRes = await httpGet('/css/base.css', { 'If-None-Match': '*' });
   assert.equal(wildcardRes.status, 304);
   assert.equal(wildcardRes.headers.etag, etag);
   assert.equal(wildcardRes.body, '');
 
   // Mismatch -> 200 with full body
-  const mismatchRes = await httpGet('/css/styles.css', { 'If-None-Match': 'W/"0000000000000000"' });
+  const mismatchRes = await httpGet('/css/base.css', { 'If-None-Match': 'W/"0000000000000000"' });
   assert.equal(mismatchRes.status, 200);
   assert.equal(mismatchRes.headers.etag, etag);
   assert.equal(mismatchRes.body, initialRes.body);
@@ -394,10 +394,12 @@ test('Static HTML injects versioned asset tags and ES module importmap matching 
   const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
   const ver = encodeURIComponent(pkg.version);
 
+  const pageCssMap = { '/': 'css/dashboard.css', '/topology.html': 'css/topology.css' };
   for (const route of ['/', '/topology.html']) {
     const res = await httpGet(route);
     assert.equal(res.status, 200);
-    assert.ok(res.body.includes(`href="css/styles.css?v=${ver}"`), `${route} must version css/styles.css`);
+    assert.ok(res.body.includes(`href="css/base.css?v=${ver}"`), `${route} must version css/base.css`);
+    assert.ok(res.body.includes(`href="${pageCssMap[route]}?v=${ver}"`), `${route} must version ${pageCssMap[route]}`);
     assert.ok(res.body.includes(`<script type="importmap">`), `${route} must inject ES module importmap`);
     const match = res.body.match(/<script type="importmap">([\s\S]*?)<\/script>/);
     assert.ok(match, `${route} importmap JSON must be parseable`);
