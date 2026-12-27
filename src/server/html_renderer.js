@@ -79,7 +79,7 @@ export function collectRelativeJsFiles(dir, prefix = '') {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       results.push(...collectRelativeJsFiles(path.join(dir, entry.name), rel));
-    } else if (entry.isFile() && entry.name.endsWith('.js')) {
+    } else if (entry.isFile() && (entry.name.endsWith('.js') || (prefix.startsWith('config') && entry.name.endsWith('.json')))) {
       results.push(rel);
     }
   }

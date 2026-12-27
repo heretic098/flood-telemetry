@@ -1259,8 +1259,11 @@ test('HYDRO-28: Sowy / KSD Control Chain Refinement (Allermoor Spillway, Oath Lo
 
   // 1. Config SSOT Parity & [RULE-CALC-01] Cumecs Purge
   const somersetJson = JSON.parse(fs.readFileSync(path.resolve('src/js/config/catchments/somerset.json'), 'utf8'));
-  const hydroConfigJson = JSON.parse(fs.readFileSync(path.resolve('src/js/config/hydro_config.json'), 'utf8'));
-  assert.deepEqual(somersetJson, hydroConfigJson, '[RULE-SSOT-01] somerset.json and hydro_config.json must be 100% identical');
+  assert.equal(
+    fs.existsSync(path.resolve('src/js/config/hydro_config.json')),
+    false,
+    '[RULE-SSOT-01] duplicate hydro_config.json must not exist alongside catchments/somerset.json'
+  );
 
   const sowyCfg = somersetJson.moors.sowy_channel;
   assert.ok(sowyCfg, 'sowy_channel must exist in catchment config');

@@ -385,9 +385,10 @@ const server = http.createServer(async (req, res) => {
 
   const ext = path.extname(safePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const isConfigJson = ext === '.json' && pathname.startsWith('/js/config/');
   const cacheControl = (ext === '.html')
     ? 'public, max-age=300'
-    : ((ext === '.js' || ext === '.css') ? 'no-cache, must-revalidate' : 'public, max-age=86400');
+    : ((ext === '.js' || ext === '.css' || isConfigJson) ? 'no-cache, must-revalidate' : 'public, max-age=86400');
 
   fs.readFile(safePath, (err, content) => {
     if (err) {

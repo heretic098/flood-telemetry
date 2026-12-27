@@ -603,7 +603,8 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
 
   await t.test('15. Overview cards omit duplicate statusBadge/camLink from renderHeroSpillwayBanner callers', () => {
     const appSrc = read('src/js/app.js');
-    const heroCalls = [...appSrc.matchAll(/renderHeroSpillwayBanner\(\{[\s\S]*?\}\);/g)].map(m => m[0]);
+    const cardsSrc = read('src/js/modules/dashboard_cards.js');
+    const heroCalls = [...cardsSrc.matchAll(/renderHeroSpillwayBanner\(\{[\s\S]*?\}\);/g)].map(m => m[0]);
     assert.equal(heroCalls.length, 6, 'Expected 6 Overview card renderHeroSpillwayBanner calls');
     for (const callSrc of heroCalls) {
       assert.doesNotMatch(callSrc, /\bstatusBadge\s*:/, 'Overview hero banner must not duplicate card-header .status-badge');

@@ -294,7 +294,7 @@ test('Issue #70: evaluateAthelneySpillway compares Curry Moor stage (52127) agai
   assert.equal(evaluateAthelneySpillway(null, 7.35).statusText, '⚪ UNKNOWN (No stage data)');
 
   // Parameter signature uses h_curry_moor and app.js passes cmMoorLevel (52127)
-  const hydroJs = fs.readFileSync(path.resolve('src/js/hydro_engine.js'), 'utf8');
+  const hydroJs = fs.readFileSync(path.resolve('src/js/hydro/structures.js'), 'utf8');
   const appJs = fs.readFileSync(path.resolve('src/js/app.js'), 'utf8');
   assert.match(hydroJs, /export function evaluateAthelneySpillway\(h_curry_moor, Z_crest = 7\.35\)/);
   assert.ok(appJs.includes('evaluateAthelneySpillway(cmMoorLevel, athelneyCrest)'));

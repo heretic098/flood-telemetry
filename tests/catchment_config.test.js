@@ -29,9 +29,9 @@ test('Catchment configuration files exist and contain valid JSON structure', () 
   assert.ok(somersetConfig.moors, 'somerset.json must contain moors object');
   assert.ok(somersetConfig.moors.curry_moor, 'somerset.json must include curry_moor');
 
-  // Verify backward compatibility fallback file hydro_config.json
+  // Verify hydro_config.json 1:1 duplicate has been eliminated in favor of somerset.json [RULE-SSOT-01]
   const hydroConfigPath = path.join(ROOT_DIR, 'src', 'js', 'config', 'hydro_config.json');
-  assert.equal(fs.existsSync(hydroConfigPath), true, 'hydro_config.json fallback must exist');
+  assert.equal(fs.existsSync(hydroConfigPath), false, 'duplicate hydro_config.json must be removed in favor of catchments/somerset.json');
 });
 
 test('getAvailableCatchments returns configured catchments list from server', () => {

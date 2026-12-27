@@ -11,17 +11,24 @@ import { CAMERA_CATALOG } from '../src/js/api/camera_buffer.js';
 const topologyJsPath = path.resolve('src/js/topology.js');
 const topologyRenderersJsPath = path.resolve('src/js/modules/topology_inspector_renderers.js');
 const appJsPath = path.resolve('src/js/app.js');
+const dashboardCardsJsPath = path.resolve('src/js/modules/dashboard_cards.js');
 const sparklineJsPath = path.resolve('src/js/sparkline.js');
-const stylesCssPath = path.resolve('src/css/styles.css');
+const baseCssPath = path.resolve('src/css/base.css');
+const dashboardCssPath = path.resolve('src/css/dashboard.css');
+const topologyCssPath = path.resolve('src/css/topology.css');
+const rainfallCssPath = path.resolve('src/css/rainfall.css');
+const roadsCssPath = path.resolve('src/css/roads.css');
 const topologyHtmlPath = path.resolve('src/topology.html');
 const indexHtmlPath = path.resolve('src/index.html');
 const methodologyHtmlPath = path.resolve('src/methodology.html');
 const jargonPopoverJsPath = path.resolve('src/js/jargon_popover.js');
 
 const topologyJs = fs.readFileSync(topologyJsPath, 'utf8') + '\n' + fs.readFileSync(topologyRenderersJsPath, 'utf8');
-const appJs = fs.readFileSync(appJsPath, 'utf8');
+const appJs = fs.readFileSync(appJsPath, 'utf8') + '\n' + fs.readFileSync(dashboardCardsJsPath, 'utf8');
 const sparklineJs = fs.readFileSync(sparklineJsPath, 'utf8');
-const stylesCss = fs.readFileSync(stylesCssPath, 'utf8');
+const stylesCss = [baseCssPath, dashboardCssPath, topologyCssPath, rainfallCssPath, roadsCssPath]
+  .map(p => fs.readFileSync(p, 'utf8'))
+  .join('\n');
 const topologyHtml = fs.readFileSync(topologyHtmlPath, 'utf8');
 const indexHtml = fs.readFileSync(indexHtmlPath, 'utf8');
 const methodologyHtml = fs.readFileSync(methodologyHtmlPath, 'utf8');
@@ -486,12 +493,15 @@ test('UI/UX Audit 4.8: Topology view clearly differentiates and visually labels 
 test('UI/UX Audit 4.9: Cross-view parity between Main Dashboard and Topology View (Global Status & Tidal Station 52163)', () => {
   const serverJsPath = path.resolve('server.js');
   const telemetryRoutesPath = path.resolve('src/server/routes/telemetry_routes.js');
-  const serverJs = fs.readFileSync(serverJsPath, 'utf8') + '\n' + fs.readFileSync(telemetryRoutesPath, 'utf8');
+  const structuresJsPath = path.resolve('src/js/hydro/structures.js');
+  const serverJs = fs.readFileSync(serverJsPath, 'utf8') + '\n' +
+    fs.readFileSync(telemetryRoutesPath, 'utf8') + '\n' +
+    fs.readFileSync(structuresJsPath, 'utf8');
 
   // 1. Single Source of Truth for Global Status Banner
   assert.ok(
-    serverJs.includes('const globalStat = aggregateGlobalStatus('),
-    'server.js /api/status must compute global_status using aggregateGlobalStatus from hydro_engine.js'
+    serverJs.includes('evaluateCatchmentGlobalRollup(') && serverJs.includes('aggregateGlobalStatus('),
+    'server.js /api/status must compute global_status via evaluateCatchmentGlobalRollup + aggregateGlobalStatus from hydro_engine.js'
   );
   assert.ok(
     !serverJs.includes('"SYSTEM SECURE — ALL MOORS NORMAL | GRAVITY DISCHARGE ACTIVE"'),
@@ -1424,10 +1434,11 @@ test('UI/UX Audit 8.1 (v2.9.0 Dunball Tidal Closure Outlook): Cross-view mounts,
 });
 
 test('UI/UX Audit 9.1 (Issue #90): 1160x680 SVG viewport, Penpot layout parity, relative-datum pill & 44px feeder inspect controls', () => {
+  const coordsCfg = JSON.parse(fs.readFileSync(path.resolve('src/js/config/topology_coordinates.json'), 'utf8'));
   assert.ok(topologyHtml.includes('viewBox="0 0 1160 680"'), 'topology.html must expand viewBox to 0 0 1160 680');
-  assert.ok(topologyJs.includes('viewBox = "0 0 1160 680"') || topologyJs.includes('w: 1160, h: 680'), 'topology.js must default to 1160x680 viewBox');
+  assert.deepEqual(coordsCfg.viewBox, { x: 0, y: 0, w: 1160, h: 680 }, 'topology_coordinates.json must default to 1160x680 viewBox');
   assert.ok(topologyJs.includes('LOCAL DATUM (NO mAOD)'), 'topology.js must render LOCAL DATUM (NO mAOD) pill for relative gauges');
-  assert.ok(topologyJs.includes("'52116'") && topologyJs.includes("labelPos: 'right'"), 'Chiselborough (52116) must pin labelPos right per Penpot layout');
+  assert.equal(coordsCfg.nodes['52116']?.labelPos, 'right', 'Chiselborough (52116) must pin labelPos right per Penpot layout');
   assert.ok(topologyJs.includes('uncalibrated_feeder'), 'topology.js must style uncalibrated_feeder edges distinctly');
   assert.ok(appJs.includes('52125') && appJs.includes('West Sedgemoor PS (River Parrett)'), 'app.js must wire 52125 into West Sedgemoor card');
   assert.ok(appJs.includes('REL &bull; No mAOD') || appJs.includes('REL • No mAOD'), 'app.js must display relative-datum disclosure pill in feeder rows');

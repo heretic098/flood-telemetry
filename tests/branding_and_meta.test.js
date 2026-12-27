@@ -11,7 +11,7 @@ const roadsHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'sr
 const topologyHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/topology.html'), 'utf8'), 'topology.html');
 const rainfallHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/rainfall.html'), 'utf8'), 'rainfall.html');
 const methodologyHtml = renderHtmlWithPartials(fs.readFileSync(path.join(ROOT_DIR, 'src/methodology.html'), 'utf8'), 'methodology.html');
-const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src/css/styles.css'), 'utf8');
+const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'src/css/base.css'), 'utf8');
 const serverJs = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
 
 const htmlPages = [

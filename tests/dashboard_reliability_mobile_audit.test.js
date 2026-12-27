@@ -24,9 +24,14 @@ import { initNavMenu } from '../src/js/modules/nav_menu.js';
 const indexHtml = fs.readFileSync(path.resolve('src/index.html'), 'utf8');
 const navPartialHtml = fs.readFileSync(path.resolve('src/partials/nav.html'), 'utf8');
 const footerPartialHtml = fs.readFileSync(path.resolve('src/partials/footer.html'), 'utf8');
-const stylesCss = fs.readFileSync(path.resolve('src/css/styles.css'), 'utf8');
+const stylesCss = fs.readFileSync(path.resolve('src/css/base.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.resolve('src/css/dashboard.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.resolve('src/css/topology.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.resolve('src/css/rainfall.css'), 'utf8') + '\n' +
+  fs.readFileSync(path.resolve('src/css/roads.css'), 'utf8');
 const topologyJs = fs.readFileSync(path.resolve('src/js/topology.js'), 'utf8');
-const appJs = fs.readFileSync(path.resolve('src/js/app.js'), 'utf8');
+const appJs = fs.readFileSync(path.resolve('src/js/app.js'), 'utf8') + '\n' +
+  fs.readFileSync(path.resolve('src/js/modules/dashboard_cards.js'), 'utf8');
 
 // ---------------------------------------------------------------------------
 // 1. Issue #14: evaluateStationFreshness & Ban on Zombie Gauges
