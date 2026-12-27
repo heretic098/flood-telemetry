@@ -602,15 +602,20 @@ test('2-Factor Watch: watch_active true/false, strict freshness === OK (rejects 
     return out;
   };
 
-  // Verify SSOT constant linkage
+  // Verify SSOT constant linkage & #123 recalibrated lock_48h_h = 16.4
   assert.equal(COMPOUND_WATCH_CONSTANTS.ANTECEDENT_STATIONS['52127'].threshold_mAOD, ASSET_DEFINITIONS.curry_moor.mobile_ordered_mAOD);
   assert.equal(COMPOUND_WATCH_CONSTANTS.ANTECEDENT_STATIONS['52118'].threshold_mAOD, STATION_REGISTRY['52118'].alert_level_mAOD);
+  assert.equal(CONSTANTS.compound.lock_48h_h, 16.4);
+  assert.equal(CONSTANTS.compound.threshold_tier, 'TIER_4_ADVISORY_HEURISTIC');
+  assert.equal(CONSTANTS.compound.advisory_only, true);
+  assert.equal(typeof CONSTANTS.compound.lock_provenance_note, 'string');
+  assert.ok(CONSTANTS.compound.lock_provenance_note.length >= 20);
 
-  // Case A: Both non-deferred factors met -> watch_active: true, flag: false, data_complete: false
+  // Case A: Both non-deferred factors met at exact boundary (16.4h >= 16.4h) -> watch_active: true
   const watchTrue = evaluateCompoundSetup({
     nowMs,
     constants: CONSTANTS,
-    budget: { total_lock_48h: 16.2 },
+    budget: { total_lock_48h: 16.4 },
     series: {
       E9094: makeVarying(3.25),
       '52127': makeVarying(5.95),
@@ -628,20 +633,46 @@ test('2-Factor Watch: watch_active true/false, strict freshness === OK (rejects 
   assert.equal(watchTrue.conditions[1].advisory_only, true);
   assert.equal(watchTrue.conditions[1].met, null);
   assert.equal(watchTrue.conditions[1].observed_value, null);
+  assert.equal(watchTrue.conditions[2].threshold_value, 16.4);
+  assert.equal(watchTrue.conditions[2].met, true);
 
-  // Case B: Antecedent elevated, exit < 15.0h -> watch_active: false
-  const watchFalseExit = evaluateCompoundSetup({
+  // Case B: Antecedent elevated, exit < 16.4h (15.5h previously triggered under old 15.0h) -> watch_active: false
+  for (const subLockH of [11.4, 15.5, 16.39]) {
+    const watchFalseExit = evaluateCompoundSetup({
+      nowMs,
+      constants: CONSTANTS,
+      budget: { total_lock_48h: subLockH },
+      series: {
+        E9094: makeVarying(3.25),
+        '52127': makeVarying(5.95),
+        '52118': makeVarying(7.25)
+      }
+    });
+    assert.equal(watchFalseExit.watch_active, false, `expected watch_active=false at ${subLockH}h`);
+    assert.equal(watchFalseExit.conditions[2].met, false, `expected restricted_tidal_exit.met=false at ${subLockH}h`);
+    assert.equal(watchFalseExit.met_count, 1);
+  }
+
+  // Case B2: constants === null falls back to DEFAULT_LOCK_48H_H === 16.4
+  const nullConstFalse = evaluateCompoundSetup({
     nowMs,
-    constants: CONSTANTS,
-    budget: { total_lock_48h: 11.4 },
-    series: {
-      E9094: makeVarying(3.25),
-      '52127': makeVarying(5.95),
-      '52118': makeVarying(7.25)
-    }
+    constants: null,
+    budget: { total_lock_48h: 15.5 },
+    series: { E9094: makeVarying(3.25), '52127': makeVarying(5.95), '52118': makeVarying(7.25) }
   });
-  assert.equal(watchFalseExit.watch_active, false);
-  assert.equal(watchFalseExit.met_count, 1);
+  assert.equal(nullConstFalse.conditions[2].threshold_value, 16.4);
+  assert.equal(nullConstFalse.conditions[2].met, false);
+  assert.equal(nullConstFalse.watch_active, false);
+
+  const nullConstTrue = evaluateCompoundSetup({
+    nowMs,
+    constants: null,
+    budget: { total_lock_48h: 16.4 },
+    series: { E9094: makeVarying(3.25), '52127': makeVarying(5.95), '52118': makeVarying(7.25) }
+  });
+  assert.equal(nullConstTrue.conditions[2].threshold_value, 16.4);
+  assert.equal(nullConstTrue.conditions[2].met, true);
+  assert.equal(nullConstTrue.watch_active, true);
 
   // Case C: Flatline on 52127 even with latest timestamp at nowMs (0 min old!) -> rejected by strict freshness === 'OK'
   const flatCurry = makeFlatSeries(5.95, nowMs - 14 * HOUR_MS, nowMs); // 57 identical readings >= 48
@@ -662,7 +693,7 @@ test('2-Factor Watch: watch_active true/false, strict freshness === OK (rejects 
   assert.equal(watchFlatlineRejected.watch_active, false);
   assert.equal(watchFlatlineRejected.flag, false);
 
-  // Full envelope validation of Watch active state during spring tide
+  // Full envelope validation of Watch active vs sub-threshold on 2026-03-20 equinoctial spring
   const hinkPred = createPol45Predictor(CONSTANTS, 'hink_pol45');
   const springNow = findNextAstroHwMs((t) => hinkPred.predict(t), Date.parse('2026-03-20T06:00:00Z'), CONSTANTS.hink_pol45.z0);
   const makeSpringVarying = (baseVal) => {
@@ -672,7 +703,8 @@ test('2-Factor Watch: watch_active true/false, strict freshness === OK (rejects 
     }
     return out;
   };
-  const fullWatchBlock = buildTidalIntelligence({
+  // Flat 3.25 mAOD KSD on springNow yields 15.44h (< 16.4h) -> restricted_tidal_exit stays false
+  const subThreshSpringBlock = buildTidalIntelligence({
     nowMs: springNow,
     constants: CONSTANTS,
     series: {
@@ -682,7 +714,32 @@ test('2-Factor Watch: watch_active true/false, strict freshness === OK (rejects 
       '52163': [{ dateTime: makeIso(springNow), value: 5.20 }]
     }
   });
+  validateEnvelope(subThreshSpringBlock, 'Full envelope with flat 3.25m KSD (15.44h < 16.4h)');
+  assert.ok(subThreshSpringBlock.dunball_tide_lock.budget.total_lock_48h < 16.4);
+  assert.equal(subThreshSpringBlock.dunball_tide_lock.compound_overtopping_setup.watch_active, false);
+
+  // Realistic tidal KSD cycle (2.35 mAOD prior ebb -> 3.25 mAOD high-water lock) yields >= 16.4h -> watch_active: true
+  const springKsdCycle = [];
+  for (let t = springNow - 14 * HOUR_MS; t <= springNow; t += STEP_15M_MS) {
+    const isRecent = t >= springNow - 2 * HOUR_MS;
+    const base = isRecent ? 3.25 : 2.35;
+    springKsdCycle.push({
+      dateTime: makeIso(t),
+      value: Number((base + ((t / STEP_15M_MS) % 2 === 0 ? 0.01 : 0)).toFixed(3))
+    });
+  }
+  const fullWatchBlock = buildTidalIntelligence({
+    nowMs: springNow,
+    constants: CONSTANTS,
+    series: {
+      E9094: springKsdCycle,
+      '52127': makeSpringVarying(5.95),
+      '52118': makeSpringVarying(7.20),
+      '52163': [{ dateTime: makeIso(springNow), value: 5.20 }]
+    }
+  });
   validateEnvelope(fullWatchBlock, 'Full envelope with 2-Factor Watch active');
+  assert.ok(fullWatchBlock.dunball_tide_lock.budget.total_lock_48h >= 16.4);
   assert.equal(fullWatchBlock.dunball_tide_lock.compound_overtopping_setup.watch_active, true);
   assert.equal(fullWatchBlock.dunball_tide_lock.compound_overtopping_setup.advisory_only, true);
   assert.equal(fullWatchBlock.dunball_tide_lock.compound_overtopping_setup.flag, false);
@@ -764,4 +821,67 @@ test('KSD ratchet regression: 72h telemetry gap mid-lock (52163 >= E9094 with mi
       assert.equal(st.quality, 'GAP', `Expected GAP quality for ${st.station_id} at ${cy.lock_close_at}`);
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// 7. Issue #123 Empirical POL45 Sweep Calibration & Artifact Bounds
+// ---------------------------------------------------------------------------
+
+test('Issue #123: lock_48h_h (16.4 h) aligns with 365d POL45 P80 at elevated E9094 (3.00 mAOD) and respects <4 KB artifact budget', () => {
+  const rawBytes = fs.statSync(path.resolve(process.cwd(), 'data/tidal_constants.json')).size;
+  assert.ok(rawBytes < 4096, `data/tidal_constants.json must stay < 4096 bytes (got ${rawBytes})`);
+  assert.equal(CONSTANTS.compound.lock_48h_h, 16.4);
+
+  // Verify empirically across a 365-day (2026) POL45 sweep at E9094 = 3.00 mAOD (compound.ant_m.E9094)
+  const hinkPred = createPol45Predictor(CONSTANTS, 'hink_pol45');
+  const { fl, eb, hw } = CONSTANTS.dun_tr;
+  const ksdRef = CONSTANTS.compound.ant_m.E9094;
+  const startMs = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const endMs = Date.UTC(2027, 0, 4, 0, 0, 0);
+  const lockedFlags = [];
+  for (let t = startMs; t < endMs; t += STEP_15M_MS) {
+    const hNow = hinkPred.predict(t);
+    const hPrev = hinkPred.predict(t - STEP_15M_MS);
+    const limb = hNow >= hPrev ? fl : eb;
+    const dMid = limb[1] + limb[2] * hinkPred.predict(t - limb[0] * 60000);
+    const hHw = hinkPred.predict(t - hw[0] * 60000);
+    const dHw = hw[1] + hw[2] * hHw + hw[3] * hHw * hHw;
+    const wHw = Math.max(0, Math.min(1, (dMid - 3.5) / 1.0));
+    const dAst = Math.max(0.5, (1 - wHw) * dMid + wHw * dHw);
+    lockedFlags.push(dAst >= ksdRef ? 0.25 : 0);
+  }
+
+  // Rolling 48h sums (192 steps) stepped every 6h (24 steps) over 365 days
+  const lock48Dist = [];
+  let winSum = 0;
+  for (let i = 0; i < 192; i++) winSum += lockedFlags[i];
+  for (let i = 192; i < 365 * 96 + 192; i++) {
+    if ((i - 192) % 24 === 0) lock48Dist.push(winSum);
+    winSum += lockedFlags[i] - lockedFlags[i - 192];
+  }
+  lock48Dist.sort((a, b) => a - b);
+  const p75 = lock48Dist[Math.floor(0.75 * (lock48Dist.length - 1))];
+  const p85 = lock48Dist[Math.floor(0.85 * (lock48Dist.length - 1))];
+  assert.ok(
+    CONSTANTS.compound.lock_48h_h >= p75 && CONSTANTS.compound.lock_48h_h <= p85,
+    `lock_48h_h (${CONSTANTS.compound.lock_48h_h}h) must fall within 365d E9094=3.00m P75..P85 [${p75}h, ${p85}h]`
+  );
+
+  // Mid-tide at E9094=3.00 mAOD stays below 16.4h; Jan-Feb 2026 spring flood (2026-02-01) stays >= 16.4h
+  const midTideMs = Date.parse('2026-03-13T12:00:00Z');
+  const midLock = buildDunballTideLock({
+    nowMs: midTideMs,
+    constants: CONSTANTS,
+    series: { E9094: makeFlatSeries(3.0, midTideMs - 24 * HOUR_MS, midTideMs), '52163': [{ dateTime: makeIso(midTideMs), value: 1.5 }] }
+  });
+  assert.equal(midLock.compound_overtopping_setup.conditions[2].met, false);
+
+  const febFloodMs = Date.parse('2026-02-02T12:00:00Z');
+  const febLock = buildDunballTideLock({
+    nowMs: febFloodMs,
+    constants: CONSTANTS,
+    series: { E9094: makeFlatSeries(3.0, febFloodMs - 24 * HOUR_MS, febFloodMs), '52163': [{ dateTime: makeIso(febFloodMs), value: 5.5 }] }
+  });
+  assert.ok(febLock.budget.total_lock_48h >= 16.4, `Expected Feb 2026 spring flood @ 3.0m >= 16.4h, got ${febLock.budget.total_lock_48h}`);
+  assert.equal(febLock.compound_overtopping_setup.conditions[2].met, true);
 });

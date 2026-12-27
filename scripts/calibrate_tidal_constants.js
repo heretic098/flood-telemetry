@@ -17,14 +17,17 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 const ROOT_DIR = path.resolve(new URL('..', import.meta.url).pathname);
-const EA_ARCHIVE_DB = path.resolve(ROOT_DIR, 'ea_somerset_archive.db');
-const TELEMETRY_DB = path.resolve(ROOT_DIR, 'telemetry.db');
-const IOC_5YR_CACHE = path.resolve(ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_ioc_5yr.json');
-const WEATHER_CACHE = path.resolve(ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_offshore_weather.json');
-const PREV_WEATHER_CACHE = path.resolve(ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_previous_runs_weather.json');
-const STORM_IOC_CACHE = path.resolve(ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_ioc_storms.json');
-const STORM_WX_CACHE = path.resolve(ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_ioc_storm_weather.json');
-const RAIN_5YR_CACHE = path.resolve(ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_catchment_rainfall_5yr.json');
+const DATA_ROOT_DIR = process.env.TIDAL_CALIB_DATA_DIR
+  ? path.resolve(process.env.TIDAL_CALIB_DATA_DIR)
+  : ROOT_DIR;
+const EA_ARCHIVE_DB = path.resolve(DATA_ROOT_DIR, 'ea_somerset_archive.db');
+const TELEMETRY_DB = path.resolve(DATA_ROOT_DIR, 'telemetry.db');
+const IOC_5YR_CACHE = path.resolve(DATA_ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_ioc_5yr.json');
+const WEATHER_CACHE = path.resolve(DATA_ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_offshore_weather.json');
+const PREV_WEATHER_CACHE = path.resolve(DATA_ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_previous_runs_weather.json');
+const STORM_IOC_CACHE = path.resolve(DATA_ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_ioc_storms.json');
+const STORM_WX_CACHE = path.resolve(DATA_ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_ioc_storm_weather.json');
+const RAIN_5YR_CACHE = path.resolve(DATA_ROOT_DIR, 'data/tidal_poc_cache/tidal_poc_catchment_rainfall_5yr.json');
 const OUT_CONSTANTS_PATH = path.resolve(ROOT_DIR, 'data/tidal_constants.json');
 
 const FETCH_MODE = process.argv.includes('--fetch');
@@ -1544,7 +1547,11 @@ function runAnalysis() {
   // Issue #110: 30 mm advisory heuristic (TIER_4_ADVISORY_HEURISTIC). Checked against 30 days of
   // Somerset observed 48h zone means vs EA Flood Alerts (Tone 23-27 mm: no alert; Isle, Parrett/Yeo 30-44 mm: alerts).
   const CANONICAL_RAIN_48H_MM = 30.0;
-  const CANONICAL_LOCK_48H_H = 15.0;
+  // Issue #123: 16.4 h advisory spring-tide exit squeeze heuristic (TIER_4_ADVISORY_HEURISTIC).
+  // Matches P80 of 365d (16.37 h) & 19yr nodal (16.41 h) POL45 sweep at elevated E9094 = 3.00 mAOD;
+  // preserves Jan-Feb 2026 flood recall (Feb 01 16.43 h, 36.0%) & Dec 2025 (80.0%) while suppressing
+  // sub-P80 mid-tide noise. Note: total_lock_48h varies inversely with low-water E9094.
+  const CANONICAL_LOCK_48H_H = 16.4;
   if (fs.existsSync(RAIN_5YR_CACHE)) {
     const rCache = JSON.parse(fs.readFileSync(RAIN_5YR_CACHE, 'utf8'));
     const tArr = rCache.catchments.tone_upland.hourly.time;
@@ -1603,7 +1610,7 @@ function runAnalysis() {
   if (winLockP95[2] > winLockP95[0] + winLockP95[1]) winLockP95[2] = winLockP95[0] + winLockP95[1];
 
   const artifact = {
-    v: '2.9.0-ioc5y-3',
+    v: '2.9.0-ioc5y-4',
     epoch: EPOCH_T0_ISO,
     meta: {
       src: 'EA/NTSLF/IOC hink,ilfa',
@@ -1635,6 +1642,7 @@ function runAnalysis() {
       advisory_only: true,
       provenance_note: 'Advisory community heuristic, not a statutory EA or Met Office threshold. Checked against 30 days of Somerset observed 48h catchment means vs EA Flood Alerts: Tone 23-27 mm raised no alert; Isle and Parrett/Yeo 30-44 mm raised EA Flood Alerts.',
       lock_48h_h: CANONICAL_LOCK_48H_H,
+      lock_provenance_note: '16.4 h = P80 of 365d/19yr POL45 sweep at E9094=3.00 mAOD (Jan-Feb 2026 recall); inverse with low-water E9094.',
       ant_m: { E9094: 3.0, '52127': 5.8 },
       non_drain_m: 0.05
     },

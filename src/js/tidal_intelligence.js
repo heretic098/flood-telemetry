@@ -38,6 +38,8 @@ const RAINFALL_FORECAST_ZONE_IDS = RAINFALL_FORECAST_CATCHMENT_IDS;
 const STALE_FORECAST_RUN_AGE_H = 6;
 /** Fallback only when data/tidal_constants.json is unavailable; canonical value lives in compound.rain_48h_mm. */
 const DEFAULT_RAIN_48H_MM = 30;
+/** Fallback only when data/tidal_constants.json is unavailable; canonical value lives in compound.lock_48h_h (#123). */
+const DEFAULT_LOCK_48H_H = 16.4;
 
 const DEG = Math.PI / 180;
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -1251,7 +1253,7 @@ export function evaluateCompoundSetup({
 
   const condRain = evaluateRainfallForecastCondition({ nowMs, forecast, constants });
 
-  const lockThresh = constants?.compound?.lock_48h_h ?? 15;
+  const lockThresh = constants?.compound?.lock_48h_h ?? DEFAULT_LOCK_48H_H;
   const lockObs = budget ? budget.total_lock_48h : null;
   const lockMet = lockObs !== null ? (lockObs >= lockThresh) : null;
 
