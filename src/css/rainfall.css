@@ -212,18 +212,6 @@
   text-decoration: underline;
 }
 
-.hyetograph-full-link {
-  display: inline-block;
-  margin-top: 0.35rem;
-  color: #a5b4fc;
-  font-weight: 600;
-  text-decoration: underline;
-}
-
-.hyetograph-full-link:hover {
-  color: #e0e7ff;
-}
-
 @media (max-width: 768px) {
   .rainfall-page-container {
     padding: 0.75rem 0.85rem 2rem;
@@ -467,54 +455,6 @@
   padding: 0.55rem 0.65rem 0.35rem;
 }
 
-.hyetograph-wrapper:focus-visible {
-  box-shadow: 0 0 0 2px var(--precip-1);
-}
-
-.hyetograph-wrapper .sparkline-crosshair {
-  stroke: var(--precip-1);
-  filter: drop-shadow(0 0 2px rgba(165, 180, 252, 0.5));
-}
-
-.hyetograph-wrapper .sparkline-dot-highlight {
-  fill: var(--precip-4);
-}
-
-.hyetograph-wrapper .sparkline-dot-halo {
-  fill: rgba(192, 132, 252, 0.25);
-  stroke: var(--precip-1);
-}
-
-.hyetograph-wrapper .sparkline-tooltip {
-  border-color: rgba(129, 140, 248, 0.55);
-}
-
-.hyetograph-wrapper .tooltip-val {
-  color: var(--precip-sum);
-}
-
-.hyetograph-svg {
-  width: 100%;
-  height: 84px;
-  display: block;
-}
-
-.precip-stat-pill {
-  color: #e0e7ff !important;
-  border-color: rgba(129, 140, 248, 0.35) !important;
-  background: rgba(49, 46, 129, 0.32) !important;
-}
-
-.hyetograph-empty-box {
-  height: 68px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #cbd5e1;
-  font-size: 0.78rem;
-  border: 1px dashed rgba(148, 163, 184, 0.3);
-  border-radius: 0.4rem;
-}
 
 .rainfall-lag-callout {
   background: rgba(30, 41, 59, 0.65);
@@ -547,66 +487,6 @@
 
 .rainfall-history-jump-link:hover {
   color: #ffffff;
-}
-
-/* Issue #95 / #96: Ground Wetness (API_30) 4-Tier Scale & Ground Observations */
-.sponge-inline-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.16rem 0.56rem;
-  border-radius: 9999px;
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #f8fafc;
-  white-space: nowrap;
-  text-decoration: none;
-}
-
-a.sponge-inline-pill:hover {
-  filter: brightness(1.15);
-  text-decoration: underline;
-}
-
-.sponge-regime-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.14rem 0.5rem;
-  border-radius: 0.35rem;
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.sponge-dry {
-  background: rgba(51, 65, 85, 0.92);
-  border: 1px solid var(--precip-0);
-  color: #f8fafc;
-}
-
-.sponge-moist {
-  background: rgba(49, 46, 129, 0.92);
-  border: 1px solid var(--precip-1);
-  color: #f8fafc;
-}
-
-.sponge-saturated {
-  background: #f0abfc;
-  border: 1px solid #3b0764;
-  color: #3b0764;
-}
-
-.sponge-waterlogged {
-  background: #fdf4ff;
-  border: 1px solid #f0abfc;
-  color: #3b0764;
-}
-
-.sponge-partial {
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid #94a3b8;
-  color: #f8fafc;
 }
 
 .rainfall-cosmos-tag {

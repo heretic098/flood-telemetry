@@ -124,3 +124,54 @@ test('Issue #120: html_renderer importmap covers config JSON files with version 
   assert.equal(imports['/somerset/js/config/area_profiles.json'], '/somerset/js/config/area_profiles.json?v=2.13.0-test');
   assert.equal(imports['/js/config/topology_coordinates.json'], '/js/config/topology_coordinates.json?v=2.13.0-test');
 });
+
+test('Issue #120: CSS split puts all shared cross-page selectors in base.css with zero page leakage', () => {
+  const baseCss = fs.readFileSync(path.join(ROOT_DIR, 'src/css/base.css'), 'utf8');
+  const requiredInBase = [
+    '.sponge-inline-pill', '.sponge-moist', '.sponge-dry', '.sponge-saturated', '.sponge-waterlogged',
+    '.provenance-tag', '.prov-high', '.prov-medium', '.prov-info',
+    '.visual-evidence-btn', '.road-evidence-btn', '.visual-evidence-btn-night',
+    '.card-title', '.river-tag', '.badge', '.badge-secure', '.badge-passable',
+    '.sparkline-header', '.sparkline-stats-bar', 'svg.micro-sparkline',
+    '.gauge-id-badge', '.gauge-rel-badge',
+    '.inspector-upstream-context', '.ea-upstream-context',
+    '.hyetograph-full-link', '.filter-label', '.status-pill'
+  ];
+  for (const sel of requiredInBase) {
+    assert.ok(baseCss.includes(sel), `base.css must define shared cross-page selector ${sel}`);
+  }
+
+  const allCssFiles = ['base.css', 'dashboard.css', 'topology.css', 'rainfall.css', 'roads.css'];
+  const classToFiles = new Map();
+  for (const f of allCssFiles) {
+    const txt = fs.readFileSync(path.join(ROOT_DIR, 'src/css', f), 'utf8');
+    for (const m of txt.matchAll(/\.([a-zA-Z_][a-zA-Z0-9_-]*)/g)) {
+      if (!classToFiles.has(m[1])) classToFiles.set(m[1], new Set());
+      classToFiles.get(m[1]).add(f);
+    }
+  }
+
+  const strictPages = [
+    { name: 'topology.html', ownCss: 'topology.css', sources: ['src/topology.html', 'src/js/topology.js', 'src/js/modules/topology_inspector_renderers.js', 'src/js/modules/ea_warnings_panel.js', 'src/js/modules/tide_outlook_ui.js'] },
+    { name: 'roads.html', ownCss: 'roads.css', sources: ['src/roads.html', 'src/js/roads.js', 'src/js/modules/tide_outlook_ui.js'] },
+    { name: 'methodology.html', ownCss: null, sources: ['src/methodology.html'] }
+  ];
+  for (const page of strictPages) {
+    for (const srcRel of page.sources) {
+      const txt = fs.readFileSync(path.join(ROOT_DIR, srcRel), 'utf8');
+      const matches = [
+        ...txt.matchAll(/class\s*=\s*["'`]([^"'`${}]+)["'`]/g),
+        ...txt.matchAll(/classList\.(?:add|toggle|contains|remove)\(\s*["'`]([^"'`]+)["'`]/g)
+      ];
+      for (const m of matches) {
+        for (const cls of m[1].trim().split(/\s+/)) {
+          if (!cls || cls.includes('$')) continue;
+          const definedIn = classToFiles.get(cls);
+          if (!definedIn) continue;
+          const loaded = definedIn.has('base.css') || (page.ownCss && definedIn.has(page.ownCss));
+          assert.ok(loaded, `${page.name} (${srcRel}) uses .${cls} which is missing from base.css + ${page.ownCss}`);
+        }
+      }
+    }
+  }
+});

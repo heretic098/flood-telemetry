@@ -32,12 +32,6 @@
   flex-wrap: wrap;
 }
 
-.filter-label {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
 .filter-buttons {
   display: flex;
   gap: 0.4rem;
@@ -523,48 +517,6 @@ svg#topology-svg.panning {
   color: var(--text-secondary);
 }
 
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.65rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.status-pill.status-secure {
-  background: var(--status-secure-bg);
-  border: 1px solid var(--status-secure-border);
-  color: var(--status-secure-text);
-}
-
-.status-pill.status-near-crest {
-  background: var(--status-warning-bg);
-  border: 1px solid var(--status-warning-border);
-  color: var(--status-warning-text);
-}
-
-.status-pill.status-overtopping {
-  background: var(--status-overtopping-bg);
-  border: 1px solid var(--status-overtopping-border);
-  color: var(--status-overtopping-text);
-}
-
-.status-pill.status-tide-locked {
-  background: var(--status-tide-bg);
-  border: 1px solid var(--status-tide-border);
-  color: var(--status-tide-text);
-}
-
-.status-pill.status-open {
-  background: var(--status-open-bg);
-  border: 1px solid var(--status-open-border);
-  color: var(--status-open-text);
-}
 
 .clearance-pill {
   font-size: 0.78rem;

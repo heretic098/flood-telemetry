@@ -215,11 +215,6 @@
 }
 
 /* Badges for Roads (Triple Encoded) */
-.badge-passable {
-  background: rgba(16, 185, 129, 0.2);
-  border: 1px solid #10b981;
-  color: #ecfdf5;
-}
 
 .badge-encroaching {
   background: rgba(245, 158, 11, 0.2);
