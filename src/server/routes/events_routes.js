@@ -79,8 +79,11 @@ export function createEventsRouteHandler({
         });
         let weatherWarningsSnapshot = null;
         let forecastSnapshot = null;
+        const isNonSomersetCatchment = Boolean(catchmentId && catchmentId !== 'somerset');
         try { weatherWarningsSnapshot = getWeatherWarningsSnapshot(db, { nowMs }); } catch { /* degrade */ }
-        try { forecastSnapshot = getForecastSnapshot(db, { nowMs }); } catch { /* degrade */ }
+        if (!isNonSomersetCatchment) {
+          try { forecastSnapshot = getForecastSnapshot(db, { nowMs }); } catch { /* degrade */ }
+        }
         const updateText = formatPatchUpdateText({
           nowMs,
           generatedAt: nowMs,

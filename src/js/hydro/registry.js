@@ -172,7 +172,8 @@ export const CANONICAL_CATCHMENT_IDS = Object.freeze([
   'yeo_isle',
   'sowy_ksd',
   'estuary',
-  'brue_sheppey'
+  'brue_sheppey',
+  'axe_cheddar'
 ]);
 
 /**
@@ -1194,6 +1195,79 @@ export const STATION_REGISTRY = {
       datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (datumAOD, 0.00m offset, WISKI 521196_FW)' },
       alert: { tier: 4, label: 'Pending EA Stage Threshold', authority: 'No EA stageScale or published IDB/EA sluice threshold (observation-only outfall penning monitor)' }
     }
+  },
+
+  // --- Somerset River Axe & Cheddar Yeo (Wave 4 Issue #88, 112WAFTNSA / 112FWTBRE03 / 112FWTUPH01-02) ---
+  '52205': {
+    id: '52205',
+    name: 'Wookey (River Axe)',
+    river: 'River Axe',
+    catchment: 'axe_cheddar',
+    driving_rainfall_zones: Object.freeze(['axe_cheddar']),
+    node_type: 'gauge',
+    measure_id: '52205-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 27.916,
+    baseline_invert_mAOD: 28.016,
+    typical_low_mAOD: 28.335,
+    alert_level_mAOD: 28.68,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 28.60,
+    downstream_node_id: '51130',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3059',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+27.916m ODN, RLOI 3059)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (28.016m AOD)' },
+      alert: { tier: 2, label: 'EA Typical High / Alert', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3059 (28.68m AOD)' }
+    }
+  },
+  '52229': {
+    id: '52229',
+    name: 'Cheddar Gorge (Cheddar Yeo)',
+    river: 'Cheddar Yeo',
+    catchment: 'axe_cheddar',
+    driving_rainfall_zones: Object.freeze(['axe_cheddar']),
+    node_type: 'gauge',
+    measure_id: '52229-level-1-i-15_min-mASD',
+    datum_offset_mAOD: null,
+    is_relative_datum: true,
+    stage_unit: 'mASD',
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    alert_level_local_m: 0.36,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: null,
+    fallback_stage_local_m: 0.26,
+    downstream_node_id: '51130',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3410',
+    provenance: {
+      datum: { tier: 3, label: 'Local Zero Only (Unsurveyed)', authority: 'EA stageScale.datum = 0 (relative mASD only; mAOD Newlyn datum unpublished, RLOI 3410)' },
+      alert: { tier: 2, label: 'EA Local Alert Threshold', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3410 low-lying land (0.36 mASD local stage)' }
+    }
+  },
+  '51130': {
+    id: '51130',
+    name: 'Uphill Rhyne Terrace (River Axe Outfall)',
+    river: 'River Axe / Uphill Great Rhyne',
+    catchment: 'axe_cheddar',
+    driving_rainfall_zones: Object.freeze(['axe_cheddar']),
+    node_type: 'gauge',
+    measure_id: '51130-level-stage-i-15_min-mAOD',
+    datum_offset_mAOD: 0.00,
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 3.29,
+    downstream_node_id: null,
+    has_sparkline: true,
+    provenance: {
+      datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (datumAOD, 0.00m offset, WISKI 521205, North Somerset coastal boundary)' },
+      alert: { tier: 4, label: 'Pending EA Stage Threshold', authority: 'No EA stageScale or published threshold (observation-only coastal Axe boundary gauge; no gate-aperture inference)' }
+    }
   }
 };
 
@@ -1243,7 +1317,10 @@ export const STATION_MAX_ON_RECORD = Object.freeze({
   '52213': Object.freeze({ mAOD: 3.090, local_m: 3.090, dateTime: '2000-11-15T00:00:00Z' }),
   E10525: null,
   E10565: null,
-  E9092: null
+  E9092: null,
+  '52205': Object.freeze({ mAOD: 29.317, local_m: 1.401, dateTime: '2020-10-04T00:00:00Z' }),
+  '52229': Object.freeze({ mAOD: null, local_m: 0.642, dateTime: '2020-10-05T00:00:00Z' }),
+  '51130': null
 });
 
 // Attach verified max_on_record_* fields onto STATION_REGISTRY entries [RULE-SSOT-01, Issue #112]
@@ -1298,7 +1375,10 @@ const STEP_RESET_NEIGHBOURS = Object.freeze({
   '52226': ['E4660'],
   E4660: ['52226'],
   '52213': ['E10525'],
-  E10525: ['52213']
+  E10525: ['52213'],
+  // Somerset River Axe & Cheddar Yeo (strictly isolated)
+  '52205': ['51130'],
+  '51130': ['52205']
 });
 
 /**
@@ -1983,7 +2063,8 @@ export const GAUGE_DATUMS = {
   '52208': 63.286,
   '52211': 57.000,
   '52226': 124.338,
-  E4660: 120.388
+  E4660: 120.388,
+  '52205': 27.916
 };
 
 /**
@@ -2091,6 +2172,9 @@ export const HYDRO_THRESHOLDS = {
   E10525: { ALERT_MAOD: null, DATUM_MAOD: 0.00, BASELINE_MAOD: 0.50 },
   E10565: { ALERT_MAOD: null, ALERT_LOCAL_M: null, DATUM_MAOD: null },
   E9092: { ALERT_MAOD: null, DATUM_MAOD: 0.00, BASELINE_MAOD: 1.50 },
+  '52205': { ALERT_MAOD: 28.68, DATUM_MAOD: 27.916, BASELINE_MAOD: 28.016, TYPICAL_LOW_MAOD: 28.335, TYPICAL_HIGH_MAOD: 28.681, MAX_ON_RECORD_MAOD: 29.317 },
+  '52229': { ALERT_MAOD: null, ALERT_LOCAL_M: 0.36, DATUM_MAOD: null, BASELINE_LOCAL_M: 0.014, TYPICAL_LOW_LOCAL_M: 0.078, TYPICAL_HIGH_LOCAL_M: 0.360, MAX_ON_RECORD_LOCAL_M: 0.642 },
+  '51130': { ALERT_MAOD: null, DATUM_MAOD: 0.00 },
 
   // Named aliases for backward compatibility
   HOOKBRIDGE: {
@@ -2586,6 +2670,45 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     catchment: 'brue_sheppey',
     primary_gauges: Object.freeze(['E9092', 'E10525']),
     associated_roads: Object.freeze([])
+  }),
+  '112WAFTNSA': Object.freeze({
+    notation: '112WAFTNSA',
+    type: 'FLOOD_ALERT_AREA',
+    name: 'North Somerset area',
+    description: 'North Somerset Flood Alert Area covering Somerset River Axe and Cheddar Yeo, alongside Congresbury Yeo and River Banwell.',
+    catchment: 'axe_cheddar',
+    is_monitored_catchment: true,
+    monitoring_status: 'PARTIAL_CATCHMENT',
+    monitoring_note: 'EA area 112WAFTNSA also covers excluded Congresbury Yeo & River Banwell; mid/lower Axe Valley has no live 15-min EA gauges.',
+    primary_gauges: Object.freeze(['52205', '52229', '51130']),
+    associated_roads: Object.freeze([])
+  }),
+  '112FWTBRE03': Object.freeze({
+    notation: '112FWTBRE03',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'Somerset coast at Brean and Lympsham',
+    description: 'Coastal and River Axe estuary tidal flood warning area including Brean, Lympsham, Bleadon, Loxton, Wick, and Edingworth.',
+    catchment: 'axe_cheddar',
+    primary_gauges: Object.freeze(['51130']),
+    associated_roads: Object.freeze([])
+  }),
+  '112FWTUPH01': Object.freeze({
+    notation: '112FWTUPH01',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'Somerset coast at Uphill, River Axe outfall (Zone 1)',
+    description: 'Coastal and River Axe outfall flood warning area at Uphill.',
+    catchment: 'axe_cheddar',
+    primary_gauges: Object.freeze(['51130']),
+    associated_roads: Object.freeze([])
+  }),
+  '112FWTUPH02': Object.freeze({
+    notation: '112FWTUPH02',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'Somerset coast at Uphill, Great Rhyne & Axe mouth (Zone 2)',
+    description: 'Coastal and Uphill Great Rhyne flood warning area at Uphill.',
+    catchment: 'axe_cheddar',
+    primary_gauges: Object.freeze(['51130']),
+    associated_roads: Object.freeze([])
   })
 });
 
@@ -2626,7 +2749,10 @@ const GAUGE_ASSET_CATCHMENT_META = Object.freeze({
   '52213': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
   E10525: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
   E10565: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
-  E9092: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) })
+  E9092: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52205': Object.freeze({ catchment_id: 'axe_cheddar', driving_rainfall_zones: Object.freeze(['axe_cheddar']) }),
+  '52229': Object.freeze({ catchment_id: 'axe_cheddar', driving_rainfall_zones: Object.freeze(['axe_cheddar']) }),
+  '51130': Object.freeze({ catchment_id: 'axe_cheddar', driving_rainfall_zones: Object.freeze(['axe_cheddar']) })
 });
 
 export const ASSET_DEFINITIONS = Object.freeze({
@@ -3104,7 +3230,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
 
   // --- 6. GAUGES ---
   ...Object.fromEntries(
-    ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531', '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125', '52152', '52155', '52234', 'E9094', '52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213', 'E10525', 'E10565', 'E9092'].map(id => {
+    ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531', '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125', '52152', '52155', '52234', 'E9094', '52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213', 'E10525', 'E10565', 'E9092', '52205', '52229', '51130'].map(id => {
       const reg = STATION_REGISTRY[id];
       const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
       const catchmentMeta = GAUGE_ASSET_CATCHMENT_META[id];
@@ -3117,7 +3243,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
           station_id: id,
           catchment_id: catchmentMeta.catchment_id,
           driving_rainfall_zones: catchmentMeta.driving_rainfall_zones,
-          tidal_boundary_station: catchmentMeta.catchment_id === 'brue_sheppey' ? null : '52163',
+          tidal_boundary_station: (catchmentMeta.catchment_id === 'brue_sheppey' || catchmentMeta.catchment_id === 'axe_cheddar') ? null : '52163',
           alert_elevation_mAOD: isRel ? null : (reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null),
           ...(isRel ? { alert_elevation_local_m: reg?.alert_level_local_m ?? null, stage_unit: reg?.stage_unit || 'm', is_relative_datum: true } : {}),
           deadband_alert: HYDRO_DEADBANDS.river_gauge
@@ -3177,6 +3303,7 @@ export function resolveTargetAreaCatchmentIds(notationOrCatchment) {
     case 'parrett_estuary': return ['estuary', 'parrett'];
     case 'levels_general': return ['parrett', 'sowy_ksd', 'yeo_isle', 'tone'];
     case 'brue_sheppey': return ['brue_sheppey'];
+    case 'axe_cheddar': return ['axe_cheddar'];
     default: return CANONICAL_CATCHMENT_IDS.includes(cat) ? [cat] : [];
   }
 }
@@ -3302,7 +3429,7 @@ export function getEAFloodAreaMonitoringMeta(notation) {
   }
   return {
     is_monitored_catchment: true,
-    monitoring_status: 'MONITORED',
-    monitoring_note: null
+    monitoring_status: entry.monitoring_status || 'MONITORED',
+    monitoring_note: entry.monitoring_note || null
   };
 }

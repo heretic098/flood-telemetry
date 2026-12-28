@@ -439,8 +439,10 @@ test('Upstream catchment alerts ingest cleanly, out-of-catchment alerts stay exc
         { '@id': 'W-YPU', floodAreaID: '112WAFYPU', severityLevel: 3, message: 'Upper Yeo & Parrett alert.', timeRaised: '2026-11-30T19:51:00' },
         { '@id': 'W-YPB', floodAreaID: '112WAFYPB', severityLevel: 3, message: 'Bridgwater to Coast alert.', timeRaised: '2026-11-30T19:52:00' },
         { '@id': 'W-SOM3', floodAreaID: '112WATSOM3', severityLevel: 3, message: 'Somerset coast alert.', timeRaised: '2026-11-30T19:53:00' },
-        // Out-of-catchment alerts in county=Somerset feed that must remain excluded
+        // North Somerset area (112WAFTNSA) promoted to Axe/Cheddar PARTIAL_CATCHMENT; Congresbury/Banwell/MBA/Devon Axe remain excluded
         { '@id': 'W-NSA', floodAreaID: '112WAFTNSA', severityLevel: 3, message: 'North Somerset.', timeRaised: '2026-11-30T19:56:00' },
+        { '@id': 'W-CON10', floodAreaID: '112FWFCON10A', severityLevel: 2, message: 'Congresbury Yeo.', timeRaised: '2026-11-30T19:57:00' },
+        { '@id': 'W-CON20', floodAreaID: '112FWFCON20A', severityLevel: 2, message: 'Congresbury Yeo 2.', timeRaised: '2026-11-30T19:58:00' },
         { '@id': 'W-MBA', floodAreaID: '112WAFTMBA', severityLevel: 3, message: 'Mid Bristol Avon.', timeRaised: '2026-11-30T18:05:46' },
         { '@id': 'W-AXE', floodAreaID: '113WABTW09', severityLevel: 3, message: 'River Axe.', timeRaised: '2026-11-30T16:10:38' }
       ]
@@ -454,12 +456,18 @@ test('Upstream catchment alerts ingest cleanly, out-of-catchment alerts stay exc
   assert.deepEqual(activeCodes, [
     '112WAFRTC',
     '112WAFTESR',
+    '112WAFTNSA',
     '112WAFTSES',
     '112WAFTSSR',
     '112WAFYPB',
     '112WAFYPU',
     '112WATSOM3'
   ]);
+
+  const nsaWarning = active.find(w => w.target_area_notation === '112WAFTNSA');
+  assert.equal(nsaWarning.is_monitored_catchment, true);
+  assert.equal(nsaWarning.monitoring_status, 'PARTIAL_CATCHMENT');
+  assert.ok(nsaWarning.monitoring_note && nsaWarning.monitoring_note.includes('Congresbury Yeo'));
 
   // Verify 112WAFTESR self-healed name + associated_roads while keeping trigger_snapshot immutable
   const esrRow = db.prepare(`SELECT area_name, associated_roads_json, trigger_snapshot_json FROM ea_warning_events WHERE target_area_notation = '112WAFTESR'`).get();

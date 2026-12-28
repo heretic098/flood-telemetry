@@ -37,7 +37,8 @@ export const CHANGELOG_CATCHMENT_IDS = Object.freeze([
   'sowy_ksd',
   'estuary',
   'somerset',
-  'brue_sheppey'
+  'brue_sheppey',
+  'axe_cheddar'
 ]);
 
 export const CHANGELOG_EVENT_CLASSES = Object.freeze([

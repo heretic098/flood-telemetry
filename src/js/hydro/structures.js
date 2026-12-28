@@ -133,7 +133,9 @@ export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false, eaW
   const nominalBanner = (typeof options?.nominalBanner === 'string' && options.nominalBanner.trim())
     ? options.nominalBanner.trim()
     : 'SYSTEM SECURE — ALL MOORS NORMAL';
-  const normalScopeLabel = hasTidalOutfall ? 'MOORS NORMAL' : 'BRUE & SHEPPEY GAUGES NORMAL';
+  const normalScopeLabel = (typeof options?.normalScopeLabel === 'string' && options.normalScopeLabel.trim())
+    ? options.normalScopeLabel.trim()
+    : (hasTidalOutfall ? 'MOORS NORMAL' : nominalBanner.replace(/^SYSTEM SECURE\s*[—–-]\s*(?:ALL\s+)?/i, ''));
 
   const totalWarnings = warnings.length + offline.length;
   const activeEACount = Math.max(0, Number(eaWarningsSummary?.active_count) || 0);
@@ -884,10 +886,13 @@ export function evaluateCatchmentGlobalRollup(measures = {}, catchmentConfig = n
   }
 
   const hasTidalOutfall = rollup ? (rollup.tidal_outfall !== null && rollup.has_tidal_outfall !== false) : true;
-  const nominalBanner = rollup?.nominal_banner;
+  const nominalBanner = rollup?.nominal_banner
+    || (rollup?.nominal_label ? `SYSTEM SECURE — ${rollup.nominal_label}` : undefined);
+  const normalScopeLabel = rollup?.normal_scope_label;
   const globalStatus = aggregateGlobalStatus(evaluations, isTideLocked, options.eaWarningsSummary || null, {
     hasTidalOutfall,
-    nominalBanner
+    nominalBanner,
+    normalScopeLabel
   });
   return { isTideLocked, evaluations, globalStatus };
 }

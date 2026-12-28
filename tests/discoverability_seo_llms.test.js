@@ -108,9 +108,9 @@ test('Machine Discovery: /llms-full.txt includes full station registry and road 
   const res = await httpGet('/llms-full.txt');
   assert.equal(res.status, 200);
 
-  // All 40 stations from STATION_REGISTRY must be documented (29 Somerset + 11 Brue/Sheppey)
+  // All 43 stations from STATION_REGISTRY must be documented (29 Somerset + 11 Brue/Sheppey + 3 Axe/Cheddar)
   const stationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(stationIds.length, 40, 'STATION_REGISTRY must contain 40 stations');
+  assert.equal(stationIds.length, 43, 'STATION_REGISTRY must contain 43 stations');
   for (const stId of stationIds) {
     assert.ok(res.body.includes(stId), `llms-full.txt must reference station ${stId}`);
   }

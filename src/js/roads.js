@@ -125,7 +125,7 @@ export function setupOfflineBanner() {
 /**
  * Updates the summary cards at top of roads.html
  */
-export function updateSummaryCards(counts = { impassable: 0, encroaching: 0, passable: 8, all: 8 }) {
+export function updateSummaryCards(counts = { impassable: 0, encroaching: 0, passable: 8, all: 8 }, options = {}) {
   if (typeof document === 'undefined') return;
 
   const impEl = document.getElementById('summary-impassable-count');
@@ -144,10 +144,16 @@ export function updateSummaryCards(counts = { impassable: 0, encroaching: 0, pas
     } else if (counts.encroaching > 0) {
       bannerEl.className = 'alert-banner banner-alert';
       bannerEl.textContent = `⚠️ HIGHWAY ADVISORY: ${counts.encroaching} CORRIDOR(S) ENCROACHING / INSPECTION PENDING • PROCEED WITH CAUTION`;
+    } else if (counts.all === 0) {
+      bannerEl.className = 'alert-banner banner-secure';
+      bannerEl.textContent = 'NO STAGE-MONITORED ROAD CORRIDORS IN CATCHMENT — CHECK TRAVEL SOMERSET FOR LIVE CLOSURES';
     } else {
       bannerEl.className = 'alert-banner banner-secure';
       const corridorCount = Number(counts.all) || 10;
-      bannerEl.textContent = `ROAD NETWORK NOMINAL: ALL ${corridorCount} MONITORED HIGHWAY CORRIDORS PASSABLE`;
+      const allUnsurveyed = Boolean(options?.allUnsurveyed ?? counts.allUnsurveyed);
+      bannerEl.textContent = allUnsurveyed
+        ? `ROAD NETWORK NOMINAL: No active EA road flood warnings (${corridorCount} routes — surveys pending)`
+        : `ROAD NETWORK NOMINAL: ALL ${corridorCount} MONITORED HIGHWAY CORRIDORS PASSABLE`;
     }
   }
 }
@@ -377,7 +383,7 @@ export async function refreshRoadsView() {
       ? new URLSearchParams(window.location.search)
       : null;
     const rawCatchment = urlParams?.get('catchment')?.trim()?.toLowerCase() || '';
-    const requestedCatchment = (rawCatchment === 'somerset' || rawCatchment === 'brue_sheppey') ? rawCatchment : '';
+    const requestedCatchment = (rawCatchment === 'somerset' || rawCatchment === 'brue_sheppey' || rawCatchment === 'axe_cheddar') ? rawCatchment : '';
 
     const [statusData, brueStatusData, recentEvents] = await Promise.all([
       fetchTelemetryData(requestedCatchment || null),
@@ -386,7 +392,7 @@ export async function refreshRoadsView() {
     ]);
     mountTideWatchStrip(
       document.getElementById('tide-watch-strip'),
-      requestedCatchment === 'brue_sheppey' ? null : (statusData?.tidal_intelligence ?? null),
+      (requestedCatchment && requestedCatchment !== 'somerset') ? null : (statusData?.tidal_intelligence ?? null),
       { targetHref: 'topology.html?station=52163' }
     );
     const activeEventsMap = new Map();
@@ -436,7 +442,8 @@ export async function refreshRoadsView() {
       passable: corridorsList.filter(c => c.status === 'PASSABLE').length
     };
 
-    updateSummaryCards(counts);
+    const allUnsurveyed = corridorsList.length > 0 && corridorsList.every(c => c.survey_tier === 'UNSURVEYED');
+    updateSummaryCards(counts, { allUnsurveyed });
 
     // Update filter button labels with fresh counts
     const btnAll = document.querySelector('.road-filter-btn[data-filter="all"]');
@@ -444,7 +451,7 @@ export async function refreshRoadsView() {
     const btnEnc = document.querySelector('.road-filter-btn[data-filter="encroaching"]');
     const btnPass = document.querySelector('.road-filter-btn[data-filter="passable"]');
 
-    if (btnAll) btnAll.textContent = `All (${counts.all || corridorsList.length})`;
+    if (btnAll) btnAll.textContent = `All (${counts.all})`;
     if (btnImp) btnImp.textContent = `🔴 Closed (${counts.impassable || 0})`;
     if (btnEnc) btnEnc.textContent = `🟡 Caution / Clearing (${counts.encroaching || 0})`;
     if (btnPass) btnPass.textContent = `🟢 Passable (${counts.passable || 0})`;
@@ -452,16 +459,32 @@ export async function refreshRoadsView() {
     // Render corridor rows with individual error boundary
     const container = document.getElementById('roads-corridors-container');
     if (container) {
-      container.innerHTML = corridorsList.map(c => {
-        try {
-          const correlatedEv = evidenceByAsset.get(c.asset_id) || activeEventsMap.get(c.asset_id) || null;
-          return renderCorridorRow(c, correlatedEv);
-        } catch (rowErr) {
-          console.error('[Corridor Render Error]', rowErr);
-          return renderCorridorFallbackRow(c, rowErr);
-        }
-      }).join('');
-      applyFilterToCorridors(currentFilter);
+      if (corridorsList.length === 0) {
+        container.innerHTML = `
+          <section class="road-corridor-row" style="padding: 1.5rem;">
+            <div class="corridor-main-info">
+              <div class="corridor-title-group">
+                <span class="road-status-badge badge-passable">ℹ️ NO STAGE-MONITORED ROADS</span>
+                <h3 class="corridor-name">No stage-monitored road corridors in this catchment</h3>
+              </div>
+              <p class="corridor-desc" style="color: #cbd5e1; margin-top: 0.5rem;">
+                Road crowns across Somerset River Axe &amp; Cheddar Yeo have no published topographic surveys or dedicated inland flood warning road triggers. Check <a href="https://www.travelsomerset.co.uk" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:underline;">Travel Somerset ↗</a> and <a href="https://check-for-flooding.service.gov.uk" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:underline;">GOV.UK Flood Warnings ↗</a> for live closures.
+              </p>
+            </div>
+          </section>
+        `;
+      } else {
+        container.innerHTML = corridorsList.map(c => {
+          try {
+            const correlatedEv = evidenceByAsset.get(c.asset_id) || activeEventsMap.get(c.asset_id) || null;
+            return renderCorridorRow(c, correlatedEv);
+          } catch (rowErr) {
+            console.error('[Corridor Render Error]', rowErr);
+            return renderCorridorFallbackRow(c, rowErr);
+          }
+        }).join('');
+        applyFilterToCorridors(currentFilter);
+      }
     }
 
     // Update freshness pill with Triple Encoding [WP 1.2]

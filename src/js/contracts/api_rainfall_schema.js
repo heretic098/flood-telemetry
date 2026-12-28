@@ -54,7 +54,8 @@ export const CANONICAL_RAINFALL_CATCHMENT_IDS = Object.freeze([
   'parrett_upland',
   'isle_upland',
   'moors_lowland',
-  'brue_sheppey'
+  'brue_sheppey',
+  'axe_cheddar'
 ]);
 
 export const RAINFALL_ANOMALY_FLAGS = Object.freeze([

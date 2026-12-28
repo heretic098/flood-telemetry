@@ -53,7 +53,8 @@ export const CATCHMENT_TO_RAIN_ZONES = Object.freeze({
   sowy_ksd: Object.freeze(['parrett_upland', 'moors_lowland']),
   tributaries: Object.freeze(['tributaries_upland', 'parrett_upland', 'moors_lowland']),
   estuary: Object.freeze(['moors_lowland']),
-  brue_sheppey: Object.freeze(['brue_sheppey'])
+  brue_sheppey: Object.freeze(['brue_sheppey']),
+  axe_cheddar: Object.freeze(['axe_cheddar'])
 });
 
 export const CANONICAL_EVENT_CLASS_SET = new Set([
@@ -80,7 +81,9 @@ export const STRUCTURAL_UPSTREAM_LINKS = Object.freeze({
   '52206': Object.freeze(['52207']),
   E4660: Object.freeze(['52226']),
   '52212': Object.freeze(['E4660']),
-  E10525: Object.freeze(['52213'])
+  E10525: Object.freeze(['52213']),
+  // Somerset River Axe & Cheddar Yeo (strictly isolated)
+  '51130': Object.freeze(['52205', '52229'])
 });
 
 export const DUNBALL_LEADING_STATION_SET = new Set(['52163', 'E9094', 'E9531', '52157', '52159', '52127']);

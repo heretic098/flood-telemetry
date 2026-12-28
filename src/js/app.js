@@ -275,7 +275,7 @@ function syncMyPatchUiState() {
   }
   if (summaryEl) {
     if (activeCatchmentId !== 'somerset') {
-      summaryEl.textContent = 'River Brue, Sheppey & North Drain telemetry';
+      summaryEl.textContent = hydroConfig?.description || `${hydroConfig?.name || activeCatchmentId} telemetry`;
     } else {
       summaryEl.textContent = profile
         ? `Showing ${profile.label} cards, events & 24h update`
@@ -392,7 +392,7 @@ async function handleCopyUpdateClick() {
     : null;
   const label = profile
     ? profile.label
-    : (isNonSomerset ? (hydroConfig?.name || 'River Brue & River Sheppey') : 'All Somerset');
+    : (isNonSomerset ? (hydroConfig?.name || activeCatchmentId) : 'All Somerset');
 
   let updateText = '';
   try {
@@ -402,7 +402,7 @@ async function handleCopyUpdateClick() {
     const res = await fetch(`/api/summary.md?${qs.toString()}`);
     if (res.ok) {
       const candidate = await res.text();
-      if (candidate.startsWith('Somerset Flood Update') || candidate.startsWith('River Brue') || candidate.startsWith('TELEMETRY NOTICE:')) {
+      if (candidate.startsWith('Somerset Flood Update') || candidate.startsWith('River Brue') || candidate.startsWith('Somerset River Axe') || candidate.startsWith('TELEMETRY NOTICE:')) {
         updateText = candidate;
       }
     }
@@ -422,7 +422,7 @@ async function handleCopyUpdateClick() {
           latestEaReadingAt: latestSystemTimestamps?.latest_ea_reading_at ?? latestDbData?.system_timestamps?.latest_ea_reading_at,
           eaWarnings: latestActiveEAWarnings,
           weatherWarnings: latestWeatherWarningsData?.warnings,
-          forecast: latestForecastData,
+          forecast: isNonSomerset ? null : latestForecastData,
           roads: roadCorridors,
           rainfall: latestRainfallData,
           changedInWindow: latestEventsPayload?.changed_in_window,
@@ -539,15 +539,32 @@ function syncCatchmentUiState() {
     patchLabel.hidden = !isSomerset;
   }
   if (patchSummary && !isSomerset) {
-    patchSummary.textContent = 'River Brue, Sheppey & North Drain telemetry';
+    patchSummary.textContent = hydroConfig?.description || `${hydroConfig?.name || activeCatchmentId} telemetry`;
   }
   if (resetBtn && !isSomerset) {
     resetBtn.classList?.add('hidden');
   }
+  const noticeEl = document.getElementById('catchment-coverage-notice');
+  if (noticeEl) {
+    const noticeText = typeof hydroConfig?.coverage_notice === 'string' ? hydroConfig.coverage_notice.trim() : '';
+    if (noticeText) {
+      noticeEl.innerHTML = `<span aria-hidden="true">ℹ️</span> <strong>Telemetry Coverage Notice:</strong> ${escapeHTML(noticeText)}`;
+      noticeEl.classList?.remove('hidden');
+      noticeEl.hidden = false;
+    } else {
+      noticeEl.innerHTML = '';
+      noticeEl.classList?.add('hidden');
+      noticeEl.hidden = true;
+    }
+  }
   if (hydroConfig && hydroConfig.name) {
-    const h1Elem = document.querySelector('h1');
+    const h1Elem = document.querySelector('header h1') || document.querySelector('h1');
     if (h1Elem) {
       h1Elem.innerText = `${hydroConfig.name} Flood Status`;
+    }
+    const printH1 = document.querySelector('.print-situation-header h1');
+    if (printH1) {
+      printH1.innerText = `${hydroConfig.name} — Flood Telemetry Situation Report`;
     }
     document.title = `${hydroConfig.name} Flood & Infrastructure Status`;
   }
@@ -671,6 +688,15 @@ export function updateRoadStatusSummaryBanner(roadData) {
 
   if (affectedCount === 0) {
     banner.className = 'road-status-banner banner-passable';
+    if (counts.all === 0) {
+      banner.innerHTML = `
+        <a href="${roadsHref}" class="road-banner-inner" id="road-banner-link">
+          <span class="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> No stage-monitored road corridors in catchment (check Travel Somerset)</span>
+          <span class="road-banner-action">View Roads Status ↗</span>
+        </a>
+      `;
+      return;
+    }
     const routeCount = counts.all || corridorsList.length || 10;
     const allUnsurveyed = corridorsList.length > 0 && corridorsList.every(c => c.survey_tier === 'UNSURVEYED');
     const summaryText = allUnsurveyed
@@ -1410,10 +1436,15 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
       const earlierHint = winKey === '24h'
         ? ' Earlier resolved events remain under Last 7d or Archive.'
         : (winKey === '7d' ? ' Earlier resolved events remain under Archive.' : '');
+      const emptyScopeSub = activeCatchmentId === 'brue_sheppey'
+        ? 'Monitored River Brue & River Sheppey gauges and EA road-warning corridors only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).'
+        : (activeCatchmentId === 'axe_cheddar'
+          ? 'Monitored upper River Axe (Wookey 52205), Cheddar Yeo (52229), and Uphill Rhyne Terrace (51130) gauges only — mid/lower River Axe has no live 15-min EA gauges (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).'
+          : 'Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).');
       listParts.push(`
         <div class="events-timeline-empty">
           <span>No monitored threshold crossings or EA flood warning changes in the ${escapeHTML(windowText)}.</span>
-          <span class="events-timeline-empty-sub">${activeCatchmentId === 'brue_sheppey' ? 'Monitored River Brue & River Sheppey gauges and EA road-warning corridors only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).' : 'Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).'} ${earlierHint}</span>
+          <span class="events-timeline-empty-sub">${emptyScopeSub} ${earlierHint}</span>
           ${quickBtnHtml}
         </div>
       `);
@@ -2124,9 +2155,12 @@ export async function refreshLiveDashboard() {
         has_flood_alert: latestActiveEAWarnings.some(w => Number(w?.severity_level) === 3)
       }
     : null);
+  const rollupBanner = hydroConfig?.status_rollup?.nominal_banner
+    || (hydroConfig?.status_rollup?.nominal_label ? `SYSTEM SECURE — ${hydroConfig.status_rollup.nominal_label}` : undefined);
   const globalStat = aggregateGlobalStatus(evals, isTideLocked, eaSummaryForGlobal, {
     hasTidalOutfall: hasTidalOutfallForGlobal,
-    nominalBanner: hydroConfig?.status_rollup?.nominal_banner
+    nominalBanner: rollupBanner,
+    normalScopeLabel: hydroConfig?.status_rollup?.normal_scope_label
   });
   const counterPillElem = document.getElementById('counter-pill');
   if (counterPillElem) counterPillElem.innerText = globalStat.counterPill;

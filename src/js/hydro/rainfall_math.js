@@ -165,6 +165,17 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     pillar: 'upland',
     river: 'River Brue, River Sheppey & North Drain',
     downstream_station_ids: Object.freeze(['52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213'])
+  }),
+  axe_cheddar: Object.freeze({
+    id: 'axe_cheddar',
+    label: 'Mendip West & Axe Valley (Somerset River Axe & Cheddar Yeo)',
+    short_label: 'Axe & Cheddar',
+    pill_label: 'Axe & Cheddar',
+    display_label: 'Somerset River Axe & Cheddar Yeo',
+    topology_badge_prefix: 'Axe & Cheddar',
+    pillar: 'upland',
+    river: 'River Axe & Cheddar Yeo',
+    downstream_station_ids: Object.freeze(['52205', '52229', '51130'])
   })
 });
 
@@ -189,7 +200,8 @@ export const RAINFALL_GAUGE_ZONE_DISPLAY_ORDER = Object.freeze([
   'moors_lowland',
   'isle_upland',
   'parrett_upland',
-  'brue_sheppey'
+  'brue_sheppey',
+  'axe_cheddar'
 ]);
 
 /**
@@ -202,7 +214,8 @@ export const RAINGAUGE_STATION_DISPLAY_ORDER = Object.freeze([
   '52147', '52105', '52227', '52102',
   '52129',
   '52148', '52103', '52149',
-  '52210', '52222', '52224', '53114', '53115'
+  '52210', '52222', '52224', '53114', '53115',
+  '52201', '52225'
 ]);
 
 function createRaingaugeStationEntry(def) {
@@ -585,6 +598,40 @@ export const RAINGAUGE_REGISTRY = Object.freeze({
     long: -2.450174,
     easting: 368650,
     northing: 145750
+  }),
+  '52201': createRaingaugeStationEntry({
+    id: '52201',
+    wiski_id: '407214',
+    name: 'Priddy Chancellors Farm (Central Mendip)',
+    ea_label: 'Priddy',
+    measure_id: '52201-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'axe_cheddar',
+    catchment_tags: ['axe_cheddar', 'upper_axe_cheddar'],
+    pillar: 'upland',
+    sub_catchment: 'Central Mendip Plateau (Wookey & Cheddar Headwaters)',
+    correlated_river_station_id: '52205',
+    grid_reference: 'ST524525',
+    lat: 51.270106,
+    long: -2.682976,
+    easting: 352450,
+    northing: 152550
+  }),
+  '52225': createRaingaugeStationEntry({
+    id: '52225',
+    wiski_id: '407632',
+    name: 'Clewer (Lower Axe & Wedmore Moors)',
+    ea_label: 'Clewer',
+    measure_id: '52225-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'axe_cheddar',
+    catchment_tags: ['axe_cheddar', 'lower_axe'],
+    pillar: 'lowland',
+    sub_catchment: 'Lower River Axe & Wedmore Moors',
+    correlated_river_station_id: '51130',
+    grid_reference: 'ST438515',
+    lat: 51.260331,
+    long: -2.806081,
+    easting: 343850,
+    northing: 151550
   })
 });
 
@@ -1213,7 +1260,7 @@ export function aggregateCatchmentRainfall(readingsByStationOrMeasure = {}, opti
     stationsById[stationRecord.id] = stationRecord;
   }
 
-  const canonicalZones = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland', 'brue_sheppey'];
+  const canonicalZones = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland', 'brue_sheppey', 'axe_cheddar'];
   const catchments = {};
 
   for (const zoneId of canonicalZones) {

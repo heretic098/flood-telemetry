@@ -41,6 +41,14 @@ export const DASHBOARD_CARD_EA_AREAS = Object.freeze({
   'card-brue-drains': Object.freeze({
     title: 'North Drain, Gold Corner & Huntspill',
     targetAreas: Object.freeze(['112WAFTESR', '112FWTBUR03'])
+  }),
+  'card-axe-corridor': Object.freeze({
+    title: 'River Axe Corridor',
+    targetAreas: Object.freeze(['112WAFTNSA', '112FWTBRE03', '112FWTUPH01', '112FWTUPH02'])
+  }),
+  'card-cheddar-corridor': Object.freeze({
+    title: 'Cheddar Yeo Corridor',
+    targetAreas: Object.freeze(['112WAFTNSA'])
   })
 });
 
@@ -363,9 +371,15 @@ function renderEAWarningsBody(bodyEl, warnings = [], filterArea = null) {
     const monitoringMeta = getEAFloodAreaMonitoringMeta(notation);
     const isUnmonitored = w.is_monitored_catchment === false || !monitoringMeta.is_monitored_catchment;
     const unmonitoredNote = w.monitoring_note || monitoringMeta.monitoring_note || 'Local river gauges for this EA area are not yet tracked on this dashboard';
+    const partialNote = w.monitoring_note || monitoringMeta.monitoring_note || '';
+    const isPartial = !isUnmonitored &&
+      (w.monitoring_status === 'PARTIAL_CATCHMENT' || monitoringMeta.monitoring_status === 'PARTIAL_CATCHMENT') &&
+      Boolean(partialNote);
     const unmonitoredCalloutHtml = isUnmonitored
       ? `<div class="ea-unmonitored-callout" role="note"><span aria-hidden="true">ℹ️</span> <strong>Unmonitored Catchment on This Dashboard:</strong> ${escapeHTML(unmonitoredNote)}</div>`
-      : '';
+      : (isPartial
+        ? `<div class="ea-unmonitored-callout" role="note"><span aria-hidden="true">ℹ️</span> <strong>Partial Catchment Coverage:</strong> ${escapeHTML(partialNote)}</div>`
+        : '');
     const cards = getDashboardCardsForTargetArea(notation);
     const roads = Array.isArray(w.correlated_roads) ? w.correlated_roads : [];
     const history = Array.isArray(w.narrative_history) ? w.narrative_history : [];

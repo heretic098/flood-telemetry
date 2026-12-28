@@ -1,0 +1,139 @@
+{
+  "id": "axe_cheddar",
+  "name": "Somerset River Axe & Cheddar Yeo",
+  "region": "South West",
+  "description": "Real-time telemetry dashboard for Somerset River Axe & Cheddar Yeo flood status (Mendip West, Wookey, Cheddar Gorge & Uphill boundary)",
+  "coverage_notice": "Mid/lower River Axe (Wedmore, Mark, Clewer, Panborough, Bleadon) has no live 15-min EA Flood Monitoring gauges (EA Hydrology batch archive only, ~12 days delayed / Unchecked). EA Flood Alert area 112WAFTNSA (North Somerset area) also bundles excluded Congresbury Yeo & River Banwell.",
+  "ea_flood_areas": [
+    "112WAFTNSA",
+    "112FWTBRE03",
+    "112FWTUPH01",
+    "112FWTUPH02"
+  ],
+  "systems": {
+    "river_axe": {
+      "id": "river_axe",
+      "name": "Somerset River Axe Corridor",
+      "catchment": "River Axe",
+      "stations": ["52205", "51130"]
+    },
+    "cheddar_yeo": {
+      "id": "cheddar_yeo",
+      "name": "Cheddar Yeo Corridor",
+      "catchment": "Cheddar Yeo",
+      "stations": ["52229"]
+    }
+  },
+  "status_rollup": {
+    "tidal_outfall": null,
+    "has_tidal_outfall": false,
+    "nominal_banner": "SYSTEM SECURE — ALL MONITORED AXE & CHEDDAR GAUGES NORMAL",
+    "nominal_label": "ALL MONITORED AXE & CHEDDAR GAUGES NORMAL",
+    "normal_scope_label": "MONITORED AXE & CHEDDAR GAUGES NORMAL",
+    "evaluations": [
+      { "type": "gauge_alert", "station_id": "52205", "name": "Wookey (52205)", "alert_level_mAOD": 28.68 },
+      { "type": "gauge_alert", "station_id": "52229", "name": "Cheddar Gorge (52229)", "is_relative_datum": true, "alert_level_local_m": 0.36 }
+    ]
+  },
+  "dashboard_cards": [
+    {
+      "id": "card-axe-corridor",
+      "archetype": "fluvial_corridor",
+      "fault_group": "river_axe",
+      "station_id": "52205",
+      "hero_station_id": "52205",
+      "station_ids": ["52205", "51130"],
+      "upstream_station_ids": ["52205"],
+      "title": "River Axe Corridor",
+      "fallback_title": "River Axe Corridor",
+      "river_tag": "Catchment: Somerset River Axe (Wookey → Uphill Boundary)",
+      "subtitle": "Upper River Axe at Wookey (52205) and coastal boundary gauge at Uphill Rhyne Terrace (51130 — pending EA stage threshold). Mid/lower River Axe (Wedmore, Mark, Clewer, Panborough, Bleadon) has no live 15-min EA Flood Monitoring gauges."
+    },
+    {
+      "id": "card-cheddar-corridor",
+      "archetype": "fluvial_corridor",
+      "fault_group": "cheddar_yeo",
+      "station_id": "52229",
+      "hero_station_id": "52229",
+      "station_ids": ["52229"],
+      "upstream_station_ids": [],
+      "title": "Cheddar Yeo Corridor",
+      "fallback_title": "Cheddar Yeo Corridor",
+      "river_tag": "Catchment: Cheddar Yeo (Cheddar Gorge)",
+      "subtitle": "Cheddar Gorge (52229) local stage only (REL • No mAOD — unpublished zero datum; GOV.UK low-lying land alert at 0.36 mASD)."
+    }
+  ],
+  "topology": {
+    "catchment_id": "axe_cheddar",
+    "coupled_rules": {},
+    "chains": [
+      {
+        "id": "axe_main",
+        "name": "Somerset River Axe Chain",
+        "direction": "East → West (Wookey → Uphill Boundary)",
+        "nodes": ["52205", "51130"]
+      },
+      {
+        "id": "cheddar_yeo",
+        "name": "Cheddar Yeo Feeder",
+        "direction": "North-East → West (Cheddar Gorge → Axe Valley)",
+        "nodes": ["52229", "51130"]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "52205",
+        "name": "Wookey (River Axe)",
+        "river": "River Axe",
+        "catchment": "axe_cheddar",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "51130",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3059",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "52229",
+        "name": "Cheddar Gorge (Cheddar Yeo)",
+        "river": "Cheddar Yeo",
+        "catchment": "axe_cheddar",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "51130",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3410",
+        "status_rule": { "type": "alert_threshold_local" }
+      },
+      {
+        "id": "51130",
+        "name": "Uphill Rhyne Terrace (River Axe Outfall)",
+        "river": "River Axe / Uphill Great Rhyne",
+        "catchment": "axe_cheddar",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": null,
+        "has_sparkline": true,
+        "ea_link": "https://environment.data.gov.uk/flood-monitoring/id/stations/51130.html",
+        "status_rule": { "type": "alert_threshold" }
+      }
+    ],
+    "edges": [
+      {
+        "from": "52205",
+        "to": "51130",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      },
+      {
+        "from": "52229",
+        "to": "51130",
+        "type": "uncalibrated_feeder",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      }
+    ],
+    "flanking_polders": []
+  }
+}

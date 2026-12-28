@@ -12,7 +12,7 @@
         "@id": "https://floodtelemetry.uk/rainfall.html#webpage",
         "url": "https://floodtelemetry.uk/rainfall.html",
         "name": "Somerset Levels Catchment Rainfall & Raingauges | Flood Telemetry",
-        "description": "Live 15-minute tipping-bucket raingauge telemetry across 19 UK Environment Agency stations covering Somerset Levels upland headwaters, lowland moors, and River Brue & Sheppey.",
+        "description": "Live 15-minute tipping-bucket raingauge telemetry across 21 UK Environment Agency stations covering Somerset Levels upland headwaters, lowland moors, River Brue & Sheppey, and Somerset River Axe & Cheddar Yeo.",
         "isPartOf": {
           "@type": "WebSite",
           "@id": "https://floodtelemetry.uk/#website",
@@ -24,7 +24,7 @@
         "@type": "Dataset",
         "@id": "https://floodtelemetry.uk/rainfall.html#dataset",
         "name": "Somerset Levels Catchment Rainfall Telemetry & 1 km Radar Context",
-        "description": "Rolling 1h, 6h, 24h, and 48h liquid rainfall depth accumulations (mm), 4-tier 30-day API_30 weighted rainfall index across UK Environment Agency tipping-bucket raingauges (19 monitored across Somerset & Brue/Sheppey, OGL v3.0), UKCEH COSMOS-UK soil moisture (NWYKE & SYDLG, OGL v3.0), EA Dorset chalk boreholes (44239, 44240, 44237, 44236, OGL v3.0), and segregated UK Met Office 1 km composite radar catchment summaries (CC BY-SA 4.0).",
+        "description": "Rolling 1h, 6h, 24h, and 48h liquid rainfall depth accumulations (mm), 4-tier 30-day API_30 weighted rainfall index across UK Environment Agency tipping-bucket raingauges (21 monitored across Somerset, Brue/Sheppey & Axe/Cheddar, OGL v3.0), UKCEH COSMOS-UK soil moisture (NWYKE & SYDLG, OGL v3.0), EA Dorset chalk boreholes (44239, 44240, 44237, 44236, OGL v3.0), and segregated UK Met Office 1 km composite radar catchment summaries (CC BY-SA 4.0).",
         "url": "https://floodtelemetry.uk/rainfall.html",
         "license": [
           "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -75,7 +75,7 @@
   <div class="print-situation-header" aria-hidden="true">
     <div class="print-title-group">
       <h1>Somerset Levels &amp; Moors — Catchment Rainfall Briefing</h1>
-      <p class="print-subtitle">19 UK Environment Agency 15-Minute Tipping-Bucket Raingauges (mm Depth)</p>
+      <p class="print-subtitle">21 UK Environment Agency 15-Minute Tipping-Bucket Raingauges (mm Depth)</p>
     </div>
     <div class="print-situation-meta">
       <span><strong>Audit &amp; Freshness:</strong> <span id="print-time-stamp">Loading...</span></span>
@@ -124,12 +124,13 @@
     <!-- Sticky Catchment Filter Bar (Option A+ Global Scope Filter) -->
     <div class="rainfall-filter-bar" id="rainfall-sticky-filter-bar" role="toolbar" aria-label="Filter catchment radar and tipping-bucket raingauges">
       <span class="filter-label">Catchment:</span>
-      <button type="button" class="rainfall-filter-btn active" data-zone="all" aria-pressed="true">All Gauges (19)</button>
+      <button type="button" class="rainfall-filter-btn active" data-zone="all" aria-pressed="true">All Gauges (21)</button>
       <button type="button" class="rainfall-filter-btn" data-zone="tone_upland" aria-pressed="false">Tone &amp; Blackdowns (6)</button>
       <button type="button" class="rainfall-filter-btn" data-zone="moors_lowland" aria-pressed="false">Moors &amp; Sowy/KSD (4)</button>
       <button type="button" class="rainfall-filter-btn" data-zone="isle_upland" aria-pressed="false">River Isle (1)</button>
       <button type="button" class="rainfall-filter-btn" data-zone="parrett_upland" aria-pressed="false">Parrett &amp; Yeo (3)</button>
       <button type="button" class="rainfall-filter-btn" data-zone="brue_sheppey" aria-pressed="false">Brue &amp; Sheppey (5)</button>
+      <button type="button" class="rainfall-filter-btn" data-zone="axe_cheddar" aria-pressed="false">Axe &amp; Cheddar (2)</button>
     </div>
 
     <!-- Honest Partial Archive Coverage Notice [RULE-HUM-01] -->
@@ -139,13 +140,14 @@
       <div class="noscript-fallback-card" style="padding: 1.5rem; background: #1e293b; border: 1px solid #334155; border-radius: 8px; color: #f8fafc; margin-bottom: 1.5rem;">
         <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 0.75rem; color: #a5b4fc;">🌧️ Somerset Levels Catchment Rainfall Network (Static Briefing)</h2>
         <p style="margin-bottom: 1rem; line-height: 1.6;">JavaScript is currently disabled in your browser. Interactive 24h hyetographs, rolling 1h/6h/24h/48h basin totals, and 60s auto-refresh require JavaScript. Raw JSON telemetry is available at <a href="/api/rainfall" style="color: #a5b4fc; text-decoration: underline;">/api/rainfall</a> and plain-text situation briefings at <a href="/api/summary.md" style="color: #a5b4fc; text-decoration: underline;">/api/summary.md</a>.</p>
-        <h3 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.5rem; color: #cbd5e1;">19 Monitored Environment Agency Tipping-Bucket Raingauges (0.20 mm / tip):</h3>
+        <h3 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.5rem; color: #cbd5e1;">21 Monitored Environment Agency Tipping-Bucket Raingauges (0.20 mm / tip):</h3>
         <ul style="margin-left: 1.5rem; margin-bottom: 1rem; line-height: 1.6;">
           <li><strong>River Tone Headwaters (Brendon, Blackdown &amp; Quantock Hills):</strong> Maundown (52100), Hockworthy (45168), Fulwood (52101), Stopgate Farm (45232), Kingston St Mary (E14620), Quantock Farm (51126).</li>
           <li><strong>Central Lowland Moors &amp; KSD:</strong> West Sedgemoor (52147), Rivers House (52105), Gold Corner (52227), Somerton (52102).</li>
           <li><strong>Upper River Isle Headwaters:</strong> Chard Snowdon Hill (52129).</li>
           <li><strong>Upper Parrett &amp; Yeo Headwaters (Dorset Hills):</strong> South Perrott (52148), Sutton Bingham (52103), Sherborne (52149).</li>
           <li><strong>East Somerset (River Brue &amp; Sheppey):</strong> Bruton (52210), East Brue (52222), Mid Brue / Sheppey (52224), Upper Sheppey (53114), East Mendip / Sheppey (53115).</li>
+          <li><strong>Mendip West &amp; Axe Valley (Somerset River Axe &amp; Cheddar Yeo):</strong> Priddy Chancellors Farm (52201), Clewer (52225).</li>
         </ul>
         <p style="font-size: 0.85rem; color: #cbd5e1;">Contains UK Environment Agency rainfall telemetry licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener noreferrer" style="color: #a5b4fc; text-decoration: underline;">Open Government Licence v3.0 ↗</a>. Raingauges measure raw liquid rainfall depth (mm) only.</p>
       </div>
@@ -197,11 +199,11 @@
       </p>
     </section>
 
-    <!-- All 19 EA Tipping-Bucket Raingauges (On-Demand Summary Drawer) -->
-    <section class="rainfall-inline-section" aria-label="All 19 Environment Agency Tipping-Bucket Raingauges">
+    <!-- All 21 EA Tipping-Bucket Raingauges (On-Demand Summary Drawer) -->
+    <section class="rainfall-inline-section" aria-label="All 21 Environment Agency Tipping-Bucket Raingauges">
       <details id="rainfall-gauges-drawer" class="rainfall-gauges-drawer">
         <summary id="rainfall-gauges-summary" class="rainfall-gauges-summary">
-          <span class="rainfall-drawer-title" id="rainfall-gauges-summary-title">📡 All 19 EA Tipping-Bucket Raingauges</span>
+          <span class="rainfall-drawer-title" id="rainfall-gauges-summary-title">📡 All 21 EA Tipping-Bucket Raingauges</span>
           <span class="rainfall-drawer-meta" id="rainfall-gauges-summary-meta">Loading raingauge summary...</span>
         </summary>
         <div class="rainfall-drawer-body">

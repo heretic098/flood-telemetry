@@ -475,7 +475,10 @@ export function evaluateRoadNetwork(readingsSource, activeEvents = null, options
     : null;
   let roadKeys;
   if (catchmentFilter === 'somerset') {
-    roadKeys = allRoadKeys.filter(key => ASSET_DEFINITIONS[key]?.catchment_id !== 'brue_sheppey');
+    roadKeys = allRoadKeys.filter(key => {
+      const cid = ASSET_DEFINITIONS[key]?.catchment_id;
+      return cid !== 'brue_sheppey' && cid !== 'axe_cheddar';
+    });
   } else if (catchmentFilter && catchmentFilter !== 'all') {
     roadKeys = allRoadKeys.filter(key => ASSET_DEFINITIONS[key]?.catchment_id === catchmentFilter);
   } else {
@@ -521,6 +524,13 @@ export function evaluateRoadNetwork(readingsSource, activeEvents = null, options
       label: `${cautionCount} CAUTION / CLEARING`,
       class: 'badge-encroaching',
       symbol: '🟡'
+    };
+  } else if (corridorsList.length === 0) {
+    summaryBadge = {
+      status: 'PASSABLE',
+      label: 'NO STAGE-MONITORED ROADS',
+      class: 'badge-passable',
+      symbol: '🟢'
     };
   } else {
     summaryBadge = {

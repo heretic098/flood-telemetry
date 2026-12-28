@@ -61,16 +61,18 @@ function setupMinimalDom() {
   return { MockEl, elementsById };
 }
 
-test('DASHBOARD_CARD_EA_AREAS maps all 6 Somerset cards plus 3 Brue/Sheppey cards to EA target areas', () => {
+test('DASHBOARD_CARD_EA_AREAS maps all 6 Somerset cards, 3 Brue/Sheppey cards, and 2 Axe/Cheddar cards to EA target areas', () => {
   const expectedCards = [
     'card-52118', 'card-52127', 'card-52158', 'card-52233', 'card-52163', 'card-52120',
-    'card-brue-corridor', 'card-sheppey-corridor', 'card-brue-drains'
+    'card-brue-corridor', 'card-sheppey-corridor', 'card-brue-drains',
+    'card-axe-corridor', 'card-cheddar-corridor'
   ];
   assert.deepEqual(Object.keys(DASHBOARD_CARD_EA_AREAS), expectedCards);
   assert.ok(DASHBOARD_CARD_EA_AREAS['card-52118'].targetAreas.includes('112FWFCUR10A'));
   assert.ok(DASHBOARD_CARD_EA_AREAS['card-52120'].targetAreas.includes('112FWFMTM10A'));
   assert.ok(!DASHBOARD_CARD_EA_AREAS['card-52233'].targetAreas.includes('112WAFTESR'), '112WAFTESR must be decoupled from Somerset card-52233');
   assert.ok(DASHBOARD_CARD_EA_AREAS['card-brue-corridor'].targetAreas.includes('112WAFTESR'));
+  assert.ok(DASHBOARD_CARD_EA_AREAS['card-axe-corridor'].targetAreas.includes('112WAFTNSA'));
   assert.ok(DASHBOARD_CARD_EA_AREAS['card-52163'].targetAreas.includes('112WAFBCR'));
 });
 

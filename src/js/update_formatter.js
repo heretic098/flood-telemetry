@@ -49,6 +49,7 @@ const CATCHMENT_LABELS = Object.freeze({
   sowy_ksd: "River Sowy & King's Sedgemoor Drain",
   estuary: 'Parrett Estuary & Dunball',
   brue_sheppey: 'River Brue & River Sheppey',
+  axe_cheddar: 'Somerset River Axe & Cheddar Yeo',
   somerset: 'All Somerset'
 });
 
@@ -414,7 +415,8 @@ function resolveRainfallDigest(rainfall, scope) {
           yeo_isle: ['parrett_upland', 'isle_upland'],
           sowy_ksd: ['moors_lowland', 'parrett_upland'],
           estuary: ['moors_lowland'],
-          brue_sheppey: ['brue_sheppey']
+          brue_sheppey: ['brue_sheppey'],
+          axe_cheddar: ['axe_cheddar']
         }[scope.catchmentId] || []).map(([, z]) => z)
       : Object.keys(RAINFALL_CATCHMENT_ZONES));
 
@@ -687,7 +689,9 @@ export function formatPatchUpdateText(options = {}) {
   let roadsLine = '';
   const disrupted = scopedRoads.filter(r => r.status === 'IMPASSABLE' || r.status === 'ENCROACHING');
   if (scopedRoads.length === 0) {
-    roadsLine = `No monitored lowland road corridors in ${scope.label}`;
+    roadsLine = scope.catchmentId === 'axe_cheddar'
+      ? `No stage-monitored road corridors in ${scope.label} (check Travel Somerset)`
+      : `No monitored lowland road corridors in ${scope.label}`;
   } else if (disrupted.length === 0) {
     const allUnsurveyed = scopedRoads.every(r => r.survey_tier === 'UNSURVEYED');
     const someUnsurveyed = scopedRoads.some(r => r.survey_tier === 'UNSURVEYED');
@@ -1072,21 +1076,23 @@ export function buildMarkdownSummary(options = {}) {
     moForecastLine = `- **${label} Rainfall Forecast (16 Somerset points):** ${val}${runTag}`;
   }
 
+  const buildFluvialGaugeRows = (stationIds, defaultReach) => stationIds.map((stId) => {
+    const reg = STATION_REGISTRY[stId];
+    const isRel = Boolean(reg?.is_relative_datum || reg?.datum_offset_mAOD === null);
+    const rawStage = isRel ? extractStationLocalStage(measures, stId, { allowNull: true }) : extractStationStage(measures, stId, { allowNull: true });
+    const unit = isRel ? `${reg?.stage_unit || 'm'} (local datum)` : 'mAOD';
+    const valStr = typeof rawStage === 'number' && Number.isFinite(rawStage) ? `${rawStage.toFixed(2)} ${unit}` : 'Pending sync';
+    const thresh = isRel ? reg?.alert_level_local_m : reg?.alert_level_mAOD;
+    const threshStr = typeof thresh === 'number' && Number.isFinite(thresh)
+      ? `${thresh.toFixed(2)} ${isRel ? (reg?.stage_unit || 'm') : 'mAOD'}`
+      : 'Pending EA Stage Threshold';
+    const isAlert = typeof rawStage === 'number' && typeof thresh === 'number' && rawStage >= thresh;
+    return `| ${reg?.name || stId} (${stId}) | ${reg?.river || defaultReach} | **${isAlert ? 'ALERT' : 'NORMAL'}** | ${valStr} | ${threshStr} |`;
+  }).join('\n');
+
   const brueStationIds = ['52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213', 'E10525', 'E10565', 'E9092'];
   if (scope.catchmentId === 'brue_sheppey') {
-    const brueGaugeRows = brueStationIds.map((stId) => {
-      const reg = STATION_REGISTRY[stId];
-      const isRel = Boolean(reg?.is_relative_datum || reg?.datum_offset_mAOD === null);
-      const rawStage = isRel ? extractStationLocalStage(measures, stId, { allowNull: true }) : extractStationStage(measures, stId, { allowNull: true });
-      const unit = isRel ? `${reg?.stage_unit || 'm'} (local datum)` : 'mAOD';
-      const valStr = typeof rawStage === 'number' && Number.isFinite(rawStage) ? `${rawStage.toFixed(2)} ${unit}` : 'Pending sync';
-      const thresh = isRel ? reg?.alert_level_local_m : reg?.alert_level_mAOD;
-      const threshStr = typeof thresh === 'number' && Number.isFinite(thresh)
-        ? `${thresh.toFixed(2)} ${isRel ? (reg?.stage_unit || 'm') : 'mAOD'}`
-        : 'Pending EA Stage Threshold';
-      const isAlert = typeof rawStage === 'number' && typeof thresh === 'number' && rawStage >= thresh;
-      return `| ${reg?.name || stId} (${stId}) | ${reg?.river || 'Brue & Sheppey'} | **${isAlert ? 'ALERT' : 'NORMAL'}** | ${valStr} | ${threshStr} |`;
-    }).join('\n');
+    const brueGaugeRows = buildFluvialGaugeRows(brueStationIds, 'Brue & Sheppey');
 
     return `# River Brue & River Sheppey Flood Telemetry — Live Situation Report
 
@@ -1117,6 +1123,45 @@ ${brueGaugeRows}
 ## Data Attribution & Soil Context (OGL v3.0)
 - *EA Telemetry Attribution:* Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0) under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
 - *Regional Context Note:* 30-Day Weighted Rainfall (\`API_30\`) applies only to the 4 Somerset Levels \`Basin_4z\` rainfall zones and is omitted on the River Brue & River Sheppey briefing.
+
+## Official Authorities & Emergency Information
+- Travel Somerset Road Closures & Live Traffic: https://www.travelsomerset.co.uk
+- UK Environment Agency Flood Warnings: https://check-for-flooding.service.gov.uk
+- Environment Agency Floodline: 0345 988 1188 (24-hour service)
+- Somerset Council Emergency Planning: https://www.somerset.gov.uk
+- Platform Documentation: https://floodtelemetry.uk/llms.txt
+- Full Machine Reference: https://floodtelemetry.uk/llms-full.txt
+`;
+  }
+
+  const axeStationIds = ['52205', '52229', '51130'];
+  if (scope.catchmentId === 'axe_cheddar') {
+    const axeGaugeRows = buildFluvialGaugeRows(axeStationIds, 'Axe & Cheddar');
+
+    return `# Somerset River Axe & Cheddar Yeo Flood Telemetry — Live Situation Report
+
+> Generated: ${nowIso} | DB Synced: ${dbSyncedAt} | Latest EA Reading: ${latestEaReadingAt} | Scope: ${scope.label} (${windowHeading})
+
+> [!IMPORTANT]
+> **Non-Reliance & Epistemic Humility Notice ([RULE-HUM-01]):**
+> Gauge alerts and stage summaries are inferred or displayed directly from third-party Environment Agency telemetry (OGL v3.0). Met Office 1 km rain radar under CC BY-SA 4.0 is served separately on \`/rainfall.html\` and \`/api/rainfall\` and is excluded from this briefing. These metrics DO NOT constitute flood forecasts, official flood warnings, or visual on-the-ground confirmation; under UK law (*Hedley Byrne*), no duty of care is assumed. Mid/lower River Axe (Wedmore, Mark, Clewer, Panborough, Bleadon) has no live 15-min EA Flood Monitoring gauges (EA Hydrology batch archive only, ~12 days delayed / \`Unchecked\`). EA Flood Alert area \`112WAFTNSA\` also covers excluded Congresbury Yeo & River Banwell. Never drive through floodwater.
+
+## What Changed (${windowHeading})
+${whatChangedBody}
+
+## Catchment Overview
+- **Catchment Scope:** Somerset River Axe & Cheddar Yeo (\`112WAFTNSA\` partial coverage + coastal \`112FWTBRE03\` / \`112FWTUPH01\` / \`112FWTUPH02\`) — isolated from Somerset Levels polder/tidal telemetry and River Brue/Sheppey (Congresbury Yeo, River Banwell & East Devon Axe excluded)
+- **Road Network Status:** ${roadNetwork.summary_badge ? roadNetwork.summary_badge.label : 'No stage-monitored road corridors'} (no surveyed road crowns; check Travel Somerset for road closures)
+- **Active Canonical Event Sessions:** ${activeEvents.filter(e => itemMatchesScope(e, scope)).length > 0 ? activeEvents.filter(e => itemMatchesScope(e, scope)).map(e => `${e.asset_id} (${e.to_state})`).join(', ') : 'None (All systems within nominal boundaries)'}
+
+## Somerset River Axe & Cheddar Yeo Gauges (3 EA Stations)
+| Station | Reach | Status | Current Stage | EA Alert / Threshold |
+| :--- | :--- | :--- | :--- | :--- |
+${axeGaugeRows}
+
+## Data Attribution & Coverage Notice (OGL v3.0)
+- *EA Telemetry Attribution:* Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0) under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+- *Coverage & Regional Note:* Mid/lower River Axe has no live 15-min EA gauges; \`112WAFTNSA\` also bundles excluded Congresbury Yeo & River Banwell. 30-Day Weighted Rainfall (\`API_30\`) applies only to the 4 Somerset Levels \`Basin_4z\` zones and is omitted here.
 
 ## Official Authorities & Emergency Information
 - Travel Somerset Road Closures & Live Traffic: https://www.travelsomerset.co.uk

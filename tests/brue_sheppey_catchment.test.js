@@ -150,7 +150,7 @@ test('Issue #87 Plausibility & Datums: 52226 (124.37m) & E4660 (120.52m) pass [â
 
 test('Issue #87 & #50 Rainfall Zone Isolation: Basin_4z remains 4 zones while 5 Brue TBRs (upland) add 5th brue_sheppey zone and preserve 52227', () => {
   assert.deepEqual([...RAINFALL_ZONE_DISPLAY_ORDER], ['tone_upland', 'moors_lowland', 'isle_upland', 'parrett_upland']);
-  assert.deepEqual([...RAINFALL_GAUGE_ZONE_DISPLAY_ORDER], ['tone_upland', 'moors_lowland', 'isle_upland', 'parrett_upland', 'brue_sheppey']);
+  assert.deepEqual([...RAINFALL_GAUGE_ZONE_DISPLAY_ORDER], ['tone_upland', 'moors_lowland', 'isle_upland', 'parrett_upland', 'brue_sheppey', 'axe_cheddar']);
   assert.equal(CANONICAL_RAINFALL_CATCHMENT_IDS.includes('brue_sheppey'), true);
 
   for (const tbrId of ['52210', '52222', '52224', '53114', '53115']) {
@@ -316,11 +316,11 @@ test('Issue #87 HTTP API Isolation: /api/topology?catchment=brue_sheppey, /api/s
   assert.equal(somStatus.catchment_id, 'somerset');
   assert.equal(somStatus.roads.corridors_list.some(c => c.asset_id === 'b3151_glastonbury_meare'), false);
 
-  // /api/rainfall schema valid across all 5 zones & 19 stations
+  // /api/rainfall schema valid across all 6 zones & 21 stations
   const rainRes = await httpGet('/api/rainfall');
   assert.equal(rainRes.status, 200);
   const rainJson = JSON.parse(rainRes.body);
-  assert.equal(rainJson.stations.length, 19);
+  assert.equal(rainJson.stations.length, 21);
   assert.equal(validateApiRainfallPayload(rainJson).valid, true);
 
   // /api/summary.md?catchment=brue_sheppey & ?format=update&catchment=brue_sheppey scope cleanly without Somerset leakage

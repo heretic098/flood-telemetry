@@ -149,9 +149,9 @@ function mockResponse(body, init = {}) {
   };
 }
 
-test('OSGB36 -> WGS84 Helmert transform matches all 19 RAINGAUGE_REGISTRY stations within 25 m', () => {
+test('OSGB36 -> WGS84 Helmert transform matches all 21 RAINGAUGE_REGISTRY stations within 25 m', () => {
   const stations = Object.values(RAINGAUGE_REGISTRY);
-  assert.equal(stations.length, 19);
+  assert.equal(stations.length, 21);
   for (const st of stations) {
     const { easting, northing, lat, long } = st.coordinates;
     const conv = osgb36ToWgs84(easting, northing);

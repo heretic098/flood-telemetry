@@ -641,9 +641,9 @@ export function createTelemetryRouteHandler({
       const tidalIntelligence = isSomerset ? getTidalIntelligenceMemoized({ nowMs, stored }) : null;
 
       const measures = stored.measures;
-      const eaWarningsSummary = isSomerset
-        ? getEAWarningsSummary(db)
-        : getEAWarningsSummary(db, { targetAreas: catchmentConfig?.ea_flood_areas || [] });
+      const eaWarningsSummary = Array.isArray(catchmentConfig?.ea_flood_areas)
+        ? getEAWarningsSummary(db, { targetAreas: catchmentConfig.ea_flood_areas })
+        : getEAWarningsSummary(db);
       const { isTideLocked, globalStatus: globalStat } = evaluateCatchmentGlobalRollup(
         measures,
         catchmentConfig,

@@ -1558,6 +1558,22 @@
   color: #f3e8ff;
 }
 
+.catchment-coverage-notice {
+  margin-top: 0.65rem;
+  padding: 0.65rem 0.95rem;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid #475569;
+  border-left: 4px solid #38bdf8;
+  border-radius: 0.5rem;
+  color: #e2e8f0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.catchment-coverage-notice.hidden {
+  display: none !important;
+}
+
 .event-asset-type-pill.event-pill-ops {
   background: rgba(100, 116, 139, 0.24);
   border: 1px solid rgba(148, 163, 184, 0.55);

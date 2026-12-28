@@ -13,6 +13,13 @@
       "region": "South West",
       "path": "/brue_sheppey",
       "configFile": "brue_sheppey.json"
+    },
+    {
+      "id": "axe_cheddar",
+      "name": "Somerset River Axe & Cheddar Yeo",
+      "region": "South West",
+      "path": "/axe_cheddar",
+      "configFile": "axe_cheddar.json"
     }
   ]
 }

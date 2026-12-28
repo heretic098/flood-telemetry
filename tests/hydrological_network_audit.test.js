@@ -76,15 +76,22 @@ const EA_STATION_CALIBRATIONS = {
   '52213': { name: 'North Drain (Burtle)', datum: 0.00, minOnRecord: 1.250, typLow: 1.586, typHigh: 2.040, maxOnRecord: 3.090 },
   E10525: { name: 'Gold Corner Downstream (North Drain)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
   E10565: { name: 'Gold Corner Stage (North Drain)', datum: null, unit: 'm', minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
-  E9092: { name: 'Huntspill Sluice (River Huntspill)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null }
+  E9092: { name: 'Huntspill Sluice (River Huntspill)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
+  '52205': { name: 'Wookey (River Axe)', datum: 27.916, minOnRecord: 28.016, typLow: 28.335, typHigh: 28.681, maxOnRecord: 29.317 },
+  '52229': { name: 'Cheddar Gorge (Cheddar Yeo)', datum: null, unit: 'mASD', minOnRecord: 0.014, typLow: 0.078, typHigh: 0.360, maxOnRecord: 0.642 },
+  '51130': { name: 'Uphill Rhyne Terrace (River Axe Outfall)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null }
 };
 
 // ---------------------------------------------------------------------------
 // 1. Station Calibration & Scale Invariants
 // ---------------------------------------------------------------------------
 
-test('HYDRO-01: Station stages in /api/topology (somerset & brue_sheppey) fall within physical geodetic bounds', async () => {
-  for (const [endpoint, maxBound] of [['/api/topology', 100.0], ['/api/topology?catchment=brue_sheppey', 200.0]]) {
+test('HYDRO-01: Station stages in /api/topology (somerset, brue_sheppey & axe_cheddar) fall within physical geodetic bounds', async () => {
+  for (const [endpoint, maxBound] of [
+    ['/api/topology', 100.0],
+    ['/api/topology?catchment=brue_sheppey', 200.0],
+    ['/api/topology?catchment=axe_cheddar', 100.0]
+  ]) {
     const res = await httpGet(endpoint);
     assert.equal(res.status, 200);
     const topology = JSON.parse(res.body);
@@ -109,7 +116,7 @@ test('HYDRO-01: Station stages in /api/topology (somerset & brue_sheppey) fall w
 });
 
 test('HYDRO-02: Alert levels must strictly satisfy typicalRangeLow < alert_level <= maxOnRecord', async () => {
-  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey', '/api/topology?catchment=axe_cheddar']) {
     const res = await httpGet(endpoint);
     const topology = JSON.parse(res.body);
 
@@ -141,7 +148,7 @@ test('HYDRO-02: Alert levels must strictly satisfy typicalRangeLow < alert_level
 });
 
 test('HYDRO-03: Alert levels must NEVER fall below or equal channel bed invert or minOnRecord', async () => {
-  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey', '/api/topology?catchment=axe_cheddar']) {
     const res = await httpGet(endpoint);
     const topology = JSON.parse(res.body);
 
@@ -200,10 +207,10 @@ test('HYDRO-04: Polder basins follow strict threshold progression: Ground < Lead
 // 2. Structural Taxonomy & Terminology Invariants
 // ---------------------------------------------------------------------------
 
-test('HYDRO-05: Every topology node (somerset & brue_sheppey) belongs strictly to the canonical 5-class taxonomy', async () => {
+test('HYDRO-05: Every topology node (somerset, brue_sheppey & axe_cheddar) belongs strictly to the canonical 5-class taxonomy', async () => {
   const CANONICAL_TAXONOMY = ['spillway', 'gauge', 'clyse_gate', 'polder_basin', 'tidal_outfall'];
 
-  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey', '/api/topology?catchment=axe_cheddar']) {
     const res = await httpGet(endpoint);
     const topology = JSON.parse(res.body);
     for (const node of topology.nodes) {
@@ -216,7 +223,7 @@ test('HYDRO-05: Every topology node (somerset & brue_sheppey) belongs strictly t
 });
 
 test('HYDRO-06: Standard in-channel river gauges MUST NEVER have crest heights or overtopping status', async () => {
-  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey', '/api/topology?catchment=axe_cheddar']) {
     const res = await httpGet(endpoint);
     const topology = JSON.parse(res.body);
 
@@ -272,8 +279,8 @@ test('HYDRO-08: Clyse gate nodes MUST define sill_elevation_mAOD and downstream 
 // 3. Downhill Hydraulic Slope Invariants (The Downhill Invariant)
 // ---------------------------------------------------------------------------
 
-test('HYDRO-09: Inland non-tidal river reaches (somerset & brue_sheppey) maintain downhill hydraulic gradient in mAOD (Δh >= -0.05m)', async () => {
-  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+test('HYDRO-09: Inland non-tidal river reaches (somerset, brue_sheppey & axe_cheddar) maintain downhill hydraulic gradient in mAOD (Δh >= -0.05m)', async () => {
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey', '/api/topology?catchment=axe_cheddar']) {
     const res = await httpGet(endpoint);
     const topology = JSON.parse(res.body);
     const nodeMap = new Map(topology.nodes.map(n => [n.id, n]));
@@ -431,6 +438,19 @@ test('HYDRO-11: Tone and Parrett flow chains route continuously without disconne
   assert.ok(canReachEstuary('52115'), '[RULE-NET-01] Donyatt (52115) must reach Dunball Outfall via Isle');
   assert.ok(canReachEstuary('52114'), '[RULE-NET-01] Ashford Mill (52114) must reach Dunball Outfall via Isle');
   assert.ok(canReachEstuary('52125'), '[RULE-NET-01] West Sedgemoor PS river-side (52125) must reach Dunball Outfall');
+
+  // Verify Axe/Cheddar topology is strictly isolated from Somerset and Dunball Outfall (52163)
+  const axeTopoRes = await httpGet('/api/topology?catchment=axe_cheddar');
+  assert.equal(axeTopoRes.status, 200);
+  const axeTopology = JSON.parse(axeTopoRes.body);
+  assert.deepEqual(axeTopology.nodes.map(n => n.id), ['52205', '52229', '51130']);
+  const somersetOrBrueIds = new Set([
+    ...topology.nodes.map(n => n.id),
+    '52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213', 'E10525', 'E10565', 'E9092'
+  ]);
+  for (const edge of axeTopology.edges) {
+    assert.ok(!somersetOrBrueIds.has(edge.from) && !somersetOrBrueIds.has(edge.to), `Cross-basin edge forbidden: ${edge.from}->${edge.to}`);
+  }
 });
 
 test('HYDRO-12: Polder storage basins receive overtopping flows exclusively from designated spillways', async () => {
@@ -481,14 +501,14 @@ test('HYDRO-13: Penning regimes and calm baseflow never trigger false mobile pum
   assert.equal(midelneyHighWaterHeadlock.severity, 4);
 });
 
-test('HYDRO-14: All 40 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
+test('HYDRO-14: All 43 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
   const { STATION_REGISTRY, PROVENANCE_TIERS } = await import('../src/js/hydro_engine.js');
   const res = await httpGet('/api/topology');
   assert.equal(res.status, 200);
   const topology = JSON.parse(res.body);
 
   const registeredStationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(registeredStationIds.length, 40, 'Must register exactly 40 canonical stations');
+  assert.equal(registeredStationIds.length, 43, 'Must register exactly 43 canonical stations');
 
   for (const stId of registeredStationIds) {
     const station = STATION_REGISTRY[stId];
@@ -519,12 +539,16 @@ test('HYDRO-14: All 40 registered stations define structured 4-tier threshold pr
     }
   }
 
-  // Check /api/topology nodes reflect provenance across both catchments
+  // Check /api/topology nodes reflect provenance across all 3 catchments
   const brueTopoRes = await httpGet('/api/topology?catchment=brue_sheppey');
   assert.equal(brueTopoRes.status, 200);
   const brueTopology = JSON.parse(brueTopoRes.body);
   assert.equal(brueTopology.nodes.length, 11);
-  for (const node of [...topology.nodes, ...brueTopology.nodes]) {
+  const axeTopoRes = await httpGet('/api/topology?catchment=axe_cheddar');
+  assert.equal(axeTopoRes.status, 200);
+  const axeTopology = JSON.parse(axeTopoRes.body);
+  assert.equal(axeTopology.nodes.length, 3);
+  for (const node of [...topology.nodes, ...brueTopology.nodes, ...axeTopology.nodes]) {
     assert.ok(node.provenance, `Topology node ${node.id} must deliver provenance metadata`);
     assert.ok(node.provenance.alert, `Topology node ${node.id} must deliver alert provenance metadata`);
   }

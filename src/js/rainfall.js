@@ -481,6 +481,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
             ${renderCatchmentZoneRow('parrett_upland', catchments.parrett_upland, ['6h', '24h'], period)}
             ${renderCatchmentZoneRow('isle_upland', catchments.isle_upland, ['6h', '24h'], period)}
             ${catchments.brue_sheppey ? renderCatchmentZoneRow('brue_sheppey', catchments.brue_sheppey, ['6h', '24h'], period) : ''}
+            ${catchments.axe_cheddar ? renderCatchmentZoneRow('axe_cheddar', catchments.axe_cheddar, ['6h', '24h'], period) : ''}
           </div>
           <div class="rainfall-hyetograph-slot">
             ${renderHyetographSparkline(uplandSeries, {

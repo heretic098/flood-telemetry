@@ -101,7 +101,11 @@ export const MEASURE_IDS = [
   '52213-level-stage-i-15_min-mAOD',
   'E10525-level-downstage-i-15_min-mAOD',
   'E10565-level-stage-i-15_min-m',
-  'E9092-level-1-i-15_min-mAOD'
+  'E9092-level-1-i-15_min-mAOD',
+  // Somerset River Axe & Cheddar Yeo (Wave 4 Issue #88, 112WAFTNSA / 112FWTBRE03 / 112FWTUPH01-02)
+  '52205-level-stage-i-15_min-mASD',
+  '52229-level-1-i-15_min-mASD',
+  '51130-level-stage-i-15_min-mAOD'
 ];
 
 export const TIDAL_INTELLIGENCE_MEASURES = Object.freeze([

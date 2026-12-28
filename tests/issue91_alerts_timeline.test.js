@@ -433,34 +433,40 @@ test('/api/status, /api/warnings, and /api/events HTTP parity, unmonitored 112WA
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    const [statusRes, warningsRes, eventsRes, eventsEaRes] = await Promise.all([
+    const [statusRes, brueStatusRes, warningsRes, eventsRes, eventsEaRes] = await Promise.all([
       fetch(`${baseUrl}/api/status`),
+      fetch(`${baseUrl}/api/status?catchment=brue_sheppey`),
       fetch(`${baseUrl}/api/warnings?status=ACTIVE`),
       fetch(`${baseUrl}/api/events?limit=20`),
       fetch(`${baseUrl}/api/events?category=ea&limit=20`)
     ]);
 
     assert.equal(statusRes.status, 200);
+    assert.equal(brueStatusRes.status, 200);
     assert.equal(warningsRes.status, 200);
     assert.equal(eventsRes.status, 200);
     assert.equal(eventsEaRes.status, 200);
 
     const statusJson = await statusRes.json();
+    const brueStatusJson = await brueStatusRes.json();
     const warningsJson = await warningsRes.json();
     const eventsJson = await eventsRes.json();
     const eventsEaJson = await eventsEaRes.json();
 
     const statusValidation = validateApiStatusPayload(statusJson);
     assert.equal(statusValidation.valid, true, statusValidation.errors.join('; '));
+    const brueStatusValidation = validateApiStatusPayload(brueStatusJson);
+    assert.equal(brueStatusValidation.valid, true, brueStatusValidation.errors.join('; '));
     const warningsValidation = validateApiWarningsPayload(warningsJson);
     assert.equal(warningsValidation.valid, true, warningsValidation.errors.join('; '));
 
-    // /api/status global banner parity
-    assert.equal(statusJson.ea_warnings.active_count, 1);
-    assert.equal(statusJson.global_status.top_severity, 3);
-    assert.ok(!statusJson.global_status.banner_text.includes('SYSTEM SECURE'));
-    assert.ok(statusJson.global_status.banner_text.includes('1 EA FLOOD ALERT ACTIVE'));
-    assert.ok(statusJson.global_status.counter_pill.includes('1 EA Alert'));
+    // Somerset /api/status isolates 112WAFTESR out; Brue /api/status escalates global banner parity
+    assert.equal(statusJson.ea_warnings.active_count, 0);
+    assert.equal(brueStatusJson.ea_warnings.active_count, 1);
+    assert.equal(brueStatusJson.global_status.top_severity, 3);
+    assert.ok(!brueStatusJson.global_status.banner_text.includes('SYSTEM SECURE'));
+    assert.ok(brueStatusJson.global_status.banner_text.includes('1 EA FLOOD ALERT ACTIVE'));
+    assert.ok(brueStatusJson.global_status.counter_pill.includes('1 EA Alert'));
 
     // /api/warnings monitored 112WAFTESR catchment + narrative_history
     assert.equal(warningsJson.warnings.length, 1);

@@ -191,6 +191,30 @@ async function run() {
         minCount: 14,
         description: '.rainfall-station-inspector-card elements'
       }
+    },
+    {
+      name: 'Axe Dashboard Desktop',
+      url: `${baseUrl}/?catchment=axe_cheddar`,
+      width: 1440,
+      height: 1850,
+      outPath: path.join(outDirArg, 'dashboard_axe.png'),
+      domAssertion: {
+        selector: '#cards-container .moor-card',
+        minCount: 2,
+        description: '.moor-card elements'
+      }
+    },
+    {
+      name: 'Axe Dashboard Mobile',
+      url: `${baseUrl}/?catchment=axe_cheddar`,
+      width: 375,
+      height: 1400,
+      outPath: path.join(outDirArg, 'dashboard_axe_mobile_375.png'),
+      domAssertion: {
+        selector: '#cards-container .moor-card',
+        minCount: 2,
+        description: '.moor-card elements'
+      }
     }
   ];
 

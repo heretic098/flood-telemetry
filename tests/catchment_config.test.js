@@ -38,6 +38,8 @@ test('getAvailableCatchments returns configured catchments list from server', ()
   const catchments = getAvailableCatchments();
   assert.ok(Array.isArray(catchments), 'catchments must be an array');
   assert.ok(catchments.some(c => c.id === 'somerset'), 'somerset catchment should exist');
+  assert.ok(catchments.some(c => c.id === 'brue_sheppey'), 'brue_sheppey catchment should exist');
+  assert.ok(catchments.some(c => c.id === 'axe_cheddar'), 'axe_cheddar catchment should exist');
 });
 
 test('getActiveCatchmentId detects active catchment from query strings and pathnames', () => {

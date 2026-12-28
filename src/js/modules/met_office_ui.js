@@ -141,7 +141,7 @@ export function getRainfallBadgeMeta(rainfallData, fallbackSummary = null) {
   let basin48h = Math.max(basin24h, safeRainfallNumber(summary.basin_48h_mean_mm));
   let headerSuffixOverride = null;
 
-  // Avoid contradicting 0.0mm (Somerset Basin_4z empty) with N/19 live when only Brue/Sheppey gauges report
+  // Avoid contradicting 0.0mm (Somerset Basin_4z empty) with N/21 live when only Brue/Sheppey or Axe/Cheddar gauges report
   if (stations.length > 0 && activeStations > 0) {
     const activeObjs = stations.filter((s) => s && !s.is_stale && (s.valid_reading_count ?? 1) > 0);
     const somersetZones = new Set(['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland']);
@@ -153,7 +153,13 @@ export function getRainfallBadgeMeta(rainfallData, fallbackSummary = null) {
       basin24h = Number(Math.max(basin6h, activeObjs.reduce((acc, s) => acc + safeRainfallNumber(s.last_24h_mm), 0) / denom).toFixed(2));
       basin48h = Number(Math.max(basin24h, activeObjs.reduce((acc, s) => acc + safeRainfallNumber(s.last_48h_mm), 0) / denom).toFixed(2));
       const tierActive = classifyRainfallIntensity(basin1h);
-      headerSuffixOverride = `${tierActive.label} (Brue & Sheppey only; Somerset gauges offline)`;
+      const activeZones = new Set(activeObjs.map(s => s.catchment).filter(Boolean));
+      const scopeDesc = (activeZones.size === 1 && activeZones.has('brue_sheppey'))
+        ? 'Brue & Sheppey only'
+        : ((activeZones.size === 1 && activeZones.has('axe_cheddar'))
+          ? 'Axe & Cheddar only'
+          : 'Brue & Axe only');
+      headerSuffixOverride = `${tierActive.label} (${scopeDesc}; Somerset gauges offline)`;
     }
   }
 
