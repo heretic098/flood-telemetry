@@ -10,6 +10,9 @@ import {
   getSeasonalRegime,
   getActiveCrestHeight,
   extractStationStage,
+  extractStationLocalStage,
+  evaluateStationFreshness,
+  getStationReadingsFromMeasures,
   sanitizeStageValue
 } from "./registry.js";
 
@@ -119,12 +122,18 @@ export function evaluateGateState(h_up, h_down, Z_sill) {
   }
 }
 
-export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false, eaWarningsSummary = null) {
+export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false, eaWarningsSummary = null, options = {}) {
   const evals = Array.isArray(moorEvaluations) ? moorEvaluations : [];
   const severe = evals.filter(m => m.severity <= 2);
   const offline = evals.filter(m => m.isOffline || m.status === 'OFFLINE');
   const warnings = evals.filter(m => !m.isOffline && m.status !== 'OFFLINE' && (m.severity === 3 || m.severity === 4));
   const secure = evals.filter(m => !m.isOffline && m.status !== 'OFFLINE' && m.severity === 5);
+
+  const hasTidalOutfall = options?.hasTidalOutfall !== false;
+  const nominalBanner = (typeof options?.nominalBanner === 'string' && options.nominalBanner.trim())
+    ? options.nominalBanner.trim()
+    : 'SYSTEM SECURE — ALL MOORS NORMAL';
+  const normalScopeLabel = hasTidalOutfall ? 'MOORS NORMAL' : 'BRUE & SHEPPEY GAUGES NORMAL';
 
   const totalWarnings = warnings.length + offline.length;
   const activeEACount = Math.max(0, Number(eaWarningsSummary?.active_count) || 0);
@@ -167,16 +176,18 @@ export function aggregateGlobalStatus(moorEvaluations, isTideLocked = false, eaW
     if (eaPhrase) bannerText += ` · ${eaPhrase}`;
   } else if (activeEACount > 0) {
     bannerText = (hasSevereEA || hasFloodWarningEA)
-      ? `ACTION REQUIRED: MOORS NORMAL · ${eaPhrase}`
-      : `MOORS NORMAL · ${eaPhrase}`;
+      ? `ACTION REQUIRED: ${normalScopeLabel} · ${eaPhrase}`
+      : `${normalScopeLabel} · ${eaPhrase}`;
   } else {
-    bannerText = `SYSTEM SECURE — ALL MOORS NORMAL`;
+    bannerText = nominalBanner;
   }
 
-  if (isTideLocked) {
-    bannerText += " | Dunball sea gates shut by high tide (normal)";
-  } else {
-    bannerText += " | GRAVITY DISCHARGE ACTIVE";
+  if (hasTidalOutfall) {
+    if (isTideLocked) {
+      bannerText += " | Dunball sea gates shut by high tide (normal)";
+    } else {
+      bannerText += " | GRAVITY DISCHARGE ACTIVE";
+    }
   }
 
   const physicalTopSeverity = severe.length > 0
@@ -824,17 +835,59 @@ export function evaluateCatchmentGlobalRollup(measures = {}, catchmentConfig = n
         severity: Math.min(huishEval.severity, midelneyEval.severity)
       });
     } else if (rule.type === "gauge_alert") {
-      const stage = extractStationStage(measures, rule.station_id);
       const reg = STATION_REGISTRY[rule.station_id];
-      const alertM = rule.alert_level_mAOD ?? reg?.alert_level_mAOD;
-      const isAlert = typeof alertM === "number" && Number.isFinite(stage) && stage >= alertM;
-      evaluations.push({
-        name: rule.name || reg?.name || rule.station_id,
-        severity: isAlert ? 3 : 5
-      });
+      const displayName = rule.name || reg?.name || rule.station_id;
+      const isRel = Boolean(rule.is_relative_datum || reg?.is_relative_datum || reg?.datum_offset_mAOD === null);
+      const hasExplicitStationEntry = Boolean(
+        measures && typeof measures === "object" && (
+          (reg?.measure_id && Object.prototype.hasOwnProperty.call(measures, reg.measure_id)) ||
+          (Array.isArray(reg?.alt_measure_ids) && reg.alt_measure_ids.some(k => Object.prototype.hasOwnProperty.call(measures, k))) ||
+          Object.prototype.hasOwnProperty.call(measures, rule.station_id)
+        )
+      );
+      const stage = isRel
+        ? extractStationLocalStage(measures, rule.station_id, { allowNull: hasExplicitStationEntry })
+        : extractStationStage(measures, rule.station_id, { allowNull: hasExplicitStationEntry });
+
+      let isOffline = hasExplicitStationEntry && stage === null;
+      if (!isOffline && hasExplicitStationEntry) {
+        const readings = getStationReadingsFromMeasures(measures, rule.station_id);
+        const firstItem = Array.isArray(readings) && readings.length > 0 ? readings[0] : null;
+        const hasTimestamp = Boolean(typeof firstItem === "object" && firstItem !== null && (firstItem.dateTime || firstItem.date));
+        if (hasTimestamp) {
+          const freshness = evaluateStationFreshness(readings, { stationId: rule.station_id, nowMs });
+          if (freshness.isOffline || freshness.isStale) {
+            isOffline = true;
+          }
+        }
+      }
+
+      if (isOffline) {
+        evaluations.push({
+          name: displayName,
+          status: 'OFFLINE',
+          isOffline: true,
+          severity: 4
+        });
+      } else {
+        const alertM = isRel
+          ? (rule.alert_level_local_m ?? reg?.alert_level_local_m)
+          : (rule.alert_level_mAOD ?? reg?.alert_level_mAOD);
+        const isAlert = typeof alertM === "number" && Number.isFinite(stage) && stage >= alertM;
+        evaluations.push({
+          name: displayName,
+          status: isAlert ? 'ALERT' : 'NORMAL',
+          severity: isAlert ? 3 : 5
+        });
+      }
     }
   }
 
-  const globalStatus = aggregateGlobalStatus(evaluations, isTideLocked, options.eaWarningsSummary || null);
+  const hasTidalOutfall = rollup ? (rollup.tidal_outfall !== null && rollup.has_tidal_outfall !== false) : true;
+  const nominalBanner = rollup?.nominal_banner;
+  const globalStatus = aggregateGlobalStatus(evaluations, isTideLocked, options.eaWarningsSummary || null, {
+    hasTidalOutfall,
+    nominalBanner
+  });
   return { isTideLocked, evaluations, globalStatus };
 }

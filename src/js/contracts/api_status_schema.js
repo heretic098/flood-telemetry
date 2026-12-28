@@ -176,6 +176,7 @@ export const eaWarningsSummarySchema = object({
  */
 export const apiStatusSchema = object({
   status: string({ pattern: /^ok$/ }),
+  catchment_id: optional(string({ minLength: 1 })),
   system_timestamps: object({
     client_poll_at: isoDate({ allowSqlite: true }),
     db_synced_at: isoDate({ allowSqlite: true }),
@@ -191,7 +192,7 @@ export const apiStatusSchema = object({
   rainfall_summary: optional(rainfallSummarySchema),
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
-  tidal_intelligence: tidalIntelligenceFieldSchema,
+  tidal_intelligence: optional(nullable(tidalIntelligenceFieldSchema)),
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
   monks_clyse_headroom: optional(monksClyseHeadroomSchema),
@@ -235,9 +236,9 @@ export const apiStatusSchema = object({
   station_records: optional(record(nullable(object({
     mAOD: nullable(number()),
     local_m: nullable(number()),
-    dateTime: isoDate({ allowSqlite: true })
+    dateTime: nullable(isoDate({ allowSqlite: true }))
   })))),
-  wave_lag: waveLagFieldSchema,
+  wave_lag: optional(nullable(waveLagFieldSchema)),
   station_flatline_hours: optional(record(number({ min: 0 }))),
   active_events: array(activeEventSchema),
   roads: object({
@@ -267,6 +268,22 @@ export function validateApiStatusPayload(payload) {
   // 1. Validate structured schema
   const res = validate(apiStatusSchema, payload, 'api_status');
   const errors = [...res.errors];
+
+  if (payload.catchment_id === 'somerset') {
+    if (payload.tidal_intelligence === undefined || payload.tidal_intelligence === null) {
+      errors.push('api_status.tidal_intelligence: required non-null for somerset catchment');
+    }
+    if (payload.wave_lag === undefined || payload.wave_lag === null) {
+      errors.push('api_status.wave_lag: required non-null for somerset catchment');
+    }
+  } else if (!payload.catchment_id) {
+    if (payload.tidal_intelligence === null) {
+      errors.push('api_status.tidal_intelligence: must not be null for default somerset catchment');
+    }
+    if (payload.wave_lag === null) {
+      errors.push('api_status.wave_lag: must not be null for default somerset catchment');
+    }
+  }
 
   if (payload.roads && !payload.roads.counts && !payload.roads.summary) {
     errors.push('api_status.roads: expected either "counts" or "summary" object');

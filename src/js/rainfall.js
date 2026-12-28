@@ -20,6 +20,7 @@ import {
   PRECIPITATION_PALETTE,
   RAINFALL_CATCHMENT_ZONES,
   RAINFALL_ZONE_DISPLAY_ORDER,
+  RAINFALL_GAUGE_ZONE_DISPLAY_ORDER,
   RAINGAUGE_STATION_DISPLAY_ORDER,
   RAINFALL_PERIOD_CONFIG,
   normalizeRainfallPeriod,
@@ -39,7 +40,7 @@ import {
 } from './modules/met_office_ui.js';
 export { getRainfallBadgeMeta };
 
-const RAINFALL_ZONE_ORDER = RAINFALL_ZONE_DISPLAY_ORDER;
+const RAINFALL_ZONE_ORDER = RAINFALL_GAUGE_ZONE_DISPLAY_ORDER;
 const STATION_DISPLAY_RANK = new Map(RAINGAUGE_STATION_DISPLAY_ORDER.map((id, idx) => [id, idx]));
 
 let currentZoneFilter = 'all';
@@ -455,6 +456,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
             ${renderCatchmentZoneRow('tone_upland', catchments.tone_upland, ['6h', '24h'], period)}
             ${renderCatchmentZoneRow('parrett_upland', catchments.parrett_upland, ['6h', '24h'], period)}
             ${renderCatchmentZoneRow('isle_upland', catchments.isle_upland, ['6h', '24h'], period)}
+            ${catchments.brue_sheppey ? renderCatchmentZoneRow('brue_sheppey', catchments.brue_sheppey, ['6h', '24h'], period) : ''}
           </div>
           <div class="rainfall-hyetograph-slot">
             ${renderHyetographSparkline(uplandSeries, {
@@ -815,7 +817,8 @@ function renderRainfallPageDom(rainfallData) {
     activeHyetographTeardowns.push(...overviewTeardowns);
   }
 
-  renderSpatialRadarSections(rainfallData, currentZoneFilter, setCatchmentZoneFilter, latestForecastData);
+  const radarZone = RAINFALL_ZONE_DISPLAY_ORDER.includes(currentZoneFilter) ? currentZoneFilter : 'all';
+  renderSpatialRadarSections(rainfallData, radarZone, setCatchmentZoneFilter, latestForecastData);
 
   mountMetOfficeWarnings(
     document.getElementById('met-office-warnings-slot'),
@@ -827,7 +830,7 @@ function renderRainfallPageDom(rainfallData) {
   const forecastRoot = document.getElementById('forecast-panel-root');
   if (forecastRoot) {
     forecastRoot.innerHTML = renderForecastPanelHtml(latestForecastData, rainfallData, {
-      activeZone: currentZoneFilter,
+      activeZone: radarZone,
       eaActiveCount: latestStatusData?.ea_warnings?.active_count || 0,
       eaWarnings: latestStatusData?.ea_warnings?.warnings || [],
       activeEvents: latestStatusData?.active_events || [],

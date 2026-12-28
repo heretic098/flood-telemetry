@@ -73,9 +73,9 @@ test('Issue #107: SVG de-confliction coordinates, placedLabelBoxes completeness,
   assert.ok(topologyHtml.indexOf('id="node-hyetograph-section"') < topologyHtml.indexOf('class="inspector-sparkline-section"'));
 });
 
-test('Issue #109: All 29 STATION_REGISTRY stations define valid driving_rainfall_zones and frozen <=5-node non-tidal presets', () => {
+test('Issue #109: All 40 STATION_REGISTRY stations define valid driving_rainfall_zones and frozen <=5-node non-tidal presets', () => {
   const stationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(stationIds.length, 29, 'STATION_REGISTRY must contain all 29 canonical stations');
+  assert.equal(stationIds.length, 40, 'STATION_REGISTRY must contain all 40 canonical stations');
 
   for (const id of stationIds) {
     const zones = STATION_REGISTRY[id].driving_rainfall_zones;

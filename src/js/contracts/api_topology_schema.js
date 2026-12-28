@@ -24,6 +24,10 @@ import {
 
 import { FORBIDDEN_CALC_KEYS } from './api_status_schema.js';
 import {
+  STAGE_PLAUSIBILITY_MIN_M,
+  STAGE_PLAUSIBILITY_MAX_M
+} from './ea_telemetry_schema.js';
+import {
   tidalIntelligenceFieldSchema,
   validateTidalIntelligence
 } from './api_tidal_intelligence_schema.js';
@@ -69,8 +73,8 @@ export const topologyNodeSchema = object({
   name: string({ minLength: 1 }),
   river: string({ minLength: 1 }),
   node_type: enumValues(CANONICAL_STRUCTURAL_CLASSES),
-  stage_mAOD: nullable(number({ min: -5.0, max: 100.0 })),
-  stage_local: optional(nullable(number({ min: -5.0, max: 100.0 }))),
+  stage_mAOD: nullable(number({ min: STAGE_PLAUSIBILITY_MIN_M, max: STAGE_PLAUSIBILITY_MAX_M })),
+  stage_local: optional(nullable(number({ min: STAGE_PLAUSIBILITY_MIN_M, max: STAGE_PLAUSIBILITY_MAX_M }))),
   unit: optional(nullable(string({ minLength: 1 }))),
   datum_offset_mAOD: optional(nullable(number())),
   is_relative_datum: optional(boolean()),
@@ -115,7 +119,7 @@ export const apiTopologySchema = object({
   catchment_id: string({ minLength: 1 }),
   updated_at: isoDate({ allowSqlite: true }),
   chains: array(topologyChainSchema, { minLength: 1 }),
-  tidal_intelligence: tidalIntelligenceFieldSchema,
+  tidal_intelligence: optional(nullable(tidalIntelligenceFieldSchema)),
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
@@ -143,7 +147,7 @@ export const apiTopologySchema = object({
       is_fresh: boolean()
     })))
   }))),
-  wave_lag: waveLagFieldSchema,
+  wave_lag: optional(nullable(waveLagFieldSchema)),
   station_flatline_hours: optional(record(number({ min: 0 })))
 });
 
@@ -161,6 +165,15 @@ export function validateApiTopologyPayload(payload, options = {}) {
   const isReplayMode = payload.mode === 'replay' || options?.mode === 'replay' || Boolean(options?.allowNullStages);
   const res = validate(apiTopologySchema, payload, 'api_topology');
   const errors = [...res.errors];
+
+  if (!payload.catchment_id || payload.catchment_id === 'somerset') {
+    if (payload.tidal_intelligence === null) {
+      errors.push('api_topology.tidal_intelligence: must not be null for somerset catchment');
+    }
+    if (payload.wave_lag === null) {
+      errors.push('api_topology.wave_lag: must not be null for somerset catchment');
+    }
+  }
 
   // If payload contains nodes array, validate each node and check structural taxonomy invariants
   if (Array.isArray(payload.nodes)) {

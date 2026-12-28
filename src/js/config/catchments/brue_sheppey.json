@@ -1,0 +1,291 @@
+{
+  "id": "brue_sheppey",
+  "name": "River Brue & River Sheppey",
+  "region": "South West",
+  "description": "Real-time telemetry dashboard for River Brue, River Sheppey & North Drain flood status (east Somerset north of the Polden Hills)",
+  "ea_flood_areas": [
+    "112WAFTESR",
+    "112FWFBRU10A",
+    "112FWFBRU20A",
+    "112FWFBRU30A",
+    "112FWFBRU30B",
+    "112FWFSHE10A",
+    "112FWTBUR03"
+  ],
+  "systems": {
+    "river_brue": {
+      "id": "river_brue",
+      "name": "River Brue Corridor",
+      "catchment": "River Brue",
+      "stations": ["52208", "52211", "52207", "52206"]
+    },
+    "river_sheppey": {
+      "id": "river_sheppey",
+      "name": "River Sheppey Corridor",
+      "catchment": "River Sheppey",
+      "stations": ["52226", "E4660", "52212"]
+    },
+    "brue_drains_outfall": {
+      "id": "brue_drains_outfall",
+      "name": "North Drain, Gold Corner & Huntspill",
+      "catchment": "North Drain / Brue / Huntspill",
+      "stations": ["52213", "E10525", "E10565", "E9092"]
+    }
+  },
+  "status_rollup": {
+    "tidal_outfall": null,
+    "has_tidal_outfall": false,
+    "nominal_banner": "SYSTEM SECURE — ALL BRUE & SHEPPEY GAUGES NORMAL",
+    "evaluations": [
+      { "type": "gauge_alert", "station_id": "52208", "name": "Bruton Dam (52208)", "alert_level_mAOD": 67.00 },
+      { "type": "gauge_alert", "station_id": "52211", "name": "Bruton Surgery (52211)", "alert_level_mAOD": 57.67 },
+      { "type": "gauge_alert", "station_id": "52207", "name": "Lovington (52207)", "alert_level_mAOD": 21.84 },
+      { "type": "gauge_alert", "station_id": "52206", "name": "Clyse Hole (52206)", "alert_level_mAOD": 8.71 },
+      { "type": "gauge_alert", "station_id": "52226", "name": "Shepton Mallet Garston St (52226)", "alert_level_mAOD": 124.74 },
+      { "type": "gauge_alert", "station_id": "E4660", "name": "Shepton Mallet Lower Lane (E4660)", "alert_level_mAOD": 120.89 },
+      { "type": "gauge_alert", "station_id": "52212", "name": "Fenny Castle (52212)", "is_relative_datum": true, "alert_level_local_m": 0.47 },
+      { "type": "gauge_alert", "station_id": "52213", "name": "North Drain (52213)", "alert_level_mAOD": 2.04 }
+    ]
+  },
+  "dashboard_cards": [
+    {
+      "id": "card-brue-corridor",
+      "archetype": "fluvial_corridor",
+      "fault_group": "river_brue",
+      "station_id": "52206",
+      "hero_station_id": "52206",
+      "station_ids": ["52208", "52211", "52207", "52206"],
+      "upstream_station_ids": ["52208", "52211", "52207"],
+      "title": "River Brue Corridor",
+      "fallback_title": "River Brue Corridor",
+      "river_tag": "Catchment: River Brue (Bruton → Glastonbury)",
+      "subtitle": "Upper & mid River Brue gauges from Bruton Dam (52208) through Bruton Surgery (52211) & Lovington (52207) to Clyse Hole (52206)."
+    },
+    {
+      "id": "card-sheppey-corridor",
+      "archetype": "fluvial_corridor",
+      "fault_group": "river_sheppey",
+      "station_id": "E4660",
+      "hero_station_id": "E4660",
+      "station_ids": ["52226", "E4660", "52212"],
+      "upstream_station_ids": ["52226", "52212"],
+      "title": "River Sheppey Corridor",
+      "fallback_title": "River Sheppey Corridor",
+      "river_tag": "Catchment: River Sheppey (Shepton Mallet → Godney)",
+      "subtitle": "Upper Sheppey at Garston St (52226) & Lower Lane (E4660) downstream to Fenny Castle (52212, local datum only)."
+    },
+    {
+      "id": "card-brue-drains",
+      "archetype": "fluvial_corridor",
+      "fault_group": "brue_drains_outfall",
+      "station_id": "52213",
+      "hero_station_id": "52213",
+      "station_ids": ["52213", "E10525", "E10565", "E9092"],
+      "upstream_station_ids": ["E10525", "E10565", "E9092"],
+      "title": "North Drain, Gold Corner & Huntspill",
+      "fallback_title": "North Drain & Gold Corner",
+      "river_tag": "Catchment: North Drain, Gold Corner & Huntspill",
+      "subtitle": "North Drain at Burtle (52213) and auxiliary drain/outfall gauges (E10525, E10565, E9092 — pending EA stageScale thresholds)."
+    }
+  ],
+  "topology": {
+    "catchment_id": "brue_sheppey",
+    "coupled_rules": {},
+    "chains": [
+      {
+        "id": "brue_main",
+        "name": "River Brue Chain",
+        "direction": "East → West (Bruton → Glastonbury)",
+        "nodes": ["52208", "52211", "52207", "52206"]
+      },
+      {
+        "id": "sheppey_corridor",
+        "name": "River Sheppey Corridor",
+        "direction": "East → West (Shepton Mallet → Godney)",
+        "nodes": ["52226", "E4660", "52212"]
+      },
+      {
+        "id": "north_drain_gold_corner",
+        "name": "North Drain & Gold Corner",
+        "direction": "East → West (Burtle → Gold Corner / Huntspill)",
+        "nodes": ["52213", "E10525", "E10565", "E9092"]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "52208",
+        "name": "Bruton Dam (River Brue)",
+        "river": "River Brue",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "52211",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3056",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "52211",
+        "name": "Bruton Surgery (River Brue)",
+        "river": "River Brue",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "52207",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3055",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "52207",
+        "name": "Lovington (River Brue)",
+        "river": "River Brue",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "52206",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3057",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "52206",
+        "name": "Clyse Hole (Glastonbury, River Brue)",
+        "river": "River Brue",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": null,
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3058",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "52226",
+        "name": "Shepton Mallet Garston St (River Sheppey)",
+        "river": "River Sheppey",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "E4660",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/9601",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "E4660",
+        "name": "Shepton Mallet Lower Lane (River Sheppey)",
+        "river": "River Sheppey",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "52212",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/9600",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "52212",
+        "name": "Fenny Castle (River Sheppey)",
+        "river": "River Sheppey",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": null,
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3054",
+        "status_rule": { "type": "alert_threshold_local" }
+      },
+      {
+        "id": "52213",
+        "name": "North Drain (Burtle)",
+        "river": "North Drain",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": "E10525",
+        "has_sparkline": true,
+        "govuk_link": "https://check-for-flooding.service.gov.uk/station/3053",
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "E10525",
+        "name": "Gold Corner Downstream (North Drain)",
+        "river": "North Drain / Brue",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": null,
+        "has_sparkline": true,
+        "status_rule": { "type": "alert_threshold" }
+      },
+      {
+        "id": "E10565",
+        "name": "Gold Corner Stage (North Drain)",
+        "river": "North Drain / Brue",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": null,
+        "has_sparkline": true,
+        "status_rule": { "type": "alert_threshold_local" }
+      },
+      {
+        "id": "E9092",
+        "name": "Huntspill Sluice (River Huntspill)",
+        "river": "River Huntspill",
+        "catchment": "brue_sheppey",
+        "node_type": "gauge",
+        "default_status": "SECURE",
+        "downstream_node_id": null,
+        "has_sparkline": true,
+        "status_rule": { "type": "alert_threshold" }
+      }
+    ],
+    "edges": [
+      {
+        "from": "52208",
+        "to": "52211",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      },
+      {
+        "from": "52211",
+        "to": "52207",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      },
+      {
+        "from": "52207",
+        "to": "52206",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      },
+      {
+        "from": "52226",
+        "to": "E4660",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      },
+      {
+        "from": "E4660",
+        "to": "52212",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      },
+      {
+        "from": "52213",
+        "to": "E10525",
+        "type": "main_river",
+        "flow_rule": { "type": "always_active" },
+        "default_flow_active": true
+      }
+    ],
+    "flanking_polders": []
+  }
+}

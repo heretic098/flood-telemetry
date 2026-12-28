@@ -28,12 +28,12 @@ export const SCENARIOS = Object.freeze([
   'empty_items',       // 200 + {"items": []}
   'missing_items',     // 200 + valid JSON without an "items" array
   'missing_fields',    // items lacking dateTime and/or value
-  'out_of_bounds',     // values > 100 m, < -8 m, NaN-ish, sentinel spikes
+  'out_of_bounds',     // values > 200 m, < -8 m, NaN-ish, sentinel spikes
   'mixed_valid_invalid' // some good readings sit alongside corrupt ones
 ]);
 
 /** Out-of-bounds / corrupt reading values the ingest contract must quarantine. */
-export const CORRUPT_VALUES = Object.freeze([100.5, 244514, -99, -8.01, 'NaN', 'abc', '', null, '1.2|3.4']);
+export const CORRUPT_VALUES = Object.freeze([200.5, 244514, -99, -8.01, 'NaN', 'abc', '', null, '1.2|3.4']);
 
 function isoMinutesAgo(nowMs, minutes) {
   return new Date(nowMs - minutes * 60_000).toISOString();

@@ -225,28 +225,35 @@ test('ea_warning_manager: persists narrative_history snapshots across raise -> u
   );
 });
 
-test('112WAFTESR honest unmonitored-area metadata in catalog, manager, and card strip', () => {
+test('112WAFTESR promoted to monitored catchment metadata in catalog, manager, and Brue corridor card strip', () => {
   const entry = EA_FLOOD_AREA_CATALOG['112WAFTESR'];
-  assert.equal(entry.is_monitored_catchment, false);
-  assert.ok(entry.monitoring_note.includes('River Brue & Sheppey'));
+  assert.equal(entry.is_monitored_catchment, true);
+  assert.equal(entry.catchment, 'brue_sheppey');
 
   const meta = getEAFloodAreaMonitoringMeta('112WAFTESR');
-  assert.equal(meta.is_monitored_catchment, false);
-  assert.equal(meta.monitoring_status, 'UNMONITORED_CATCHMENT');
-  assert.ok(meta.monitoring_note.includes('not yet tracked'));
+  assert.equal(meta.is_monitored_catchment, true);
+  assert.equal(meta.monitoring_status, 'MONITORED');
 
   const parrettMeta = getEAFloodAreaMonitoringMeta('112WAFYPL');
   assert.equal(parrettMeta.is_monitored_catchment, true);
 
-  const stripHtml = buildCardEAWarningStripHtml('card-52233', [{
+  const stripHtml = buildCardEAWarningStripHtml('card-brue-corridor', [{
     target_area_notation: '112WAFTESR',
     area_name: entry.name,
     severity_level: 3,
-    is_monitored_catchment: false,
-    monitoring_note: entry.monitoring_note
+    is_monitored_catchment: true
   }]);
-  assert.ok(stripHtml.includes('Gauges Not Tracked Here'));
   assert.ok(stripHtml.includes('East Somerset Rivers'));
+
+  const unmonitoredStripHtml = buildCardEAWarningStripHtml('card-52233', [{
+    target_area_notation: '112WAFYPL',
+    area_name: 'Unmonitored Test Area',
+    severity_level: 3,
+    is_monitored_catchment: false,
+    monitoring_note: 'Gauges not yet tracked on this dashboard'
+  }]);
+  assert.ok(unmonitoredStripHtml.includes('Gauges Not Tracked Here'));
+  assert.ok(unmonitoredStripHtml.includes('Unmonitored Test Area'));
 });
 
 test('evaluateHydrographPrecursors: triggers OBSERVED STAGE RATE surges & high margin while suppressing 52153 glitches and 12h sub-invert dropouts', () => {
@@ -455,11 +462,10 @@ test('/api/status, /api/warnings, and /api/events HTTP parity, unmonitored 112WA
     assert.ok(statusJson.global_status.banner_text.includes('1 EA FLOOD ALERT ACTIVE'));
     assert.ok(statusJson.global_status.counter_pill.includes('1 EA Alert'));
 
-    // /api/warnings unmonitored tag + narrative_history
+    // /api/warnings monitored 112WAFTESR catchment + narrative_history
     assert.equal(warningsJson.warnings.length, 1);
     assert.equal(warningsJson.warnings[0].target_area_notation, '112WAFTESR');
-    assert.equal(warningsJson.warnings[0].is_monitored_catchment, false);
-    assert.ok(warningsJson.warnings[0].monitoring_note.includes('River Brue & Sheppey'));
+    assert.equal(warningsJson.warnings[0].is_monitored_catchment, true);
     assert.equal(warningsJson.warnings[0].narrative_history.length, 1);
 
     // /api/events preserves canonical telemetry_events in `events` AND interleaves in `timeline`
@@ -471,7 +477,7 @@ test('/api/status, /api/warnings, and /api/events HTTP parity, unmonitored 112WA
     assert.ok(kinds.has('hydrograph_precursor'), 'timeline must contain observable hydrograph_precursor');
 
     const eaTimelineRow = eventsJson.timeline.find(t => t.item_kind === 'ea_warning_lifecycle');
-    assert.equal(eaTimelineRow.is_monitored_catchment, false);
+    assert.equal(eaTimelineRow.is_monitored_catchment, true);
     assert.ok(eventsEaJson.timeline.every(t => t.category === 'ea'));
   } finally {
     await new Promise(resolve => server.close(resolve));

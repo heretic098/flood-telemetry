@@ -464,6 +464,6 @@ test('Upstream catchment alerts ingest cleanly, out-of-catchment alerts stay exc
   // Verify 112WAFTESR self-healed name + associated_roads while keeping trigger_snapshot immutable
   const esrRow = db.prepare(`SELECT area_name, associated_roads_json, trigger_snapshot_json FROM ea_warning_events WHERE target_area_notation = '112WAFTESR'`).get();
   assert.equal(esrRow.area_name, 'East Somerset Rivers (River Brue & River Sheppey)');
-  assert.deepEqual(JSON.parse(esrRow.associated_roads_json), []);
+  assert.deepEqual(JSON.parse(esrRow.associated_roads_json), ['b3151_glastonbury_meare', 'a39_street_glastonbury']);
   assert.equal(esrRow.trigger_snapshot_json, originalSnapshot);
 });

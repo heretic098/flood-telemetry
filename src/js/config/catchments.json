@@ -6,6 +6,13 @@
       "region": "South West",
       "path": "/somerset",
       "configFile": "somerset.json"
+    },
+    {
+      "id": "brue_sheppey",
+      "name": "River Brue & River Sheppey",
+      "region": "South West",
+      "path": "/brue_sheppey",
+      "configFile": "brue_sheppey.json"
     }
   ]
 }

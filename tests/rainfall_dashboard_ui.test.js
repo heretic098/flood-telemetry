@@ -207,9 +207,9 @@ test('Dedicated Rainfall Tab (rainfall.html): renderCatchmentRainfallOverview re
   assert.match(html, /24h Basin Mean/);
   assert.match(html, /48h Basin Mean/);
   // Active station count & peak station
-  assert.match(html, /4\/14 active/);
-  assert.match(html, /10 stale/);
-  assert.match(html, /14 EA /);
+  assert.match(html, /4\/19 active/);
+  assert.match(html, /15 stale/);
+  assert.match(html, /19 EA /);
   assert.match(html, /Maundown \(Clatworthy \/ Brendon Hills\)/);
   // Upland vs. Lowland breakdown
   assert.match(html, /Upland Headwaters \(Hills &amp; River Feeders\)/);
@@ -238,7 +238,7 @@ test('Dedicated Rainfall Tab (rainfall.html): renderCatchmentRainfallOverview re
     catchments: emptyAgg.catchments,
     stations: emptyAgg.stations
   });
-  assert.match(emptyHtml, /0\/14 active/);
+  assert.match(emptyHtml, /0\/19 active/);
   assert.match(emptyHtml, /No active upland gauges/);
   assert.match(emptyHtml, /AWAITING LIVE TBR/);
   assert.ok(!emptyHtml.includes('0.0 mm'), 'Empty/all-stale KPI tiles must display — instead of 0.0 mm');
@@ -283,7 +283,7 @@ test('Dedicated Rainfall Tab (rainfall.html): renderCatchmentRainfallOverview re
   assert.ok(xssHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
 });
 
-test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 14 stations inline, updates drawer summary, supports zone filtering, and rejects unsafe URLs', () => {
+test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 19 stations inline, updates drawer summary, supports zone filtering, and rejects unsafe URLs', () => {
   const { MockEl } = setupMinimalDom();
   const pageBanner = new MockEl('div', 'rainfall-status-banner');
   const summaryTitle = new MockEl('span', 'rainfall-gauges-summary-title');
@@ -292,14 +292,14 @@ test('Dedicated Rainfall Tab: renderAllRaingaugesInline renders all 14 stations 
   const payload = makeSampleRainfallPayload();
   updateRainfallPageBanner(payload);
   assert.match(pageBanner.textContent, /CATCHMENT RAINFALL:/);
-  assert.match(pageBanner.textContent, /4\/14 EA RAINGAUGES LIVE/);
+  assert.match(pageBanner.textContent, /4\/19 EA RAINGAUGES LIVE/);
 
   const allHtml = renderAllRaingaugesInline(payload, 'all');
   const cardMatches = allHtml.match(/class="rainfall-station-inspector-card\b/g) || [];
-  assert.equal(cardMatches.length, 14, 'All 14 EA tipping-bucket raingauges must render inline');
-  assert.match(summaryTitle.textContent, /All 14 EA Tipping-Bucket Raingauges/);
-  assert.match(summaryMeta.textContent, /4\/14 live/);
-  assert.match(summaryMeta.textContent, /10 stale/);
+  assert.equal(cardMatches.length, 19, 'All 19 EA tipping-bucket raingauges must render inline');
+  assert.match(summaryTitle.textContent, /All 19 EA Tipping-Bucket Raingauges/);
+  assert.match(summaryMeta.textContent, /4\/19 live/);
+  assert.match(summaryMeta.textContent, /15 stale/);
   assert.match(summaryMeta.textContent, /Peak:/);
   assert.match(summaryMeta.textContent, /Maundown/);
   assert.match(allHtml, /Maundown \(Clatworthy \/ Brendon Hills\)/);
@@ -333,14 +333,14 @@ test('Issue #108: buildRaingaugesDrawerSummary handles wet, dry, stale, null-num
   // 1. Active rain + stale + freezing risk
   const wetPayload = makeSampleRainfallPayload();
   const wetSummary = buildRaingaugesDrawerSummary(wetPayload, 'all');
-  assert.equal(wetSummary.titleText, 'All 14 EA Tipping-Bucket Raingauges');
+  assert.equal(wetSummary.titleText, 'All 19 EA Tipping-Bucket Raingauges');
   assert.equal(wetSummary.activeCount, 4);
-  assert.equal(wetSummary.totalCount, 14);
-  assert.equal(wetSummary.staleCount, 10);
+  assert.equal(wetSummary.totalCount, 19);
+  assert.equal(wetSummary.staleCount, 15);
   assert.ok(wetSummary.freezingCount > 0);
   assert.equal(wetSummary.hasNumericReading, true);
-  assert.match(wetSummary.metaText, /4\/14 live/);
-  assert.match(wetSummary.metaText, /10 stale/);
+  assert.match(wetSummary.metaText, /4\/19 live/);
+  assert.match(wetSummary.metaText, /15 stale/);
   assert.match(wetSummary.metaText, /freezing risk/);
   assert.match(wetSummary.metaText, /Peak: .* \(1h\) \/ .* \(24h\) at Maundown/);
 
@@ -354,19 +354,19 @@ test('Issue #108: buildRaingaugesDrawerSummary handles wet, dry, stale, null-num
     last_24h_mm: 0
   }));
   const drySummary = buildRaingaugesDrawerSummary({ stations: dryStations }, 'all');
-  assert.equal(drySummary.activeCount, 14);
+  assert.equal(drySummary.activeCount, 19);
   assert.equal(drySummary.staleCount, 0);
   assert.equal(drySummary.freezingCount, 0);
   assert.equal(drySummary.hasNumericReading, true);
-  assert.equal(drySummary.metaText, '14/14 live • Dry across catchment (0.0 mm / 24h)');
+  assert.equal(drySummary.metaText, '19/19 live • Dry across catchment (0.0 mm / 24h)');
 
   // 3. 0 live / all stale -> NULL != 0.0 mm
   const staleAgg = aggregateCatchmentRainfall({}, { nowMs: Date.parse('2026-11-19T22:00:00Z') });
   const staleSummary = buildRaingaugesDrawerSummary({ stations: staleAgg.stations }, 'all');
   assert.equal(staleSummary.activeCount, 0);
-  assert.equal(staleSummary.totalCount, 14);
+  assert.equal(staleSummary.totalCount, 19);
   assert.equal(staleSummary.hasNumericReading, false);
-  assert.equal(staleSummary.metaText, '0/14 live • Awaiting EA gauge sync');
+  assert.equal(staleSummary.metaText, '0/19 live • Awaiting EA gauge sync');
   assert.ok(!staleSummary.metaText.includes('0.0'), 'Stale summary must never display 0.0 mm');
   assert.ok(!/dry/i.test(staleSummary.metaText), 'Stale summary must never claim dry');
 
@@ -396,8 +396,8 @@ test('Issue #108: buildRaingaugesDrawerSummary handles wet, dry, stale, null-num
   const titleEl = new MockEl('span', 'rainfall-gauges-summary-title');
   const metaEl = new MockEl('span', 'rainfall-gauges-summary-meta');
   updateRaingaugesDrawerSummary({ stations: dryStations }, 'all');
-  assert.equal(titleEl.textContent, '📡 All 14 EA Tipping-Bucket Raingauges');
-  assert.equal(metaEl.textContent, '14/14 live • Dry across catchment (0.0 mm / 24h)');
+  assert.equal(titleEl.textContent, '📡 All 19 EA Tipping-Bucket Raingauges');
+  assert.equal(metaEl.textContent, '19/19 live • Dry across catchment (0.0 mm / 24h)');
 });
 
 test('Issue #66 Hyetograph Scrubbing: bindHyetographEvents supports keyboard ArrowLeft/ArrowRight/Escape scrubbing', () => {

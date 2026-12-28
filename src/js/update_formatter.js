@@ -48,6 +48,7 @@ const CATCHMENT_LABELS = Object.freeze({
   yeo_isle: 'River Yeo & River Isle',
   sowy_ksd: "River Sowy & King's Sedgemoor Drain",
   estuary: 'Parrett Estuary & Dunball',
+  brue_sheppey: 'River Brue & River Sheppey',
   somerset: 'All Somerset'
 });
 
@@ -412,7 +413,8 @@ function resolveRainfallDigest(rainfall, scope) {
           parrett: ['parrett_upland', 'moors_lowland'],
           yeo_isle: ['parrett_upland', 'isle_upland'],
           sowy_ksd: ['moors_lowland', 'parrett_upland'],
-          estuary: ['moors_lowland']
+          estuary: ['moors_lowland'],
+          brue_sheppey: ['brue_sheppey']
         }[scope.catchmentId] || []).map(([, z]) => z)
       : Object.keys(RAINFALL_CATCHMENT_ZONES));
 
@@ -687,7 +689,15 @@ export function formatPatchUpdateText(options = {}) {
   if (scopedRoads.length === 0) {
     roadsLine = `No monitored lowland road corridors in ${scope.label}`;
   } else if (disrupted.length === 0) {
-    roadsLine = `All ${scopedRoads.length} monitored routes passable (stage vs road levels)`;
+    const allUnsurveyed = scopedRoads.every(r => r.survey_tier === 'UNSURVEYED');
+    const someUnsurveyed = scopedRoads.some(r => r.survey_tier === 'UNSURVEYED');
+    if (allUnsurveyed) {
+      roadsLine = `All ${scopedRoads.length} monitored routes passable (no active EA road flood warnings; road elevations pending survey)`;
+    } else if (someUnsurveyed) {
+      roadsLine = `All ${scopedRoads.length} monitored routes passable (stage vs road levels; unsurveyed routes checked via EA flood warnings)`;
+    } else {
+      roadsLine = `All ${scopedRoads.length} monitored routes passable (stage vs road levels)`;
+    }
   } else {
     roadsLine = disrupted.map(r => {
       const shortName = (r.name || r.asset_id).split('(')[0].trim();
@@ -1075,7 +1085,7 @@ ${whatChangedBody}
 - **Tidal Lock Status:** **${dunballStatus}** (${isTideLocked ? 'Sea flap doors closed against Bristol Channel high tide' : 'Gravity outfall actively discharging into Parrett Estuary'})
 - **Active Canonical Event Sessions:** ${activeEvents.length > 0 ? activeEvents.map(e => `${e.asset_id} (${e.to_state})`).join(', ') : 'None (All systems within nominal boundaries)'}
 
-## Highway Corridor Passability (8 Monitored Corridors)
+## Highway Corridor Passability (${roadNetwork.corridors_list?.length || 10} Monitored Corridors)
 | Corridor | Status | Current Stage | Crown Elev | Clearance | Trend | Monitoring Station |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 ${roadRows}

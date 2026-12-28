@@ -13,7 +13,7 @@ The Somerset Levels and Moors comprise an 800 km² lowland basin in South West E
 
 When upland rainfall produces high river stages exceeding channel containment capacity, excess water spills over engineered broad-crested weirs (Hookbridge on the Tone, Baltmoor Wall on the Parrett) into gravity storage basins known as polders (Curry Moor, Northmoor, Salt Moor). When river levels subside, water is evacuated from the polders back into the main river systems via high-capacity land drainage pumping stations (Currymoor PS, Saltmoor PS, Northmoor PS). Additional flood relief is provided by the artificial Sowy Relief Channel, which diverts Parrett floodwaters at Monk's Leaze Clyse into the King's Sedgemoor Drain (KSD) and out to the sea through the Dunball Clyse.
 
-The platform continuously processes 15-minute stage readings from 29 Environment Agency stations (27 hydrological river-network chain and feeder nodes — including 2 relative local-datum gauges `52117` and `52113` — plus 2 dedicated internal pumped drain/sump stations: `52152` Longload Main Drain and `52155` West Sedgemoor PS sump), evaluating road passability, spillway overtopping, polder storage states, and tidal lock restrictions.
+The platform continuously processes 15-minute stage readings from 40 Environment Agency stations (29 Somerset Levels stations — 27 river-network chain and feeder nodes including 2 relative local-datum gauges `52117` and `52113`, plus 2 internal pumped drain/sump stations `52152` and `52155` — and 11 East Somerset River Brue, River Sheppey, North Drain & Huntspill stations including 2 relative local-datum gauges `52212` and `E10565`), evaluating road passability, spillway overtopping, polder storage states, and tidal lock restrictions.
 
 ---
 
@@ -52,6 +52,17 @@ All vertical elevations are referenced strictly to Ordnance Datum Newlyn (mAOD O
 | **52157** | Beerwall Upstream (Greylake) | Sowy Relief Channel | `52157-level-stage-i-15_min-mAOD` | 0.00 | 2.30 | 4.20 | Crest: 7.30 | 3.92 | Tier 1 Surveyed Relief Weir / Culverts (7.30m ODN) |
 | **E9531** | Bradney | King's Sedgemoor Drain | `E9531-level-stage-i-15_min-mAOD` | 0.00 | 1.00 | 3.50 | — | 3.20 | Tier 1 Direct mAOD Sensor |
 | **E9094** | Dunball Inland KSD Outfall | King's Sedgemoor Drain | `E9094-level-stage-i-15_min-mAOD` | 0.00 | 0.50 | 3.50 | Apron: 0.50 | 2.62 | Tier 1 Inland Clyse Apron Survey (0.50m ODN) |
+| **52208** | Bruton Dam (River Brue) | River Brue (`brue_sheppey`) | `52208-level-stage-i-15_min-mASD` | +63.286 | 63.292 | 67.00 | — | 64.64 | Tier 1 EA Benchmark (+63.286m ODN, RLOI 3056) |
+| **52211** | Bruton Surgery (River Brue) | River Brue (`brue_sheppey`) | `52211-level-stage-i-15_min-mASD` | +57.000 | 57.200 | 57.67 | — | 57.53 | Tier 1 EA Benchmark (+57.000m ODN, RLOI 3055) |
+| **52207** | Lovington (River Brue) | River Brue (`brue_sheppey`) | `52207-level-stage-i-15_min-mASD` | +19.680 | 19.710 | 21.84 | — | 20.40 | Tier 1 EA Benchmark (+19.680m ODN, RLOI 3057) |
+| **52206** | Clyse Hole (Glastonbury, River Brue) | River Brue (`brue_sheppey`) | `52206-level-stage-i-15_min-mASD` | +7.710 | 7.710 | 8.71 | — | 8.23 | Tier 1 EA Benchmark (+7.710m ODN, RLOI 3058) |
+| **52226** | Shepton Mallet Garston St (River Sheppey) | River Sheppey (`brue_sheppey`) | `52226-level-4-i-15_min-mASD` | +124.338 | 124.338 | 124.74 | — | 124.37 | Tier 1 EA Benchmark (+124.338m ODN, RLOI 9601) |
+| **E4660** | Shepton Mallet Lower Lane (River Sheppey) | River Sheppey (`brue_sheppey`) | `E4660-level-1-i-15_min-mASD` | +120.388 | 120.391 | 120.89 | — | 120.52 | Tier 1 EA Benchmark (+120.388m ODN, RLOI 9600) |
+| **52212** | Fenny Castle (River Sheppey) | River Sheppey (`brue_sheppey`) | `52212-level-stage-i-15_min-mASD` | `null` (local zero only) | — | 0.47 mASD (local) | — | 0.37 mASD (local) | Unsurveyed mAOD (`datum = 0`); GOV.UK 3054 typicalRangeHigh 0.47 mASD |
+| **52213** | North Drain (Burtle) | North Drain (`brue_sheppey`) | `52213-level-stage-i-15_min-mAOD` | 0.00 | 1.250 | 2.04 | — | 1.67 | Tier 1 Direct mAOD Sensor (RLOI 3053) |
+| **E10525** | Gold Corner Downstream (North Drain) | North Drain / Brue (`brue_sheppey`) | `E10525-level-downstage-i-15_min-mAOD` | 0.00 | — | `null` (Pending EA Stage Threshold) | — | 1.35 | Tier 1 Direct mAOD Sensor (no published EA stageScale) |
+| **E10565** | Gold Corner Stage (North Drain) | North Drain / Brue (`brue_sheppey`) | `E10565-level-stage-i-15_min-m` | `null` (local zero only) | — | `null` (Pending EA Stage Threshold) | — | 2.94 m (local) | Unsurveyed mAOD (`unitName m`, no `datumAOD` or EA `stageScale`) |
+| **E9092** | Huntspill Sluice (River Huntspill) | River Huntspill (`brue_sheppey`) | `E9092-level-1-i-15_min-mAOD` | 0.00 | — | `null` (Pending EA Stage Threshold) | — | 2.79 | Tier 1 Direct mAOD Sensor (WISKI 521196_FW; no EA stageScale) |
 
 ---
 
@@ -69,6 +80,8 @@ Road corridor passability is evaluated by comparing real-time water levels from 
 | `bicknells_bridge_access`| Bicknell's Bridge & Huish Level | Langport ↔ Muchelney | 52120 (River Yeo) | `UNSURVEYED` (`null`) | `UNSURVEYED` (`null`) | `112FWFMTM10A` (Muchelney, Thorney & properties) | `UNSURVEYED` | ⚠️ Pending Topographic Survey. River-stage triggers disabled (`[RULE-THRESH-01]`); prior unverified empirical values fell inside normal River Yeo winter flow (`52120` typicalRange 6.44m–8.48m AOD). Road caution driven by official EA Flood Warning `112FWFMTM10A`. |
 | `moorland_new_cut_road` | Moorland New Cut Road | Northmoor Polder Interior | 52159 (Northmoor) | 4.80 | 3.80 | `112FWFSAL10A` (Salt Moor & North Moor) | Tier 2 Trigger Plan | Internal polder road network behind Baltmoor Wall embankment. Topographic survey pending. |
 | `stan_moor_road` | Stan Moor Road | Curload ↔ Athelney | 52118 (Tone) / 52127 | `UNSURVEYED` (`null`) | `UNSURVEYED` (`null`) | `112FWFSTA10A` (Stan Moor Curload/Athelney) | `UNSURVEYED` | ⚠️ Pending Topographic Survey. River-stage triggers disabled (`[RULE-THRESH-01]`); prior unverified Tone values (`7.15m`/`7.30m AOD`) fell inside normal winter flow (`52118` typicalRangeHigh 7.297m AOD). Road caution driven by official EA Flood Warning `112FWFSTA10A`. |
+| `b3151_glastonbury_meare` | B3151 (Glastonbury ↔ Meare) | Glastonbury ↔ Meare | 52206 (River Brue) | `UNSURVEYED` (`null`) | `UNSURVEYED` (`null`) | `112FWFBRU30A` (River Brue from Lovington to Highbridge) | `UNSURVEYED` | ⚠️ Pending Topographic Survey. No surveyed mAOD crown elevation published; river-stage triggers disabled (`[RULE-THRESH-01]`). Road caution driven by official EA Flood Warning `112FWFBRU30A`. |
+| `a39_street_glastonbury` | A39 (Street ↔ Glastonbury) | Street ↔ Glastonbury | 52206 (River Brue) | `UNSURVEYED` (`null`) | `UNSURVEYED` (`null`) | `112FWFBRU30B` (River Brue from Lovington to Highbridge) | `UNSURVEYED` | ⚠️ Pending Topographic Survey. No surveyed mAOD crown elevation published; river-stage triggers disabled (`[RULE-THRESH-01]`). Road caution driven by official EA Flood Warning `112FWFBRU30B`. |
 
 ---
 
@@ -204,7 +217,7 @@ Upstream tipping-bucket raingauge (TBR) telemetry provides early-warning catchme
 
 ### G. EA Flood Alerts Banner Parity, Unified Timeline & Stage Precursors (Issue #91)
 - **Global Banner Awareness (`[RULE-PAR-01]`):** `aggregateGlobalStatus()` accepts optional `eaWarningsSummary` identically across `/api/status`, `index.html`, and `topology.html`, preventing unqualified `SYSTEM SECURE` while official EA Flood Alerts/Warnings are in force while keeping physical moor counts separate.
-- **EA `narrative_history` & `112WAFTESR` Unmonitored Tag:** `ea_warning_events` preserves verbatim EA narrative/severity evolution across raise/update/escalate/clear (`[RULE-PROV-01]`), while `112WAFTESR` (Upper Brue & Sheppey) explicitly states *"River Brue & Sheppey gauges not yet tracked on this dashboard"* (`[RULE-HUM-01]`).
+- **EA `narrative_history` & `112WAFTESR` Catchment Isolation:** `ea_warning_events` preserves verbatim EA narrative/severity evolution across raise/update/escalate/clear (`[RULE-PROV-01]`), while East Somerset Rivers (`112WAFTESR`) is monitored in its own isolated `/?catchment=brue_sheppey` view rather than mixed into Somerset Tone/Parrett counts (`[RULE-HUM-01]`; North Somerset `112WAFTNSA` remains excluded).
 - **Schema Isolation (`[RULE-ENT-01]`) & Precursors:** `telemetry_events` retains only canonical 19-state tripartite transitions; EA milestones and `OBSERVED STAGE RATE` hydrograph precursors (filtered against `|Δ15m| > 0.75 m` glitches, `12h` post sub-invert dropouts, and tidal/polder/pumped/stagnant exclusions) merge strictly at the chronological timeline presentation layer with visible **(not a flood forecast)** disclosures.
 
 ### H. Observational Upstream Wave-Lag, Convergence & Tide-Collision (Issue #94)

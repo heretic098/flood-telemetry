@@ -37,14 +37,14 @@
         <div class="info-card">
           <h4>📡 EA Flood Monitoring API</h4>
           <p>
-            Fetches live stage elevations in meters above Ordnance Datum Newlyn (<strong>mAOD</strong>) across 29 EA gauging stations (27 topological river/spillway/feeder nodes — including 2 local-datum feeders reporting local depth only — plus 2 pumped drain/sump stations).
+            Fetches live stage elevations in meters above Ordnance Datum Newlyn (<strong>mAOD</strong>) across 40 EA gauging stations (27 Somerset Levels river/spillway/feeder nodes — including 2 local-datum feeders — 2 Somerset pumped drain/sump stations, plus 11 East Somerset River Brue, River Sheppey &amp; North Drain stations — including 2 local-datum gauges).
           </p>
           <code class="code-block">https://environment.data.gov.uk/flood-monitoring/id/measures/{id}/readings</code>
         </div>
         <div class="info-card">
           <h4>⚡ SQLite Embedded WAL Cache</h4>
           <p>
-            A background process (<code>server.js</code>) syncs all 29 station measures (27 topological stations plus pumped drain/sump stations <code>52152</code> and <code>52155</code>) every 5 minutes into a local SQLite database (<code>telemetry.db</code> in WAL mode). The frontend fetches <code>/api/status</code> for instant <strong>&lt; 20ms page loads</strong> without waiting for external API calls.
+            A background process (<code>server.js</code>) syncs all 40 station measures (29 Somerset Levels stations plus 11 East Somerset Brue, Sheppey &amp; North Drain stations) every 5 minutes into a local SQLite database (<code>telemetry.db</code> in WAL mode). The frontend fetches <code>/api/status</code> for instant <strong>&lt; 20ms page loads</strong> without waiting for external API calls.
           </p>
         </div>
       </div>
@@ -321,7 +321,7 @@
     <section class="doc-section">
       <h3 class="section-heading"><span class="heading-icon">📊</span> 4. Environment Agency Station Registry</h3>
       <p>
-        Full listing of the 27 telemetry stations ingested across the Somerset Levels &amp; Moors topological network, plus 2 dedicated internal pumping-station drain/sump stations (<code>52152</code> and <code>52155</code>) — 29 EA stations total:
+        Full listing of the 40 telemetry stations ingested across the Somerset Levels &amp; Moors (27 topological nodes + 2 pumped drain/sump stations <code>52152</code> and <code>52155</code>) and East Somerset Brue, Sheppey &amp; North Drain catchment (11 gauges):
       </p>
 
       <table class="data-table">
@@ -579,6 +579,94 @@
             <td>mAOD (Direct)</td>
             <td><a href="https://check-for-flooding.service.gov.uk/station/3066" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3066 ↗</a></td>
           </tr>
+          <tr>
+            <td><code>52208</code></td>
+            <td>Bruton Dam (River Brue)</td>
+            <td><code>gauge</code> (Alert 67.00m AOD)</td>
+            <td>River Brue</td>
+            <td>+63.286 m ODN</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3056" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3056 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52211</code></td>
+            <td>Bruton Surgery (River Brue)</td>
+            <td><code>gauge</code> (Alert 57.67m AOD)</td>
+            <td>River Brue</td>
+            <td>+57.000 m ODN</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3055" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3055 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52207</code></td>
+            <td>Lovington (River Brue)</td>
+            <td><code>gauge</code> (Alert 21.84m AOD)</td>
+            <td>River Brue</td>
+            <td>+19.680 m ODN</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3057" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3057 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52206</code></td>
+            <td>Clyse Hole (Glastonbury, River Brue)</td>
+            <td><code>gauge</code> (Alert 8.71m AOD)</td>
+            <td>River Brue</td>
+            <td>+7.710 m ODN</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3058" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3058 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52226</code></td>
+            <td>Shepton Mallet Garston St (River Sheppey)</td>
+            <td><code>gauge</code> (Alert 124.74m AOD)</td>
+            <td>River Sheppey</td>
+            <td>+124.338 m ODN</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/9601" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 9601 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>E4660</code></td>
+            <td>Shepton Mallet Lower Lane (River Sheppey)</td>
+            <td><code>gauge</code> (Typ. High 120.89m AOD)</td>
+            <td>River Sheppey</td>
+            <td>+120.388 m ODN</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/9600" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 9600 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52212</code></td>
+            <td>Fenny Castle (River Sheppey)</td>
+            <td><code>gauge</code> (Local Alert 0.47 mASD)</td>
+            <td>River Sheppey</td>
+            <td>Local Stage Only (Unsurveyed mAOD)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3054" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3054 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>52213</code></td>
+            <td>North Drain (Burtle)</td>
+            <td><code>gauge</code> (Alert 2.04m AOD)</td>
+            <td>North Drain</td>
+            <td>mAOD (Direct)</td>
+            <td><a href="https://check-for-flooding.service.gov.uk/station/3053" target="_blank" rel="noopener noreferrer" class="table-link">GOV.UK 3053 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>E10525</code></td>
+            <td>Gold Corner Downstream (North Drain)</td>
+            <td><code>gauge</code> (Pending EA Stage Threshold)</td>
+            <td>North Drain / Brue</td>
+            <td>mAOD (Direct)</td>
+            <td><a href="https://environment.data.gov.uk/flood-monitoring/id/stations/E10525.html" target="_blank" rel="noopener noreferrer" class="table-link">EA E10525 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>E10565</code></td>
+            <td>Gold Corner Stage (North Drain)</td>
+            <td><code>gauge</code> (Pending EA Stage Threshold)</td>
+            <td>North Drain / Brue</td>
+            <td>Local Stage Only (Unsurveyed mAOD)</td>
+            <td><a href="https://environment.data.gov.uk/flood-monitoring/id/stations/E10565.html" target="_blank" rel="noopener noreferrer" class="table-link">EA E10565 ↗</a></td>
+          </tr>
+          <tr>
+            <td><code>E9092</code></td>
+            <td>Huntspill Sluice (River Huntspill)</td>
+            <td><code>gauge</code> (Pending EA Stage Threshold)</td>
+            <td>River Huntspill</td>
+            <td>mAOD (Direct)</td>
+            <td><a href="https://environment.data.gov.uk/flood-monitoring/id/stations/E9092.html" target="_blank" rel="noopener noreferrer" class="table-link">EA E9092 ↗</a></td>
+          </tr>
         </tbody>
       </table>
     </section>
@@ -636,7 +724,7 @@
       <div class="equation-card" id="radar-methodology">
         <h4>🛰️ E. UK Met Office 1 km Composite Rain Radar (CC BY-SA 4.0)</h4>
         <p>
-          Alongside the 14 Environment Agency ground rain gauges, the rainfall view ingests UK Met Office 1 km composite rain-rate rasters (<code>ODIM_H5 v2.2</code>, <code>EPSG:27700</code> OSGB36 National Grid, 15-minute UTC cadence) from the anonymous AWS Open Data bucket (<code>s3://met-office-radar-obs-data/</code>).
+          Alongside the 19 Environment Agency ground rain gauges (14 Somerset Levels &amp; Uplands + 5 East Somerset Brue &amp; Sheppey Uplands), the rainfall view ingests UK Met Office 1 km composite rain-rate rasters (<code>ODIM_H5 v2.2</code>, <code>EPSG:27700</code> OSGB36 National Grid, 15-minute UTC cadence) from the anonymous AWS Open Data bucket (<code>s3://met-office-radar-obs-data/</code>).
         </p>
         <ul class="doc-list">
           <li><strong>Strict Licence Segregation &amp; Adapted Output Licence:</strong> Contains Met Office data &copy; British Crown copyright 2026, the Met Office, made available via the <a href="https://registry.opendata.aws/met-office-uk-radar-observations/" target="_blank" rel="noopener noreferrer" class="table-link">Registry of Open Data on AWS ↗</a>, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="table-link">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0) ↗</a>. Adapted: clipped to Somerset and classified into intensity tiers; the adapted radar outputs in the <code>/api/rainfall</code> <code>radar</code> block and rendered radar grid are themselves licensed under CC BY-SA 4.0. Radar aggregates are stored in isolated SQLite tables, kept strictly separate from OGL v3.0 Environment Agency gauges and the Apache-2.0 source repository.</li>
@@ -676,7 +764,7 @@
           To prevent local physical status cards from contradicting catchment-wide statutory notices, <code>aggregateGlobalStatus()</code> escalates the global status banner whenever Environment Agency Flood Alerts or Warnings are active while leaving physical moor/spillway counts intact. Chronological UI timelines interleave statutory EA lifecycle milestones (<code>raised</code>, <code>updated</code>, <code>escalated</code>, <code>cleared</code>, preserving verbatim <code>narrative_history</code> snapshots under OGL v3.0) with canonical physical asset state transitions (strictly isolated in <code>telemetry_events</code>).
         </p>
         <ul class="doc-list">
-          <li><strong>Unmonitored Catchment Humility (<code>112WAFTESR</code>):</strong> Active alerts for East Somerset Rivers (River Brue &amp; River Sheppey, <code>112WAFTESR</code>) are explicitly tagged <em>&ldquo;River Brue &amp; Sheppey gauges not yet tracked on this dashboard&rdquo;</em> so calm Tone and Parrett readings are never misread against Brue alerts.</li>
+          <li><strong>Catchment-Scoped EA Alert Attribution (<code>112WAFTESR</code>):</strong> East Somerset Rivers (River Brue &amp; River Sheppey, <code>112WAFTESR</code>) is monitored in its own hydrologically isolated basin view (<code>/?catchment=brue_sheppey</code>) rather than mixed with Tone and Parrett gauges on the Somerset Levels view, while unmonitored North Somerset coastal streams (<code>112WAFTNSA</code>) remain outside dashboard scope.</li>
           <li><strong>Observable Stage Rate Precursors (<code>OBSERVED STAGE RATE</code>):</strong> UI leading indicators surface rapid pre-alert rises (<code>rate_3h &ge; +0.05 m/h</code>, <code>rate_1h &gt; 0</code>, <code>rise_6h &ge; 0.25 m</code> or <code>0.15 m</code> at Greenham <code>52108</code>, baseline-to-alert margin <code>&ge; 35%</code>) and high pre-alert margin (<code>&ge; 75%</code> below alert). Excludes tidal, polder, pumped-drain, and frozen gauges (<code>52163</code>, <code>52124</code>, <code>52127</code>, <code>52159</code>, <code>52152</code>, <code>52155</code>, <code>52234</code>), drops <code>|&Delta;15m| &gt; 0.75 m</code> step glitches, suppresses readings for <code>12 h</code> after sub-invert dropouts (<code>&lt; fallback - 0.50 m</code>), and always states inline: <strong>(not a flood forecast)</strong>.</li>
         </ul>
       </div>
@@ -875,6 +963,22 @@
               <td>&gt;8.00m AOD (Pending Survey)</td>
               <td><code>112WAFYPL</code><br><small>River Yeo &amp; Parrett, The Levels (Sowy &amp; KSD)</small></td>
               <td><span class="prov-pill prov-tier-1">📐 TIER 1: SURVEYED WEIR</span><br><small>Weir surveyed 7.30m; Carriageway Crown Pending As-Built Survey (&gt;8.00m AOD)</small></td>
+            </tr>
+            <tr>
+              <td><strong>B3151 (Glastonbury ↔ Meare)</strong><br><small style="color: #94a3b8;">Brue Valley Highway (b3151_glastonbury_meare)</small></td>
+              <td>River Brue @ Clyse Hole (<code>52206</code>)</td>
+              <td>⚠️ Pending Topographic Survey (<code>null</code>)</td>
+              <td>⚠️ Pending Topographic Survey (<code>null</code>)</td>
+              <td><code>112FWFBRU30A</code><br><small>River Brue from Lovington to Highbridge (incl. B3151)</small></td>
+              <td><span class="prov-pill prov-tier-3">⚠️ UNSURVEYED</span><br><small>No published mAOD road crown elevation; river-stage triggers disabled; caution follows EA Flood Warning 112FWFBRU30A</small></td>
+            </tr>
+            <tr>
+              <td><strong>A39 (Street ↔ Glastonbury)</strong><br><small style="color: #94a3b8;">Regional Arterial Corridor (a39_street_glastonbury)</small></td>
+              <td>River Brue @ Clyse Hole (<code>52206</code>)</td>
+              <td>⚠️ Pending Topographic Survey (<code>null</code>)</td>
+              <td>⚠️ Pending Topographic Survey (<code>null</code>)</td>
+              <td><code>112FWFBRU30B</code><br><small>River Brue from Lovington to Highbridge (incl. A39)</small></td>
+              <td><span class="prov-pill prov-tier-3">⚠️ UNSURVEYED</span><br><small>No published mAOD road crown elevation; river-stage triggers disabled; caution follows EA Flood Warning 112FWFBRU30B</small></td>
             </tr>
           </tbody>
         </table>

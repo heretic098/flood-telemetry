@@ -24,7 +24,9 @@ import {
   STATION_REGISTRY,
   STATION_MAX_ON_RECORD,
   REFERENCE_GAUGES,
-  RAINGAUGE_PROVENANCE
+  RAINGAUGE_PROVENANCE,
+  RAINGAUGE_REGISTRY,
+  ASSET_DEFINITIONS
 } from '../../js/hydro_engine.js';
 import { getSowyCorroborationSnapshot } from '../../js/api/hydrology_flow_ingest.js';
 import {
@@ -166,14 +168,49 @@ export function createTelemetryRouteHandler({
     maybeTriggerIncompleteSync
   } = telemetryService;
 
+  function resolveCatchmentRequest(rawCatchment, availableCatchments) {
+    if (rawCatchment === null || rawCatchment === undefined || rawCatchment.trim() === '') {
+      return 'somerset';
+    }
+    const cleanId = rawCatchment.trim().toLowerCase();
+    const knownIds = new Set(
+      (Array.isArray(availableCatchments) ? availableCatchments : []).map(c => String(c.id || '').toLowerCase())
+    );
+    knownIds.add('somerset');
+    if (!knownIds.has(cleanId)) {
+      return null;
+    }
+    return cleanId;
+  }
+
   return async function handleTelemetryRoutes({ req, res, pathname, urlObj, availableCatchments }) {
     // API Route: Topology schematic payload
     if (pathname === '/api/topology' || pathname === '/api/topology/') {
+      const requestedCatchmentId = resolveCatchmentRequest(urlObj.searchParams.get('catchment'), availableCatchments);
+      if (!requestedCatchmentId) {
+        const rawId = urlObj.searchParams.get('catchment') || '';
+        sendJson(res, 404, { status: 'error', message: `Catchment '${rawId}' not found` });
+        return true;
+      }
+
       const stored = getStoredTelemetry();
       const nowMs = Date.now();
-      const sowyCorroboration = getSowyCorroborationSnapshot(db, { nowMs });
+      const isSomerset = requestedCatchmentId === 'somerset';
+      const catchmentConfig = !isSomerset && typeof getCatchmentConfig === 'function'
+        ? getCatchmentConfig(requestedCatchmentId)
+        : null;
+      const targetTopologyConfig = isSomerset
+        ? topologyNetworkConfig
+        : (catchmentConfig?.topology || null);
+
+      if (!targetTopologyConfig) {
+        sendJson(res, 404, { status: 'error', message: `Topology config for catchment '${requestedCatchmentId}' not found` });
+        return true;
+      }
+
+      const sowyCorroboration = isSomerset ? getSowyCorroborationSnapshot(db, { nowMs }) : null;
       const sensorIntegrity = evaluateSensorIntegrity(stored.measures, { nowMs });
-      const topologyPayload = evaluateTopologyNetwork(stored.measures, topologyNetworkConfig, {
+      const topologyPayload = evaluateTopologyNetwork(stored.measures, targetTopologyConfig, {
         nowMs,
         sowyCorroboration,
         sensorIntegrity
@@ -182,21 +219,47 @@ export function createTelemetryRouteHandler({
         nowMs,
         dbSyncedAt: stored.db_synced_at
       });
-      const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
-      const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
-      const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs, sensorIntegrity });
-      topologyPayload.station_flatline_hours = stationFlatlineHours;
-      topologyPayload.tidal_intelligence = tidalIntelligence;
-      topologyPayload.catchment_saturation = catchmentSaturation;
-      topologyPayload.sowy_corroboration = sowyCorroboration;
-      topologyPayload.sensor_integrity = sensorIntegrity;
-      topologyPayload.wave_lag = getWaveLagMemoized({
-        nowMs,
-        stored,
-        tidalIntelligence,
-        catchmentSaturation,
-        trajectories: trajectorySummary.stations
-      });
+
+      if (isSomerset) {
+        const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
+        const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
+        const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs, sensorIntegrity });
+        topologyPayload.station_flatline_hours = stationFlatlineHours;
+        topologyPayload.tidal_intelligence = tidalIntelligence;
+        topologyPayload.catchment_saturation = catchmentSaturation;
+        topologyPayload.sowy_corroboration = sowyCorroboration;
+        topologyPayload.sensor_integrity = sensorIntegrity;
+        topologyPayload.wave_lag = getWaveLagMemoized({
+          nowMs,
+          stored,
+          tidalIntelligence,
+          catchmentSaturation,
+          trajectories: trajectorySummary.stations
+        });
+      } else {
+        const catchmentNodeIds = new Set((topologyPayload.nodes || []).map(n => n.id));
+        const scopedFlatline = {};
+        for (const [stId, hrs] of Object.entries(stationFlatlineHours || {})) {
+          if (catchmentNodeIds.has(stId)) scopedFlatline[stId] = hrs;
+        }
+        const scopedAnomalies = {};
+        for (const [stId, anom] of Object.entries(sensorIntegrity?.anomalies || {})) {
+          if (catchmentNodeIds.has(stId)) scopedAnomalies[stId] = anom;
+        }
+        const scopedTrajectories = {};
+        for (const [stId, traj] of Object.entries(topologyPayload.trajectories || {})) {
+          if (catchmentNodeIds.has(stId)) scopedTrajectories[stId] = traj;
+        }
+        topologyPayload.trajectories = scopedTrajectories;
+        topologyPayload.station_flatline_hours = scopedFlatline;
+        topologyPayload.tidal_intelligence = null;
+        topologyPayload.catchment_saturation = null;
+        topologyPayload.sowy_corroboration = null;
+        topologyPayload.wave_lag = null;
+        topologyPayload.sensor_integrity = { anomalies: scopedAnomalies, upstream_references: {} };
+        delete topologyPayload.huish_cutoff_margin;
+        delete topologyPayload.monks_clyse_headroom;
+      }
 
       const topologyValidation = validateApiTopologyPayload(topologyPayload);
       if (handleContractValidation(res, '/api/topology', topologyValidation)) {
@@ -553,6 +616,13 @@ export function createTelemetryRouteHandler({
 
     // API Route: Status with all 7 UI/UX Status Tokens & Weir Math
     if (pathname.startsWith('/api/status')) {
+      const requestedCatchmentId = resolveCatchmentRequest(urlObj.searchParams.get('catchment'), availableCatchments);
+      if (!requestedCatchmentId) {
+        const rawId = urlObj.searchParams.get('catchment') || '';
+        sendJson(res, 404, { status: 'error', message: `Catchment '${rawId}' not found` });
+        return true;
+      }
+
       let stored = getStoredTelemetry();
       const storedMeasureCount = Object.keys(stored.measures).length;
 
@@ -564,14 +634,16 @@ export function createTelemetryRouteHandler({
       }
 
       const nowMs = Date.now();
-      const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
-
-      const measures = stored.measures;
-      const requestedCatchmentId = urlObj.searchParams.get('catchment') || 'somerset';
+      const isSomerset = requestedCatchmentId === 'somerset';
       const catchmentConfig = typeof getCatchmentConfig === 'function'
         ? getCatchmentConfig(requestedCatchmentId)
         : null;
-      const eaWarningsSummary = getEAWarningsSummary(db);
+      const tidalIntelligence = isSomerset ? getTidalIntelligenceMemoized({ nowMs, stored }) : null;
+
+      const measures = stored.measures;
+      const eaWarningsSummary = isSomerset
+        ? getEAWarningsSummary(db)
+        : getEAWarningsSummary(db, { targetAreas: catchmentConfig?.ea_flood_areas || [] });
       const { isTideLocked, globalStatus: globalStat } = evaluateCatchmentGlobalRollup(
         measures,
         catchmentConfig,
@@ -579,18 +651,94 @@ export function createTelemetryRouteHandler({
       );
 
       // Source active sessions directly from canonical telemetry_events ledger [RULE-ENT-01]
-      const activeEvents = getActiveTelemetryEvents(db, nowMs);
+      const allActiveEvents = getActiveTelemetryEvents(db, nowMs);
+      const activeEvents = isSomerset
+        ? allActiveEvents
+        : allActiveEvents.filter((ev) => {
+            const cId = ev.catchment_id || ASSET_DEFINITIONS[ev.asset_id]?.catchment_id || STATION_REGISTRY[ev.asset_id]?.catchment;
+            return cId === requestedCatchmentId;
+          });
 
-      // Evaluate highway passability across 8 Somerset Levels corridors [Issue #12, Issue #39]
+      // Evaluate highway passability across monitored corridors [Issue #12, Issue #39, #87]
       const eaWarningStates = getActiveEAWarningStatesMap(db);
-      const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
-      const rainfallSnapshot = getRainfallTelemetrySnapshot(db, { nowMs, measures: stored.measures });
-      const sowyCorroboration = getSowyCorroborationSnapshot(db, { nowMs });
-      const sensorIntegrity = evaluateSensorIntegrity(measures, { nowMs });
-      const trajectorySummary = computeAllStationTrajectories(measures, { nowMs, sensorIntegrity });
+      const roadNetwork = evaluateRoadNetwork(measures, activeEvents, {
+        nowMs,
+        eaWarnings: eaWarningStates,
+        catchmentId: requestedCatchmentId
+      });
+      const rainfallSnapshot = getRainfallTelemetrySnapshot(db, {
+        nowMs,
+        measures: stored.measures,
+        summaryZones: isSomerset ? undefined : [requestedCatchmentId]
+      });
+      const sowyCorroboration = isSomerset ? getSowyCorroborationSnapshot(db, { nowMs }) : null;
+      const fullSensorIntegrity = evaluateSensorIntegrity(measures, { nowMs });
+      const fullTrajectories = computeAllStationTrajectories(measures, { nowMs, sensorIntegrity: fullSensorIntegrity });
+      const fullFlatlineHours = computeStationFlatlineHours(stored.measures, db, {
+        nowMs,
+        dbSyncedAt: stored.db_synced_at
+      });
+
+      let scopedMeasures = stored.measures;
+      let scopedMeasuresSummary = stored.measures_summary;
+      let scopedStationRecords = STATION_MAX_ON_RECORD;
+      let scopedTrajectories = fullTrajectories.stations;
+      let scopedSensorIntegrity = fullSensorIntegrity;
+      let scopedFlatlineHours = fullFlatlineHours;
+
+      if (!isSomerset) {
+        const catchmentStationIds = new Set();
+        for (const sys of Object.values(catchmentConfig?.systems || {})) {
+          for (const stId of sys?.stations || []) catchmentStationIds.add(stId);
+        }
+        const allowedMeasureIds = new Set();
+        for (const stId of catchmentStationIds) {
+          const reg = STATION_REGISTRY[stId];
+          if (reg?.measure_id) allowedMeasureIds.add(reg.measure_id);
+          if (Array.isArray(reg?.alt_measure_ids)) {
+            for (const altId of reg.alt_measure_ids) allowedMeasureIds.add(altId);
+          }
+        }
+        for (const rg of Object.values(RAINGAUGE_REGISTRY)) {
+          if (rg?.catchment === requestedCatchmentId && rg?.measure_id) {
+            allowedMeasureIds.add(rg.measure_id);
+          }
+        }
+
+        scopedMeasures = {};
+        for (const [mId, series] of Object.entries(stored.measures || {})) {
+          if (allowedMeasureIds.has(mId)) scopedMeasures[mId] = series;
+        }
+        scopedMeasuresSummary = {};
+        for (const [mId, ts] of Object.entries(stored.measures_summary || {})) {
+          if (allowedMeasureIds.has(mId)) scopedMeasuresSummary[mId] = ts;
+        }
+        scopedStationRecords = {};
+        for (const stId of catchmentStationIds) {
+          if (Object.prototype.hasOwnProperty.call(STATION_MAX_ON_RECORD, stId)) {
+            scopedStationRecords[stId] = STATION_MAX_ON_RECORD[stId];
+          }
+        }
+        scopedTrajectories = {};
+        for (const stId of catchmentStationIds) {
+          if (fullTrajectories.stations?.[stId]) {
+            scopedTrajectories[stId] = fullTrajectories.stations[stId];
+          }
+        }
+        const scopedAnomalies = {};
+        for (const [stId, anom] of Object.entries(fullSensorIntegrity?.anomalies || {})) {
+          if (catchmentStationIds.has(stId)) scopedAnomalies[stId] = anom;
+        }
+        scopedSensorIntegrity = { anomalies: scopedAnomalies, upstream_references: {} };
+        scopedFlatlineHours = {};
+        for (const [stId, hrs] of Object.entries(fullFlatlineHours || {})) {
+          if (catchmentStationIds.has(stId)) scopedFlatlineHours[stId] = hrs;
+        }
+      }
 
       const statusPayload = {
         status: 'ok',
+        catchment_id: requestedCatchmentId,
         source: 'sqlite',
         system_timestamps: {
           client_poll_at: new Date(nowMs).toISOString(),
@@ -606,30 +754,31 @@ export function createTelemetryRouteHandler({
         active_events: activeEvents,
         ea_warnings: eaWarningsSummary,
         rainfall_summary: rainfallSnapshot.rainfall_summary,
-        catchment_saturation: rainfallSnapshot.catchment_saturation,
-        soil_groundwater_context: getSoilAndGroundwaterContext(db, { nowMs }),
+        catchment_saturation: isSomerset ? rainfallSnapshot.catchment_saturation : null,
+        soil_groundwater_context: isSomerset ? getSoilAndGroundwaterContext(db, { nowMs }) : null,
         tidal_intelligence: tidalIntelligence,
-        trajectories: trajectorySummary.stations,
-        huish_cutoff_margin: trajectorySummary.huish_cutoff_margin,
-        monks_clyse_headroom: trajectorySummary.monks_clyse_headroom,
+        trajectories: scopedTrajectories,
+        ...(isSomerset ? {
+          huish_cutoff_margin: fullTrajectories.huish_cutoff_margin,
+          monks_clyse_headroom: fullTrajectories.monks_clyse_headroom
+        } : {}),
         sowy_corroboration: sowyCorroboration,
-        sensor_integrity: sensorIntegrity,
-        station_records: STATION_MAX_ON_RECORD,
-        wave_lag: getWaveLagMemoized({
-          nowMs,
-          stored,
-          tidalIntelligence,
-          catchmentSaturation: rainfallSnapshot.catchment_saturation,
-          trajectories: trajectorySummary.stations
-        }),
+        sensor_integrity: scopedSensorIntegrity,
+        station_records: scopedStationRecords,
+        wave_lag: isSomerset
+          ? getWaveLagMemoized({
+              nowMs,
+              stored,
+              tidalIntelligence,
+              catchmentSaturation: rainfallSnapshot.catchment_saturation,
+              trajectories: fullTrajectories.stations
+            })
+          : null,
         roads: roadNetwork,
         road_corridors: roadNetwork.corridors_list,
-        station_flatline_hours: computeStationFlatlineHours(stored.measures, db, {
-          nowMs,
-          dbSyncedAt: stored.db_synced_at
-        }),
-        measures_summary: stored.measures_summary,
-        measures: stored.measures
+        station_flatline_hours: scopedFlatlineHours,
+        measures_summary: scopedMeasuresSummary,
+        measures: scopedMeasures
       };
 
       const statusValidation = validateApiStatusPayload(statusPayload);

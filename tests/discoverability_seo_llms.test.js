@@ -108,14 +108,14 @@ test('Machine Discovery: /llms-full.txt includes full station registry and road 
   const res = await httpGet('/llms-full.txt');
   assert.equal(res.status, 200);
 
-  // All 29 stations from STATION_REGISTRY must be documented
+  // All 40 stations from STATION_REGISTRY must be documented (29 Somerset + 11 Brue/Sheppey)
   const stationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(stationIds.length, 29, 'STATION_REGISTRY must contain 29 stations');
+  assert.equal(stationIds.length, 40, 'STATION_REGISTRY must contain 40 stations');
   for (const stId of stationIds) {
     assert.ok(res.body.includes(stId), `llms-full.txt must reference station ${stId}`);
   }
 
-  // All 8 road corridors from ASSET_DEFINITIONS must be documented
+  // All 10 road corridors from ASSET_DEFINITIONS must be documented
   const roadKeys = [
     'cuts_road',
     'muchelney_access',
@@ -124,7 +124,9 @@ test('Machine Discovery: /llms-full.txt includes full station registry and road 
     'bicknells_bridge_access',
     'moorland_new_cut_road',
     'stan_moor_road',
-    'beer_wall_a372'
+    'beer_wall_a372',
+    'b3151_glastonbury_meare',
+    'a39_street_glastonbury'
   ];
   for (const rKey of roadKeys) {
     const def = ASSET_DEFINITIONS[rKey];

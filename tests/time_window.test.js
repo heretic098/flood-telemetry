@@ -234,8 +234,6 @@ test('api_status_schema & api_topology_schema validate optional station_flatline
       top_severity: 1,
       is_tide_locked: false
     },
-    tidal_intelligence: null,
-    wave_lag: null,
     active_events: [],
     roads: {
       counts: { all: 0, impassable: 0, encroaching: 0, passable: 0 },
@@ -253,8 +251,6 @@ test('api_status_schema & api_topology_schema validate optional station_flatline
     catchment_id: 'somerset',
     updated_at: '2026-12-22T12:00:00.000Z',
     chains: [{ id: 'tone', name: 'River Tone', direction: 'W->E', nodes: ['52118'] }],
-    tidal_intelligence: null,
-    wave_lag: null,
     station_flatline_hours: { '52234': 2762.3 }
   };
   assert.equal(validateApiTopologyPayload(validTopo).valid, true);

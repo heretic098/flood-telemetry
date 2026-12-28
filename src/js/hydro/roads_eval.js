@@ -457,7 +457,7 @@ export function evaluateRoadNetwork(readingsSource, activeEvents = null, options
     ? activeEvents
     : new Map(Array.isArray(activeEvents) ? activeEvents.map(e => [e.asset_id, e]) : Object.entries(activeEvents || {}));
 
-  const roadKeys = [
+  const allRoadKeys = [
     'cuts_road',
     'muchelney_access',
     'a361_burrowbridge',
@@ -465,8 +465,22 @@ export function evaluateRoadNetwork(readingsSource, activeEvents = null, options
     'bicknells_bridge_access',
     'moorland_new_cut_road',
     'stan_moor_road',
-    'beer_wall_a372'
+    'beer_wall_a372',
+    'b3151_glastonbury_meare',
+    'a39_street_glastonbury'
   ];
+
+  const catchmentFilter = typeof options?.catchmentId === 'string' && options.catchmentId.trim()
+    ? options.catchmentId.trim().toLowerCase()
+    : null;
+  let roadKeys;
+  if (catchmentFilter === 'somerset') {
+    roadKeys = allRoadKeys.filter(key => ASSET_DEFINITIONS[key]?.catchment_id !== 'brue_sheppey');
+  } else if (catchmentFilter && catchmentFilter !== 'all') {
+    roadKeys = allRoadKeys.filter(key => ASSET_DEFINITIONS[key]?.catchment_id === catchmentFilter);
+  } else {
+    roadKeys = allRoadKeys;
+  }
 
   const corridors = {};
   const corridorsList = [];
@@ -511,7 +525,7 @@ export function evaluateRoadNetwork(readingsSource, activeEvents = null, options
   } else {
     summaryBadge = {
       status: 'PASSABLE',
-      label: 'ALL 8 CORRIDORS PASSABLE',
+      label: `ALL ${corridorsList.length} CORRIDORS PASSABLE`,
       class: 'badge-passable',
       symbol: '🟢'
     };

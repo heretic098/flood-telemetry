@@ -20,7 +20,7 @@ export const DASHBOARD_CARD_EA_AREAS = Object.freeze({
   }),
   'card-52233': Object.freeze({
     title: 'Sowy Relief Channel',
-    targetAreas: Object.freeze(['112WAFYPL', '112WAFTESR'])
+    targetAreas: Object.freeze(['112WAFYPL'])
   }),
   'card-52163': Object.freeze({
     title: 'Dunball Sea Outfall',
@@ -29,6 +29,18 @@ export const DASHBOARD_CARD_EA_AREAS = Object.freeze({
   'card-52120': Object.freeze({
     title: 'Langport Confluence & Tributaries',
     targetAreas: Object.freeze(['112FWFMTM10A', '112FWFPAR20A', '112FWFPAR30A', '112WAFYPM', '112WAFYPY', '112WAFYPU', '112WAFTSSR', '112WAFTSES'])
+  }),
+  'card-brue-corridor': Object.freeze({
+    title: 'River Brue Corridor',
+    targetAreas: Object.freeze(['112WAFTESR', '112FWFBRU10A', '112FWFBRU20A', '112FWFBRU30A', '112FWFBRU30B'])
+  }),
+  'card-sheppey-corridor': Object.freeze({
+    title: 'River Sheppey Corridor',
+    targetAreas: Object.freeze(['112WAFTESR', '112FWFSHE10A'])
+  }),
+  'card-brue-drains': Object.freeze({
+    title: 'North Drain, Gold Corner & Huntspill',
+    targetAreas: Object.freeze(['112WAFTESR', '112FWTBUR03'])
   })
 });
 

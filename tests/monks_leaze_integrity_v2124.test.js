@@ -232,9 +232,9 @@ describe('v2.12.4 — Monk\'s Leaze Resilience (#129), Sensor Integrity (#128), 
   });
 
   describe('#112 — EA stageScale.maxOnRecord on STATION_REGISTRY & /api/topology', () => {
-    it('populates verified max_on_record_* across all 27 stations and leaves 52233/52234 null', () => {
+    it('populates verified max_on_record_* across all 34 surveyed stations and leaves uncalibrated ones null', () => {
       const withRecord = Object.values(STATION_REGISTRY).filter(s => s.max_on_record_at !== null);
-      assert.equal(withRecord.length, 27);
+      assert.equal(withRecord.length, 34);
       assert.equal(STATION_REGISTRY['52125'].max_on_record_mAOD, 7.947);
       assert.equal(STATION_REGISTRY['52113'].max_on_record_mAOD, null);
       assert.equal(STATION_REGISTRY['52113'].max_on_record_local_m, 2.86);

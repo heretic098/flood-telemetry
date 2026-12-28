@@ -281,7 +281,6 @@ test('API contract parity: evaluateTopologyNetwork and computeAllStationTrajecto
       top_severity: 5,
       is_tide_locked: false
     },
-    tidal_intelligence: null,
     trajectories: summary.stations,
     huish_cutoff_margin: summary.huish_cutoff_margin,
     monks_clyse_headroom: summary.monks_clyse_headroom,

@@ -1213,7 +1213,7 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
   if (!root || !payload) return;
 
   state.lastPayload = payload;
-  state.activeZone = activeZone || 'all';
+  state.activeZone = (activeZone && ZONE_ORDER.includes(activeZone)) ? activeZone : 'all';
   if (forecastData !== undefined) {
     state.lastForecastData = forecastData;
   }

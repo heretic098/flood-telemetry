@@ -78,7 +78,7 @@ test('GET /api/rainfall & /api/status handle empty historical_rainfall DB cleanl
 
   assert.deepEqual(
     Object.keys(payload.catchments).sort(),
-    ['isle_upland', 'moors_lowland', 'parrett_upland', 'tone_upland']
+    ['brue_sheppey', 'isle_upland', 'moors_lowland', 'parrett_upland', 'tone_upland']
   );
   for (const c of Object.values(payload.catchments)) {
     assert.equal(c.active_station_count, 0);

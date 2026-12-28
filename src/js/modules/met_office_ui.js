@@ -118,17 +118,17 @@ export function getRainfallBadgeMeta(rainfallData, fallbackSummary = null) {
   let hasStationCounts = false;
 
   const zoneValues = Object.values(catchments);
-  if (zoneValues.length > 0) {
+  if (stations.length > 0) {
+    hasStationCounts = true;
+    totalStations = stations.length;
+    activeStations = stations.filter((s) => s && !s.is_stale && (s.valid_reading_count ?? 1) > 0).length;
+  } else if (zoneValues.length > 0) {
     hasStationCounts = true;
     for (const z of zoneValues) {
       if (!z || typeof z !== 'object') continue;
       totalStations += Number(z.station_count) || 0;
       activeStations += Number(z.active_station_count) || 0;
     }
-  } else if (stations.length > 0) {
-    hasStationCounts = true;
-    totalStations = stations.length;
-    activeStations = stations.filter((s) => s && !s.is_stale && (s.valid_reading_count ?? 1) > 0).length;
   } else {
     totalStations = Object.keys(RAINGAUGE_REGISTRY).length;
     activeStations = 0;

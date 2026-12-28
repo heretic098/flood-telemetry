@@ -65,7 +65,18 @@ const EA_STATION_CALIBRATIONS = {
   '52130': { name: 'Chetnole', datum: 62.95, minOnRecord: 62.95, typLow: 62.989, typHigh: 64.05, maxOnRecord: 65.292 },
   '52115': { name: 'Donyatt', datum: 35.00, minOnRecord: 35.00, typLow: 35.124, typHigh: 36.20, maxOnRecord: 37.632 },
   '52114': { name: 'Ashford Mill', datum: 14.73, minOnRecord: 14.76, typLow: 14.805, typHigh: 16.03, maxOnRecord: 16.932 },
-  '52125': { name: 'West Sedgemoor PS (River Parrett)', datum: 0.00, minOnRecord: 0.00, typLow: 4.554, typHigh: 7.613, maxOnRecord: 7.947 }
+  '52125': { name: 'West Sedgemoor PS (River Parrett)', datum: 0.00, minOnRecord: 0.00, typLow: 4.554, typHigh: 7.613, maxOnRecord: 7.947 },
+  '52208': { name: 'Bruton Dam (River Brue)', datum: 63.286, minOnRecord: 63.292, typLow: 63.525, typHigh: 67.000, maxOnRecord: 73.986 },
+  '52211': { name: 'Bruton Surgery (River Brue)', datum: 57.000, minOnRecord: 57.200, typLow: 57.190, typHigh: 57.670, maxOnRecord: 59.692 },
+  '52207': { name: 'Lovington (River Brue)', datum: 19.680, minOnRecord: 19.710, typLow: 19.754, typHigh: 21.840, maxOnRecord: 24.131 },
+  '52206': { name: 'Clyse Hole (Glastonbury, River Brue)', datum: 7.710, minOnRecord: 7.710, typLow: 7.852, typHigh: 8.710, maxOnRecord: 8.907 },
+  '52226': { name: 'Shepton Mallet Garston St (River Sheppey)', datum: 124.338, minOnRecord: 124.338, typLow: 124.338, typHigh: 124.740, maxOnRecord: 125.940 },
+  E4660: { name: 'Shepton Mallet Lower Lane (River Sheppey)', datum: 120.388, minOnRecord: 120.391, typLow: 120.408, typHigh: 120.890, maxOnRecord: 122.290 },
+  '52212': { name: 'Fenny Castle (River Sheppey)', datum: null, unit: 'mASD', minOnRecord: 0.00, typLow: 0.10, typHigh: 0.468, maxOnRecord: 1.171 },
+  '52213': { name: 'North Drain (Burtle)', datum: 0.00, minOnRecord: 1.250, typLow: 1.586, typHigh: 2.040, maxOnRecord: 3.090 },
+  E10525: { name: 'Gold Corner Downstream (North Drain)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
+  E10565: { name: 'Gold Corner Stage (North Drain)', datum: null, unit: 'm', minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
+  E9092: { name: 'Huntspill Sluice (River Huntspill)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null }
 };
 
 // ---------------------------------------------------------------------------
@@ -460,14 +471,14 @@ test('HYDRO-13: Penning regimes and calm baseflow never trigger false mobile pum
   assert.equal(midelneyHighWaterHeadlock.severity, 4);
 });
 
-test('HYDRO-14: All 29 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
+test('HYDRO-14: All 40 registered stations define structured 4-tier threshold provenance in STATION_REGISTRY and /api/topology', async () => {
   const { STATION_REGISTRY, PROVENANCE_TIERS } = await import('../src/js/hydro_engine.js');
   const res = await httpGet('/api/topology');
   assert.equal(res.status, 200);
   const topology = JSON.parse(res.body);
 
   const registeredStationIds = Object.keys(STATION_REGISTRY);
-  assert.equal(registeredStationIds.length, 29, 'Must register exactly 29 canonical stations');
+  assert.equal(registeredStationIds.length, 40, 'Must register exactly 40 canonical stations');
 
   for (const stId of registeredStationIds) {
     const station = STATION_REGISTRY[stId];
@@ -1199,7 +1210,10 @@ test('HYDRO-27: [RULE-THRESH-01] Threshold Provenance, Physical Operating Hierar
       const stReg = STATION_REGISTRY[stId];
       const stCal = EA_STATION_CALIBRATIONS[stId];
       assert.ok(stReg && stCal, `Gauge '${assetKey}' station '${stId}' must exist in registry and calibrations`);
-      if (stReg.datum_offset_mAOD === null) {
+      if (stReg.alert_level_mAOD === null && stReg.alert_level_local_m == null) {
+        assert.equal(asset.alert_elevation_mAOD, null, `[RULE-THRESH-01] Pending-threshold gauge '${assetKey}' alert_elevation_mAOD must be null`);
+        assert.ok(asset.alert_elevation_local_m == null, `[RULE-THRESH-01] Pending-threshold gauge '${assetKey}' alert_elevation_local_m must be null`);
+      } else if (stReg.datum_offset_mAOD === null) {
         assert.equal(
           asset.alert_elevation_mAOD,
           null,

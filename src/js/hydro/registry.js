@@ -171,7 +171,8 @@ export const CANONICAL_CATCHMENT_IDS = Object.freeze([
   'parrett',
   'yeo_isle',
   'sowy_ksd',
-  'estuary'
+  'estuary',
+  'brue_sheppey'
 ]);
 
 /**
@@ -930,6 +931,269 @@ export const STATION_REGISTRY = {
       datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (0.00m offset, station 52125)' },
       alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3397 pc5 (7.61m AOD)' }
     }
+  },
+
+  // --- River Brue, River Sheppey & North Drain / Huntspill (Wave 3 Issue #87, 112WAFTESR) ---
+  '52208': {
+    id: '52208',
+    name: 'Bruton Dam (River Brue)',
+    river: 'River Brue',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52208-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 63.286,
+    baseline_invert_mAOD: 63.292,
+    typical_low_mAOD: 63.525,
+    alert_level_mAOD: 67.00,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 64.64,
+    downstream_node_id: '52211',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3056',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+63.286m ODN, RLOI 3056)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (63.292m AOD)' },
+      alert: { tier: 2, label: 'EA Typical High / Alert', authority: 'EA stageScale.typicalRangeHigh / GOV.UK Station 3056 (67.00m AOD)' }
+    }
+  },
+  '52211': {
+    id: '52211',
+    name: 'Bruton Surgery (River Brue)',
+    river: 'River Brue',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52211-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 57.000,
+    baseline_invert_mAOD: 57.200,
+    typical_low_mAOD: 57.190,
+    alert_level_mAOD: 57.67,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 57.53,
+    downstream_node_id: '52207',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3055',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+57.000m ODN, RLOI 3055)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (57.200m AOD)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3055 low-lying land / typHigh (0.67m stage / 57.67m AOD)' }
+    }
+  },
+  '52207': {
+    id: '52207',
+    name: 'Lovington (River Brue)',
+    river: 'River Brue',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52207-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 19.680,
+    baseline_invert_mAOD: 19.710,
+    typical_low_mAOD: 19.754,
+    alert_level_mAOD: 21.84,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 20.40,
+    downstream_node_id: '52206',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3057',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+19.680m ODN, RLOI 3057)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (19.710m AOD)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3057 low-lying land / typHigh (2.16m stage / 21.84m AOD)' }
+    }
+  },
+  '52206': {
+    id: '52206',
+    name: 'Clyse Hole (Glastonbury, River Brue)',
+    river: 'River Brue',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52206-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: 7.710,
+    baseline_invert_mAOD: 7.710,
+    typical_low_mAOD: 7.852,
+    alert_level_mAOD: 8.71,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 8.23,
+    downstream_node_id: null,
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3058',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+7.710m ODN, RLOI 3058)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (7.710m AOD)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3058 low-lying land flood alert threshold (1.00m stage / 8.71m AOD)' }
+    }
+  },
+  '52226': {
+    id: '52226',
+    name: 'Shepton Mallet Garston St (River Sheppey)',
+    river: 'River Sheppey',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52226-level-4-i-15_min-mASD',
+    datum_offset_mAOD: 124.338,
+    baseline_invert_mAOD: 124.338,
+    typical_low_mAOD: 124.338,
+    alert_level_mAOD: 124.74,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 124.37,
+    downstream_node_id: 'E4660',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/9601',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+124.338m ODN, RLOI 9601)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (124.338m AOD)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 9601 low-lying land threshold (0.40m stage / 124.74m AOD)' }
+    }
+  },
+  E4660: {
+    id: 'E4660',
+    name: 'Shepton Mallet Lower Lane (River Sheppey)',
+    river: 'River Sheppey',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: 'E4660-level-1-i-15_min-mASD',
+    datum_offset_mAOD: 120.388,
+    baseline_invert_mAOD: 120.391,
+    typical_low_mAOD: 120.408,
+    alert_level_mAOD: 120.89,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 120.52,
+    downstream_node_id: '52212',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/9600',
+    provenance: {
+      datum: { tier: 1, label: 'Surveyed Datum', authority: 'EA Geodetic Benchmark (+120.388m ODN, RLOI 9600)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (120.391m AOD)' },
+      alert: { tier: 3, label: 'EA Statistical Envelope', authority: 'EA stageScale.typicalRangeHigh (0.50m stage / 120.89m AOD)' }
+    }
+  },
+  '52212': {
+    id: '52212',
+    name: 'Fenny Castle (River Sheppey)',
+    river: 'River Sheppey',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52212-level-stage-i-15_min-mASD',
+    datum_offset_mAOD: null,
+    is_relative_datum: true,
+    stage_unit: 'mASD',
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    alert_level_local_m: 0.47,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: null,
+    fallback_stage_local_m: 0.37,
+    downstream_node_id: null,
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3054',
+    provenance: {
+      datum: { tier: 3, label: 'Local Zero Only (Unsurveyed)', authority: 'EA stageScale.datum = 0 (relative mASD only; mAOD Newlyn datum unpublished, RLOI 3054)' },
+      alert: { tier: 3, label: 'EA Local Alert Threshold', authority: 'EA stageScale.typicalRangeHigh (0.468m / 0.47 mASD local stage)' }
+    }
+  },
+  '52213': {
+    id: '52213',
+    name: 'North Drain (Burtle)',
+    river: 'North Drain',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: '52213-level-stage-i-15_min-mAOD',
+    datum_offset_mAOD: 0.00,
+    baseline_invert_mAOD: 1.250,
+    typical_low_mAOD: 1.586,
+    alert_level_mAOD: 2.04,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 1.67,
+    downstream_node_id: 'E10525',
+    has_sparkline: true,
+    govuk_link: 'https://check-for-flooding.service.gov.uk/station/3053',
+    provenance: {
+      datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (datumAOD, 0.00m offset, RLOI 3053)' },
+      invert: { tier: 1, label: 'Surveyed Stage Zero', authority: 'EA stageScale.minOnRecord (1.250m AOD)' },
+      alert: { tier: 2, label: 'Statutory Trigger Plan', authority: 'GOV.UK Station 3053 low-lying land / typHigh (2.04m AOD)' }
+    }
+  },
+  E10525: {
+    id: 'E10525',
+    name: 'Gold Corner Downstream (North Drain)',
+    river: 'North Drain / Brue',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: 'E10525-level-downstage-i-15_min-mAOD',
+    datum_offset_mAOD: 0.00,
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 1.35,
+    downstream_node_id: null,
+    has_sparkline: true,
+    provenance: {
+      datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (datumAOD, 0.00m offset, station E10525)' },
+      alert: { tier: 4, label: 'Pending EA Stage Threshold', authority: 'No EA stageScale or published trigger threshold (observation-only drain monitor)' }
+    }
+  },
+  E10565: {
+    id: 'E10565',
+    name: 'Gold Corner Stage (North Drain)',
+    river: 'North Drain / Brue',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: 'E10565-level-stage-i-15_min-m',
+    datum_offset_mAOD: null,
+    is_relative_datum: true,
+    stage_unit: 'm',
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    alert_level_local_m: null,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: null,
+    fallback_stage_local_m: 2.94,
+    downstream_node_id: null,
+    has_sparkline: true,
+    provenance: {
+      datum: { tier: 3, label: 'Local Zero Only (Unsurveyed)', authority: 'EA Telemetry Stream (unitName m without datumAOD; mAOD Newlyn datum unpublished)' },
+      alert: { tier: 4, label: 'Pending EA Stage Threshold', authority: 'No EA stageScale or published trigger threshold (observation-only local stage)' }
+    }
+  },
+  E9092: {
+    id: 'E9092',
+    name: 'Huntspill Sluice (River Huntspill)',
+    river: 'River Huntspill',
+    catchment: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    node_type: 'gauge',
+    measure_id: 'E9092-level-1-i-15_min-mAOD',
+    datum_offset_mAOD: 0.00,
+    baseline_invert_mAOD: null,
+    alert_level_mAOD: null,
+    crest_elevation_mAOD: undefined,
+    sill_elevation_mAOD: undefined,
+    fallback_stage_mAOD: 2.79,
+    downstream_node_id: null,
+    has_sparkline: true,
+    provenance: {
+      datum: { tier: 1, label: 'Direct mAOD Sensor', authority: 'EA Telemetry Stream (datumAOD, 0.00m offset, WISKI 521196_FW)' },
+      alert: { tier: 4, label: 'Pending EA Stage Threshold', authority: 'No EA stageScale or published IDB/EA sluice threshold (observation-only outfall penning monitor)' }
+    }
   }
 };
 
@@ -968,7 +1232,18 @@ export const STATION_MAX_ON_RECORD = Object.freeze({
   '52233': null,
   '52234': null,
   'E9531': Object.freeze({ mAOD: 4.438, local_m: 4.438, dateTime: '2014-01-09T00:00:00Z' }),
-  'E9094': Object.freeze({ mAOD: 4.071, local_m: 4.071, dateTime: '2012-11-29T06:15:00Z' })
+  'E9094': Object.freeze({ mAOD: 4.071, local_m: 4.071, dateTime: '2012-11-29T06:15:00Z' }),
+  '52208': Object.freeze({ mAOD: 73.986, local_m: 10.700, dateTime: '2007-10-18T00:00:00Z' }),
+  '52211': Object.freeze({ mAOD: 59.692, local_m: 2.692, dateTime: '2012-07-07T00:00:00Z' }),
+  '52207': Object.freeze({ mAOD: 24.131, local_m: 4.451, dateTime: '1979-05-30T00:00:00Z' }),
+  '52206': Object.freeze({ mAOD: 8.907, local_m: 1.197, dateTime: '2004-01-12T00:00:00Z' }),
+  '52226': Object.freeze({ mAOD: 125.940, local_m: 1.602, dateTime: '2024-01-04T00:00:00Z' }),
+  E4660: Object.freeze({ mAOD: 122.290, local_m: 1.902, dateTime: '2024-01-04T00:00:00Z' }),
+  '52212': Object.freeze({ mAOD: null, local_m: 1.171, dateTime: null }),
+  '52213': Object.freeze({ mAOD: 3.090, local_m: 3.090, dateTime: '2000-11-15T00:00:00Z' }),
+  E10525: null,
+  E10565: null,
+  E9092: null
 });
 
 // Attach verified max_on_record_* fields onto STATION_REGISTRY entries [RULE-SSOT-01, Issue #112]
@@ -1014,7 +1289,16 @@ const STEP_RESET_NEIGHBOURS = Object.freeze({
   '52109': ['52108', '52111'],
   '52114': ['52115', '52153'],
   '52115': ['52114'],
-  '52112': ['52120']
+  '52112': ['52120'],
+  // River Brue, River Sheppey & North Drain (strictly isolated north of Polden Hills)
+  '52208': ['52211'],
+  '52211': ['52208', '52207'],
+  '52207': ['52211', '52206'],
+  '52206': ['52207'],
+  '52226': ['E4660'],
+  E4660: ['52226'],
+  '52213': ['E10525'],
+  E10525: ['52213']
 });
 
 /**
@@ -1693,7 +1977,13 @@ export const GAUGE_DATUMS = {
   '52121': 59.20,
   '52130': 62.95,
   '52152': 5.000,
-  '52153': 5.185
+  '52153': 5.185,
+  '52206': 7.710,
+  '52207': 19.680,
+  '52208': 63.286,
+  '52211': 57.000,
+  '52226': 124.338,
+  E4660: 120.388
 };
 
 /**
@@ -1715,7 +2005,10 @@ export const STATION_BASELINES = {
   '52124': 0.50,
   '52163': -1.50,
   '52120': 5.80,
-  '52153': 5.50
+  '52153': 5.50,
+  '52213': 1.25,
+  E10525: 0.50,
+  E9092: 1.50
 };
 
 /**
@@ -1787,6 +2080,17 @@ export const HYDRO_THRESHOLDS = {
   '52115': { ALERT_MAOD: 36.40, DATUM_MAOD: 35.00, BASELINE_MAOD: 35.00, TYPICAL_LOW_MAOD: 35.124, TYPICAL_HIGH_MAOD: 36.20, MAX_ON_RECORD_MAOD: 37.632 },
   '52114': { ALERT_MAOD: 16.23, DATUM_MAOD: 14.73, BASELINE_MAOD: 14.76, TYPICAL_LOW_MAOD: 14.805, TYPICAL_HIGH_MAOD: 16.03, MAX_ON_RECORD_MAOD: 16.932 },
   '52125': { ALERT_MAOD: 7.61, DATUM_MAOD: 0.00, BASELINE_MAOD: 4.72, TYPICAL_LOW_MAOD: 4.554, TYPICAL_HIGH_MAOD: 7.613, MAX_ON_RECORD_MAOD: 7.947 },
+  '52208': { ALERT_MAOD: 67.00, DATUM_MAOD: 63.286, BASELINE_MAOD: 63.292, TYPICAL_LOW_MAOD: 63.525, TYPICAL_HIGH_MAOD: 67.000, MAX_ON_RECORD_MAOD: 73.986 },
+  '52211': { ALERT_MAOD: 57.67, DATUM_MAOD: 57.000, BASELINE_MAOD: 57.200, TYPICAL_LOW_MAOD: 57.190, TYPICAL_HIGH_MAOD: 57.673, MAX_ON_RECORD_MAOD: 59.692 },
+  '52207': { ALERT_MAOD: 21.84, DATUM_MAOD: 19.680, BASELINE_MAOD: 19.710, TYPICAL_LOW_MAOD: 19.754, TYPICAL_HIGH_MAOD: 21.840, MAX_ON_RECORD_MAOD: 24.131 },
+  '52206': { ALERT_MAOD: 8.71, DATUM_MAOD: 7.710, BASELINE_MAOD: 7.710, TYPICAL_LOW_MAOD: 7.852, TYPICAL_HIGH_MAOD: 8.510, MAX_ON_RECORD_MAOD: 8.907 },
+  '52226': { ALERT_MAOD: 124.74, DATUM_MAOD: 124.338, BASELINE_MAOD: 124.338, TYPICAL_LOW_MAOD: 124.338, TYPICAL_HIGH_MAOD: 124.738, MAX_ON_RECORD_MAOD: 125.940 },
+  E4660: { ALERT_MAOD: 120.89, DATUM_MAOD: 120.388, BASELINE_MAOD: 120.391, TYPICAL_LOW_MAOD: 120.408, TYPICAL_HIGH_MAOD: 120.888, MAX_ON_RECORD_MAOD: 122.290 },
+  '52212': { ALERT_MAOD: null, ALERT_LOCAL_M: 0.47, DATUM_MAOD: null, BASELINE_LOCAL_M: 0.06, TYPICAL_LOW_LOCAL_M: 0.085, TYPICAL_HIGH_LOCAL_M: 0.468, MAX_ON_RECORD_LOCAL_M: 1.171 },
+  '52213': { ALERT_MAOD: 2.04, DATUM_MAOD: 0.00, BASELINE_MAOD: 1.250, TYPICAL_LOW_MAOD: 1.586, TYPICAL_HIGH_MAOD: 2.042, MAX_ON_RECORD_MAOD: 3.090 },
+  E10525: { ALERT_MAOD: null, DATUM_MAOD: 0.00, BASELINE_MAOD: 0.50 },
+  E10565: { ALERT_MAOD: null, ALERT_LOCAL_M: null, DATUM_MAOD: null },
+  E9092: { ALERT_MAOD: null, DATUM_MAOD: 0.00, BASELINE_MAOD: 1.50 },
 
   // Named aliases for backward compatibility
   HOOKBRIDGE: {
@@ -2100,13 +2404,13 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     notation: '112WAFTESR',
     type: 'FLOOD_ALERT_AREA',
     name: 'East Somerset Rivers (River Brue & River Sheppey)',
-    description: 'River Brue, River Sheppey, North Drain, and South Drain (Glastonbury, Meare, Westhay, Bruton) adjacent to the East Levels.',
+    description: 'River Brue, River Sheppey, North Drain, and South Drain (Glastonbury, Meare, Westhay, Bruton) north of the Polden Hills.',
     catchment: 'brue_sheppey',
-    is_monitored_catchment: false,
-    monitoring_status: 'UNMONITORED_CATCHMENT',
-    monitoring_note: 'River Brue & Sheppey gauges not yet tracked on this dashboard',
-    primary_gauges: Object.freeze([]),
-    associated_roads: Object.freeze([])
+    is_monitored_catchment: true,
+    monitoring_status: 'MONITORED',
+    monitoring_note: null,
+    primary_gauges: Object.freeze(['52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213']),
+    associated_roads: Object.freeze(['b3151_glastonbury_meare', 'a39_street_glastonbury'])
   }),
   '112WAFYPB': Object.freeze({
     notation: '112WAFYPB',
@@ -2228,6 +2532,60 @@ export const EA_FLOOD_AREA_CATALOG = Object.freeze({
     catchment: 'tone',
     primary_gauges: Object.freeze(['52111', '52162', '52118']),
     associated_roads: Object.freeze([])
+  }),
+  '112FWFBRU10A': Object.freeze({
+    notation: '112FWFBRU10A',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'River Brue from Bruton Dam to Lovington',
+    description: 'River Brue corridor from Bruton Dam downstream through Bruton Surgery to Lovington.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze(['52208', '52211', '52207']),
+    associated_roads: Object.freeze([])
+  }),
+  '112FWFBRU20A': Object.freeze({
+    notation: '112FWFBRU20A',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'River Brue at Bruton Town',
+    description: 'River Brue urban flood warning area at Bruton Town.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze(['52208', '52211']),
+    associated_roads: Object.freeze([])
+  }),
+  '112FWFBRU30A': Object.freeze({
+    notation: '112FWFBRU30A',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'River Brue from Lovington to Highbridge (low-lying incl. B3151 Glastonbury–Meare)',
+    description: 'Low-lying River Brue properties and roads from Lovington to Highbridge including B3151 Glastonbury–Meare, Westhay Bridge, and Tadham Moor.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze(['52207', '52206', '52213']),
+    associated_roads: Object.freeze(['b3151_glastonbury_meare'])
+  }),
+  '112FWFBRU30B': Object.freeze({
+    notation: '112FWFBRU30B',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'River Brue from Lovington to Highbridge (incl. A39 Street–Glastonbury)',
+    description: 'River Brue properties and corridors from Lovington to Highbridge including A39 Street–Glastonbury, Baltonsborough, and Lydfords.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze(['52207', '52206']),
+    associated_roads: Object.freeze(['a39_street_glastonbury'])
+  }),
+  '112FWFSHE10A': Object.freeze({
+    notation: '112FWFSHE10A',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'River Sheppey from Shepton Mallet to Lower Godney',
+    description: 'River Sheppey corridor from Shepton Mallet downstream through Croscombe, Wells, and Fenny Castle to Lower Godney.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze(['52226', 'E4660', '52212']),
+    associated_roads: Object.freeze([])
+  }),
+  '112FWTBUR03': Object.freeze({
+    notation: '112FWTBUR03',
+    type: 'FLOOD_WARNING_AREA',
+    name: 'Somerset coast at Burnham-on-Sea, Huntspill, Highbridge and Mark',
+    description: 'Coastal and tidal outfall flood warning area at Burnham-on-Sea, Huntspill Sluice, Highbridge, and Mark.',
+    catchment: 'brue_sheppey',
+    primary_gauges: Object.freeze(['E9092', 'E10525']),
+    associated_roads: Object.freeze([])
   })
 });
 
@@ -2257,7 +2615,18 @@ const GAUGE_ASSET_CATCHMENT_META = Object.freeze({
   '52152': Object.freeze({ catchment_id: 'yeo_isle', driving_rainfall_zones: Object.freeze(['parrett_upland', 'moors_lowland']) }),
   '52155': Object.freeze({ catchment_id: 'parrett', driving_rainfall_zones: Object.freeze(['parrett_upland', 'moors_lowland']) }),
   '52234': Object.freeze({ catchment_id: 'sowy_ksd', driving_rainfall_zones: Object.freeze(['parrett_upland', 'isle_upland', 'moors_lowland']) }),
-  'E9094': Object.freeze({ catchment_id: 'sowy_ksd', driving_rainfall_zones: Object.freeze(['moors_lowland', 'parrett_upland']) })
+  E9094: Object.freeze({ catchment_id: 'sowy_ksd', driving_rainfall_zones: Object.freeze(['moors_lowland', 'parrett_upland']) }),
+  '52208': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52211': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52207': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52206': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52226': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  E4660: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52212': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  '52213': Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  E10525: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  E10565: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) }),
+  E9092: Object.freeze({ catchment_id: 'brue_sheppey', driving_rainfall_zones: Object.freeze(['brue_sheppey']) })
 });
 
 export const ASSET_DEFINITIONS = Object.freeze({
@@ -2443,6 +2812,48 @@ export const ASSET_DEFINITIONS = Object.freeze({
     survey_label: '⚠️ Pending Topographic Survey',
     survey_tooltip: '⚠️ Pending Topographic Survey: Stan Moor Road sits inside the Stan Moor polder behind the River Tone floodbank; unverified Tone river-stage thresholds (7.15m/7.30m AOD) sat inside normal winter flow on 52118 (EA typicalRangeHigh 7.297m AOD). River-stage triggers are disabled; road caution is driven by official EA Flood Warning 112FWFSTA10A.',
     station_url: 'https://check-for-flooding.service.gov.uk/station/3073'
+  }),
+  b3151_glastonbury_meare: Object.freeze({
+    asset_type: 'road',
+    asset_id: 'b3151_glastonbury_meare',
+    name: 'B3151 (Glastonbury ↔ Meare)',
+    catchment_id: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    tidal_boundary_station: null,
+    primary_station: '52206',
+    crown_elevation_mAOD: null,
+    caution_elevation_mAOD: null,
+    deadband_crown: HYDRO_DEADBANDS.road_crown,
+    deadband_caution: HYDRO_DEADBANDS.road_caution,
+    corridor_type: 'Brue Valley Highway',
+    driving_station_label: 'River Brue @ Clyse Hole (52206)',
+    ea_warning_target_area: '112FWFBRU30A',
+    ea_target_area_name: 'River Brue from Lovington to Highbridge (incl. B3151 Glastonbury–Meare)',
+    survey_tier: 'UNSURVEYED',
+    survey_label: '⚠️ Pending Topographic Survey',
+    survey_tooltip: '⚠️ Pending Topographic Survey: No surveyed mAOD road crown elevation is published in primary public EA/Highways records for B3151 (Glastonbury–Meare). River-stage triggers are disabled; road caution is driven strictly by official EA Flood Warning 112FWFBRU30A.',
+    station_url: 'https://check-for-flooding.service.gov.uk/station/3058'
+  }),
+  a39_street_glastonbury: Object.freeze({
+    asset_type: 'road',
+    asset_id: 'a39_street_glastonbury',
+    name: 'A39 (Street ↔ Glastonbury)',
+    catchment_id: 'brue_sheppey',
+    driving_rainfall_zones: Object.freeze(['brue_sheppey']),
+    tidal_boundary_station: null,
+    primary_station: '52206',
+    crown_elevation_mAOD: null,
+    caution_elevation_mAOD: null,
+    deadband_crown: HYDRO_DEADBANDS.road_crown,
+    deadband_caution: HYDRO_DEADBANDS.road_caution,
+    corridor_type: 'Regional Arterial Corridor',
+    driving_station_label: 'River Brue @ Clyse Hole (52206)',
+    ea_warning_target_area: '112FWFBRU30B',
+    ea_target_area_name: 'River Brue from Lovington to Highbridge (incl. A39 Street–Glastonbury)',
+    survey_tier: 'UNSURVEYED',
+    survey_label: '⚠️ Pending Topographic Survey',
+    survey_tooltip: '⚠️ Pending Topographic Survey: No surveyed mAOD road crown elevation is published in primary public EA/Highways records for A39 (Street–Glastonbury). River-stage triggers are disabled; road caution is driven strictly by official EA Flood Warning 112FWFBRU30B.',
+    station_url: 'https://check-for-flooding.service.gov.uk/station/3058'
   }),
 
   // --- 2. SPILLWAYS ---
@@ -2693,7 +3104,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
 
   // --- 6. GAUGES ---
   ...Object.fromEntries(
-    ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531', '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125', '52152', '52155', '52234', 'E9094'].map(id => {
+    ['52108', '52109', '52111', '52116', '52119', '52120', '52153', '52162', '52124', 'E9531', '52121', '52117', '52112', '52113', '52130', '52115', '52114', '52125', '52152', '52155', '52234', 'E9094', '52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213', 'E10525', 'E10565', 'E9092'].map(id => {
       const reg = STATION_REGISTRY[id];
       const isRel = reg?.datum_offset_mAOD === null || Boolean(reg?.is_relative_datum);
       const catchmentMeta = GAUGE_ASSET_CATCHMENT_META[id];
@@ -2706,7 +3117,7 @@ export const ASSET_DEFINITIONS = Object.freeze({
           station_id: id,
           catchment_id: catchmentMeta.catchment_id,
           driving_rainfall_zones: catchmentMeta.driving_rainfall_zones,
-          tidal_boundary_station: '52163',
+          tidal_boundary_station: catchmentMeta.catchment_id === 'brue_sheppey' ? null : '52163',
           alert_elevation_mAOD: isRel ? null : (reg?.alert_level_mAOD ?? reg?.thresholds?.alert?.value ?? null),
           ...(isRel ? { alert_elevation_local_m: reg?.alert_level_local_m ?? null, stage_unit: reg?.stage_unit || 'm', is_relative_datum: true } : {}),
           deadband_alert: HYDRO_DEADBANDS.river_gauge
@@ -2765,7 +3176,7 @@ export function resolveTargetAreaCatchmentIds(notationOrCatchment) {
     case 'tone_parrett': return ['tone', 'parrett'];
     case 'parrett_estuary': return ['estuary', 'parrett'];
     case 'levels_general': return ['parrett', 'sowy_ksd', 'yeo_isle', 'tone'];
-    case 'brue_sheppey': return ['somerset'];
+    case 'brue_sheppey': return ['brue_sheppey'];
     default: return CANONICAL_CATCHMENT_IDS.includes(cat) ? [cat] : [];
   }
 }

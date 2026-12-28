@@ -200,17 +200,20 @@ test('UI/UX Audit 2.4: Sparkline crest thresholds are strictly scoped to spillwa
   );
 });
 
-test('UI/UX Audit 2.5: Documentation consistency: methodology.html lists all 27 topological network stations', () => {
+test('UI/UX Audit 2.5: Documentation consistency: methodology.html lists all 40 topological & corridor stations', () => {
   const stationIds = [
     '52108', '52109', '52111', '52162', '52118', '52127',
     '52116', '52119', '52233', '52125', '52158', '52124', '52159',
     '52234', '52157', 'E9531', 'E9094', '52163', '52120', '52153',
-    '52121', '52130', '52117', '52113', '52112', '52115', '52114'
+    '52121', '52130', '52117', '52113', '52112', '52115', '52114',
+    '52152', '52155',
+    '52208', '52211', '52207', '52206', '52226', 'E4660',
+    '52212', '52213', 'E10525', 'E10565', 'E9092'
   ];
   for (const id of stationIds) {
     assert.ok(methodologyHtml.includes(`<code>${id}</code>`), `methodology.html must document station ${id}`);
   }
-  assert.ok(methodologyHtml.includes('Full listing of the 27 telemetry stations'), 'methodology.html must reference 27 telemetry stations');
+  assert.ok(methodologyHtml.includes('Full listing of the 40 telemetry stations'), 'methodology.html must reference 40 telemetry stations');
 });
 
 // ---------------------------------------------------------------------------

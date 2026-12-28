@@ -58,12 +58,12 @@ function assertNoForbiddenVolumetricKeys(obj, path = 'root') {
   }
 }
 
-test('Issue #61: RAINGAUGE_REGISTRY codifies 14 verified EA TBR stations across all catchment zones with OGL v3.0 provenance', () => {
+test('Issue #61: RAINGAUGE_REGISTRY codifies 19 verified EA TBR stations across all catchment zones with OGL v3.0 provenance', () => {
   const entries = Object.values(RAINGAUGE_REGISTRY);
   assert.equal(
     entries.length,
-    14,
-    `Expected 14 curated TBR stations in RAINGAUGE_REGISTRY, found ${entries.length}`
+    19,
+    `Expected 19 curated TBR stations in RAINGAUGE_REGISTRY, found ${entries.length}`
   );
   assert.equal(Object.isFrozen(RAINGAUGE_REGISTRY), true, 'RAINGAUGE_REGISTRY must be frozen');
 
@@ -95,7 +95,7 @@ test('Issue #61: RAINGAUGE_REGISTRY codifies 14 verified EA TBR stations across 
 
     // Coordinates & correlated river station
     assert.ok(station.lat > 50.7 && station.lat < 51.3, `Station ${key} latitude ${station.lat} must be in Somerset region`);
-    assert.ok(station.long > -3.5 && station.long < -2.4, `Station ${key} longitude ${station.long} must be in Somerset region`);
+    assert.ok(station.long > -3.5 && station.long < -2.3, `Station ${key} longitude ${station.long} must be in Somerset region`);
     assert.ok(/^(ST|SY|SS)\d{6}$/.test(station.grid_reference), `Station ${key} must have valid OS grid reference`);
     assert.ok(
       STATION_REGISTRY[station.correlated_river_station_id],
@@ -354,7 +354,7 @@ test('Issue #64: aggregateCatchmentRainfall computes spatial arithmetic means, e
 
   assert.deepEqual(
     Object.keys(result.catchments),
-    ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland']
+    ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland', 'brue_sheppey']
   );
   // Alias check: lowland_levels resolves to moors_lowland
   assert.equal(result.catchments.lowland_levels, result.catchments.moors_lowland);

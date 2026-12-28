@@ -52,7 +52,8 @@ export const CATCHMENT_TO_RAIN_ZONES = Object.freeze({
   parrett: Object.freeze(['parrett_upland', 'moors_lowland']),
   sowy_ksd: Object.freeze(['parrett_upland', 'moors_lowland']),
   tributaries: Object.freeze(['tributaries_upland', 'parrett_upland', 'moors_lowland']),
-  estuary: Object.freeze(['moors_lowland'])
+  estuary: Object.freeze(['moors_lowland']),
+  brue_sheppey: Object.freeze(['brue_sheppey'])
 });
 
 export const CANONICAL_EVENT_CLASS_SET = new Set([
@@ -72,7 +73,14 @@ export const STRUCTURAL_UPSTREAM_LINKS = Object.freeze({
   'E9094': Object.freeze(['E9531', '52157', '52159']),
   '52163': Object.freeze(['E9094']),
   '52125': Object.freeze(['52120', '52153', '52116']),
-  '52155': Object.freeze(['52125', '52120', '52153'])
+  '52155': Object.freeze(['52125', '52120', '52153']),
+  // River Brue, River Sheppey & North Drain (strictly isolated north of Polden Hills)
+  '52211': Object.freeze(['52208']),
+  '52207': Object.freeze(['52211']),
+  '52206': Object.freeze(['52207']),
+  E4660: Object.freeze(['52226']),
+  '52212': Object.freeze(['E4660']),
+  E10525: Object.freeze(['52213'])
 });
 
 export const DUNBALL_LEADING_STATION_SET = new Set(['52163', 'E9094', 'E9531', '52157', '52159', '52127']);

@@ -139,8 +139,13 @@
       INITIALIZING SYSTEM TELEMETRY...
     </div>
 
-    <div class="my-patch-bar" id="my-patch-bar" role="region" aria-label="My Patch Filter and 24-Hour Flood Update">
+    <div class="my-patch-bar" id="my-patch-bar" role="region" aria-label="Basin Switcher, My Patch Filter and 24-Hour Flood Update">
       <div class="my-patch-controls">
+        <label for="catchment-select" class="my-patch-label">🗺️ Basin:</label>
+        <select id="catchment-select" class="my-patch-select" aria-label="Select monitored river basin">
+          <option value="somerset">Somerset Levels &amp; Moors</option>
+          <option value="brue_sheppey">River Brue &amp; River Sheppey</option>
+        </select>
         <label for="my-patch-select" class="my-patch-label">📍 My Patch:</label>
         <select id="my-patch-select" class="my-patch-select" aria-label="Select local Somerset flood patch">
           <option value="all">All Somerset (All catchments)</option>
@@ -166,7 +171,7 @@
     <div class="header-summary-row">
       <div id="road-status-summary-banner" class="road-status-banner banner-passable" role="region" aria-label="Roads &amp; Access Status Summary">
         <a href="roads.html" class="road-banner-inner" id="road-banner-link">
-          <span class="road-banner-text" id="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> All 8 Monitored Corridors Passable</span>
+          <span class="road-banner-text" id="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> All Monitored Corridors Passable</span>
           <span class="road-banner-action" id="road-banner-action">View Roads Status ↗</span>
         </a>
       </div>
@@ -248,7 +253,7 @@
         <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
           <a href="roads.html" style="color: #38bdf8; font-weight: 600; text-decoration: underline;">🚗 Monitored Roads &amp; Access Status →</a>
           <a href="topology.html" style="color: #38bdf8; font-weight: 600; text-decoration: underline;">🗺️ Hydrological Network Topology →</a>
-          <a href="rainfall.html" style="color: #a5b4fc; font-weight: 600; text-decoration: underline;">🌧️ Catchment Rainfall &amp; 14 Raingauges →</a>
+          <a href="rainfall.html" style="color: #a5b4fc; font-weight: 600; text-decoration: underline;">🌧️ Catchment Rainfall &amp; 19 Raingauges →</a>
           <a href="methodology.html" style="color: #38bdf8; font-weight: 600; text-decoration: underline;">📐 Datum &amp; Survey Methodology →</a>
           <a href="https://check-for-flooding.service.gov.uk" target="_blank" rel="noopener noreferrer" style="color: #38bdf8; font-weight: 600; text-decoration: underline;">UK Environment Agency Flood Warnings ↗</a>
         </div>

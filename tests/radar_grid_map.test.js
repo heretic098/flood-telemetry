@@ -28,9 +28,9 @@ test('Issue #72: static data/radar_catchment_grid_map.json exists and matches de
   assert.ok(onDisk.active_cell_count > 1000 && onDisk.active_cell_count < 3010);
 });
 
-test('Issue #72: all 14 EA tipping-bucket gauges map cleanly into their assigned catchment zone', () => {
+test('Issue #72: all 14 Somerset radar-zone EA tipping-bucket gauges map cleanly into their assigned catchment zone', () => {
   const gridMap = JSON.parse(fs.readFileSync(GRID_MAP_PATH, 'utf8'));
-  const stations = Object.values(RAINGAUGE_REGISTRY);
+  const stations = Object.values(RAINGAUGE_REGISTRY).filter(st => Object.hasOwn(ZONE_MASK_CODES, st.catchment));
   assert.equal(stations.length, 14);
   assert.equal(gridMap.station_verification.length, 14);
 

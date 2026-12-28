@@ -1,4 +1,4 @@
-import { aggregateGlobalStatus, evaluatePumpStatus, evaluateAthelneySpillway, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, STATION_REGISTRY, ASSET_DEFINITIONS, PATCH_PROFILES, RAINFALL_CATCHMENT_ZONES, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, GAUGE_DATUMS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyApi30Regime, evaluateWaveLag, DEFAULT_TELEMETRY_OPS_STALE_MINUTES } from './hydro_engine.js';
+import { aggregateGlobalStatus, evaluatePumpStatus, evaluateAthelneySpillway, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, STATION_REGISTRY, ASSET_DEFINITIONS, PATCH_PROFILES, RAINFALL_CATCHMENT_ZONES, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, GAUGE_DATUMS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyApi30Regime, evaluateWaveLag, DEFAULT_TELEMETRY_OPS_STALE_MINUTES, RAINGAUGE_REGISTRY } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { openCameraTimeMachine, resolveTimeMachineCameraIds } from './modules/camera_modal.js';
@@ -274,9 +274,13 @@ function syncMyPatchUiState() {
     resetBtn.classList?.toggle('hidden', !profile);
   }
   if (summaryEl) {
-    summaryEl.textContent = profile
-      ? `Showing ${profile.label} cards, events & 24h update`
-      : 'Filters overview cards, events & 24h update';
+    if (activeCatchmentId !== 'somerset') {
+      summaryEl.textContent = 'River Brue, Sheppey & North Drain telemetry';
+    } else {
+      summaryEl.textContent = profile
+        ? `Showing ${profile.label} cards, events & 24h update`
+        : 'Filters overview cards, events & 24h update';
+    }
   }
   if (copyBtn && !copyBtn.classList?.contains('is-copied')) {
     copyBtn.textContent = latestTelemetryStale
@@ -510,6 +514,34 @@ export function initMyPatchControls() {
   }
 }
 
+function syncCatchmentUiState() {
+  if (typeof document === 'undefined') return;
+  const catchmentSelect = document.getElementById('catchment-select');
+  if (catchmentSelect) {
+    catchmentSelect.value = activeCatchmentId;
+  }
+  const isSomerset = activeCatchmentId === 'somerset';
+  const patchSelect = document.getElementById('my-patch-select');
+  const patchLabel = document.querySelector('label[for="my-patch-select"]');
+  const patchSummary = document.getElementById('my-patch-scope-summary');
+  const resetBtn = document.getElementById('btn-reset-patch');
+  if (patchSelect) patchSelect.classList?.toggle('hidden', !isSomerset);
+  if (patchLabel) patchLabel.classList?.toggle('hidden', !isSomerset);
+  if (patchSummary && !isSomerset) {
+    patchSummary.textContent = 'River Brue, Sheppey & North Drain telemetry';
+  }
+  if (resetBtn && !isSomerset) {
+    resetBtn.classList?.add('hidden');
+  }
+  if (hydroConfig && hydroConfig.name) {
+    const h1Elem = document.querySelector('h1');
+    if (h1Elem) {
+      h1Elem.innerText = `${hydroConfig.name} Flood Status`;
+    }
+    document.title = `${hydroConfig.name} Flood & Infrastructure Status`;
+  }
+}
+
 export async function initApp() {
   initJargonPopovers();
   initCameraGuideTriggers();
@@ -523,12 +555,29 @@ export async function initApp() {
     console.warn(`Failed to load catchment config for ${activeCatchmentId}:`, err);
   }
 
-  if (hydroConfig && hydroConfig.name) {
-    const h1Elem = document.querySelector('h1');
-    if (h1Elem) {
-      h1Elem.innerText = `${hydroConfig.name} Flood Status`;
-    }
-    document.title = `${hydroConfig.name} Flood & Infrastructure Status`;
+  syncCatchmentUiState();
+
+  const catchmentSelect = document.getElementById('catchment-select');
+  if (catchmentSelect && !catchmentSelect.dataset.catchmentWired) {
+    catchmentSelect.dataset.catchmentWired = 'true';
+    catchmentSelect.addEventListener('change', async () => {
+      activeCatchmentId = catchmentSelect.value || 'somerset';
+      if (typeof window !== 'undefined' && window.history?.replaceState && window.location) {
+        try {
+          const url = new URL(window.location.href);
+          if (activeCatchmentId === 'somerset') url.searchParams.delete('catchment');
+          else url.searchParams.set('catchment', activeCatchmentId);
+          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        } catch {}
+      }
+      try {
+        hydroConfig = await loadCatchmentConfig(activeCatchmentId);
+      } catch (err) {
+        console.warn(`Failed to load catchment config for ${activeCatchmentId}:`, err);
+      }
+      syncCatchmentUiState();
+      await refreshLiveDashboard();
+    });
   }
 
   await setupCatchmentNav(activeCatchmentId);
@@ -607,9 +656,10 @@ export function updateRoadStatusSummaryBanner(roadData) {
 
   if (affectedCount === 0) {
     banner.className = 'road-status-banner banner-passable';
+    const routeCount = counts.all || corridorsList.length || 10;
     banner.innerHTML = `
       <a href="roads.html" class="road-banner-inner" id="road-banner-link">
-        <span class="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> All 8 Monitored Corridors Passable</span>
+        <span class="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> All ${routeCount} Monitored Corridors Passable</span>
         <span class="road-banner-action">View Roads Status ↗</span>
       </a>
     `;
@@ -653,8 +703,11 @@ function setupPeriodListeners() {
 
 async function fetchAllTelemetryFromDB(range = currentActiveRange, customRange = currentCustomRange) {
   try {
+    const statusEndpoint = activeCatchmentId && activeCatchmentId !== 'somerset'
+      ? `/api/status?catchment=${encodeURIComponent(activeCatchmentId)}`
+      : '/api/status';
     const endpoint = range === '24h'
-      ? '/api/status'
+      ? statusEndpoint
       : buildHistoryQueryUrl({ format: 'json', range, customRange });
     const res = await fetch(endpoint);
     const data = await res.json();
@@ -686,6 +739,8 @@ export async function fetchUnifiedTimelineFromDB(limitOrOpts = 25) {
   });
   if (patch !== 'all') {
     qs.set('patch', patch);
+  } else if (activeCatchmentId && activeCatchmentId !== 'somerset') {
+    qs.set('catchment', activeCatchmentId);
   }
 
   try {
@@ -1221,7 +1276,7 @@ function formatSummaryGaugeCountText(windowSummary) {
   if (badgeMeta && Number.isFinite(badgeMeta.activeStations) && Number.isFinite(badgeMeta.totalStations)) {
     return `${badgeMeta.activeStations}/${badgeMeta.totalStations} rain gauges`;
   }
-  return '--/14 rain gauges';
+  return `--/${Object.keys(RAINGAUGE_REGISTRY).length} rain gauges`;
 }
 
 /**
@@ -1439,7 +1494,7 @@ export async function refreshLiveDashboard() {
 
   try {
     const statusTidalPromise = (currentActiveRange !== '24h' && (!latestTidalIntelligence || !latestWaveLag))
-      ? fetch('/api/status').then(r => (r.ok ? r.json() : null)).catch(() => null)
+      ? fetch(activeCatchmentId && activeCatchmentId !== 'somerset' ? `/api/status?catchment=${encodeURIComponent(activeCatchmentId)}` : '/api/status').then(r => (r.ok ? r.json() : null)).catch(() => null)
       : Promise.resolve(null);
     const [dbData, fetchedRainfall, fetchedWeatherWarnings, fetchedForecast, statusFallbackData] = await Promise.all([
       fetchAllTelemetryFromDB(),
@@ -1472,9 +1527,12 @@ export async function refreshLiveDashboard() {
     } else if (statusFallbackData && statusFallbackData.station_flatline_hours && typeof statusFallbackData.station_flatline_hours === 'object') {
       latestStationFlatlineHours = statusFallbackData.station_flatline_hours;
     }
+    const hasTidalOutfall = hydroConfig?.status_rollup
+      ? (hydroConfig.status_rollup.tidal_outfall !== null && hydroConfig.status_rollup.has_tidal_outfall !== false)
+      : (activeCatchmentId === 'somerset');
     mountTideWatchStrip(
       document.getElementById('tide-watch-strip'),
-      latestTidalIntelligence,
+      hasTidalOutfall ? latestTidalIntelligence : null,
       { targetHref: 'topology.html?station=52163' }
     );
     mountMetOfficeWarnings(
@@ -1833,7 +1891,10 @@ export async function refreshLiveDashboard() {
   const nextCards = document.createDocumentFragment();
 
   const evals = [];
-  let isTideLocked = dunballSea >= dunballInland;
+  const hasTidalOutfallForGlobal = hydroConfig?.status_rollup
+    ? (hydroConfig.status_rollup.tidal_outfall !== null && hydroConfig.status_rollup.has_tidal_outfall !== false)
+    : (activeCatchmentId === 'somerset');
+  let isTideLocked = hasTidalOutfallForGlobal ? (dunballSea >= dunballInland) : false;
 
   // Progressive Disclosure: Sourced active event sessions [RULE-ENT-01] & Visual Evidence Catalog [Issue #24]
   const { events: recentEvents, timeline: serverTimeline, payload: timelinePayload } = await fetchUnifiedTimelineFromDB({
@@ -1886,7 +1947,7 @@ export async function refreshLiveDashboard() {
   }
 
   // Dedicated Community Roads & Access Summary Bridge Banner [Issue #12 / Roads Carve-Out]
-  const roadData = dbData?.roads || evaluateRoadNetwork(dbMeasures || {}, activeEventsMap);
+  const roadData = dbData?.roads || evaluateRoadNetwork(dbMeasures || {}, activeEventsMap, { catchmentId: activeCatchmentId });
   latestDbData = dbData;
   latestRoadData = roadData;
   updateRoadStatusSummaryBanner(roadData);
@@ -1900,7 +1961,11 @@ export async function refreshLiveDashboard() {
       const warnRes = await fetch('/api/warnings?status=ACTIVE');
       if (warnRes.ok) {
         const warnPayload = await warnRes.json();
-        latestActiveEAWarnings = Array.isArray(warnPayload?.warnings) ? warnPayload.warnings : [];
+        const allActiveWarnings = Array.isArray(warnPayload?.warnings) ? warnPayload.warnings : [];
+        const allowedAreas = Array.isArray(hydroConfig?.ea_flood_areas) ? new Set(hydroConfig.ea_flood_areas) : null;
+        latestActiveEAWarnings = allowedAreas
+          ? allActiveWarnings.filter(w => w && allowedAreas.has(w.target_area_notation))
+          : allActiveWarnings;
       }
     } catch {
       // Preserve last known active warnings on transient fetch failure
@@ -1946,7 +2011,9 @@ export async function refreshLiveDashboard() {
       yeoIsleFeederGauges,
       traj52127, traj52159, traj52152, traj52155,
       huishCutoffMargin, monksClyseHeadroom,
-      dbMeasures
+      dbMeasures,
+      freshnessNowMs,
+      extractHistory
     },
     ui: {
       renderHeroSpillwayBanner,
@@ -2001,7 +2068,10 @@ export async function refreshLiveDashboard() {
         has_flood_alert: latestActiveEAWarnings.some(w => Number(w?.severity_level) === 3)
       }
     : null);
-  const globalStat = aggregateGlobalStatus(evals, isTideLocked, eaSummaryForGlobal);
+  const globalStat = aggregateGlobalStatus(evals, isTideLocked, eaSummaryForGlobal, {
+    hasTidalOutfall: hasTidalOutfallForGlobal,
+    nominalBanner: hydroConfig?.status_rollup?.nominal_banner
+  });
   const counterPillElem = document.getElementById('counter-pill');
   if (counterPillElem) counterPillElem.innerText = globalStat.counterPill;
 
@@ -2875,7 +2945,7 @@ export function renderRoadNetworkCard(roadEvaluations, activeEventsMap = null) {
   };
   const summary_badge = roadData.summary_badge || {
     status: 'PASSABLE',
-    label: 'ALL 8 CORRIDORS PASSABLE',
+    label: `ALL ${corridors_list.length || 10} CORRIDORS PASSABLE`,
     class: 'badge-passable',
     symbol: '🟢'
   };
@@ -2890,7 +2960,7 @@ export function renderRoadNetworkCard(roadEvaluations, activeEventsMap = null) {
     <div class="road-network-summary-badge" id="road-network-global-badge" aria-live="polite">
       <span class="status-badge ${escapeAttr(summary_badge.class || 'badge-passable')}">
         <span aria-hidden="true">${escapeHTML(summary_badge.symbol || '🟢')}</span>
-        <span>${escapeHTML(summary_badge.label || 'ALL 8 CORRIDORS PASSABLE')}</span>
+        <span>${escapeHTML(summary_badge.label || `ALL ${corridors_list.length || 10} CORRIDORS PASSABLE`)}</span>
       </span>
     </div>
   `;
@@ -3676,7 +3746,7 @@ export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null,
 
   const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
   const sponge = formatOverviewSpongeMeta(sat);
-  const baseTitle = 'Basin-wide average rainfall across 14 Environment Agency Tipping-Bucket Raingauges (OGL v3.0) — open full Catchment Rainfall view';
+  const baseTitle = `Basin-wide average rainfall across ${Object.keys(RAINGAUGE_REGISTRY).length} Environment Agency Tipping-Bucket Raingauges (OGL v3.0) — open full Catchment Rainfall view`;
   pill.title = sponge ? `${baseTitle} • ${sponge.tooltip}` : baseTitle;
 }
 

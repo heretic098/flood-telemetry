@@ -89,7 +89,19 @@ export const MEASURE_IDS = [
   'E72439-level-tidal_level-Mean-15_min-mAOD',
   // Langport Great Bow (v2.12.4, Issue #129 / #128): main River Parrett 1 km upstream of Monk's Leaze (52233).
   // Ingest-only upstream reference gauge for cross-gauge uphill-drift detection and drawer cross-check.
-  '52230-level-stage-i-15_min-mAOD'
+  '52230-level-stage-i-15_min-mAOD',
+  // River Brue, River Sheppey & North Drain / Huntspill (Wave 3 Issue #87, 112WAFTESR)
+  '52208-level-stage-i-15_min-mASD',
+  '52211-level-stage-i-15_min-mASD',
+  '52207-level-stage-i-15_min-mASD',
+  '52206-level-stage-i-15_min-mASD',
+  '52226-level-4-i-15_min-mASD',
+  'E4660-level-1-i-15_min-mASD',
+  '52212-level-stage-i-15_min-mASD',
+  '52213-level-stage-i-15_min-mAOD',
+  'E10525-level-downstage-i-15_min-mAOD',
+  'E10565-level-stage-i-15_min-m',
+  'E9092-level-1-i-15_min-mAOD'
 ];
 
 export const TIDAL_INTELLIGENCE_MEASURES = Object.freeze([

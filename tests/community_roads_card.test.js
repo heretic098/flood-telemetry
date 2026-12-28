@@ -195,7 +195,7 @@ test('Community Roads Card: Epistemic humility banner is prominent and informati
   }
 });
 
-test('Community Roads Card: Renders all 8 monitored Somerset Levels highway corridors', () => {
+test('Community Roads Card: Renders all 10 monitored Somerset & Brue highway corridors', () => {
   const dom = setupMockDom();
   try {
     const card = renderRoadNetworkCard();
@@ -209,7 +209,9 @@ test('Community Roads Card: Renders all 8 monitored Somerset Levels highway corr
       'bicknells_bridge_access',
       'moorland_new_cut_road',
       'stan_moor_road',
-      'beer_wall_a372'
+      'beer_wall_a372',
+      'b3151_glastonbury_meare',
+      'a39_street_glastonbury'
     ];
 
     for (const id of expectedCorridorIds) {
@@ -218,7 +220,7 @@ test('Community Roads Card: Renders all 8 monitored Somerset Levels highway corr
     }
 
     const corridorRows = card.querySelectorAll('.road-corridor-row');
-    assert.equal(corridorRows.length, 8, 'Must render exactly 8 corridor sections');
+    assert.equal(corridorRows.length, 10, 'Must render exactly 10 corridor sections');
   } finally {
     dom.restore();
   }

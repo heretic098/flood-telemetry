@@ -605,7 +605,7 @@ test('Issue #24 Visual Evidence UI Suite', async (t) => {
     const appSrc = read('src/js/app.js');
     const cardsSrc = read('src/js/modules/dashboard_cards.js');
     const heroCalls = [...cardsSrc.matchAll(/renderHeroSpillwayBanner\(\{[\s\S]*?\}\);/g)].map(m => m[0]);
-    assert.equal(heroCalls.length, 6, 'Expected 6 Overview card renderHeroSpillwayBanner calls');
+    assert.equal(heroCalls.length, 7, 'Expected 7 Overview card renderHeroSpillwayBanner calls');
     for (const callSrc of heroCalls) {
       assert.doesNotMatch(callSrc, /\bstatusBadge\s*:/, 'Overview hero banner must not duplicate card-header .status-badge');
       assert.doesNotMatch(callSrc, /\bcamLink\s*:/, 'Overview hero banner must not duplicate .card-cam-bar LIVE CAM link');

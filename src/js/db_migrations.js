@@ -700,6 +700,158 @@ export const MIGRATIONS = [
           ON historical_telemetry(date_time DESC);
       `);
     }
+  },
+  {
+    version: 22,
+    name: 'expand_catchment_checks_for_brue_sheppey',
+    up(db) {
+      db.exec(`
+        CREATE TABLE telemetry_events_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          asset_type TEXT NOT NULL CHECK(asset_type IN ('road', 'polder', 'spillway', 'tidal_gate', 'sluice', 'gauge')),
+          asset_id TEXT NOT NULL,
+          from_state TEXT CHECK(from_state IS NULL OR from_state IN (
+            'PASSABLE', 'ENCROACHING', 'IMPASSABLE',
+            'STANDBY', 'DUTY_PUMPING', 'MOBILE_ORDERED', 'MOBILE_ACTIVE', 'CRITICAL',
+            'SECURE', 'NEAR_CREST', 'OVERTOPPING',
+            'DISCHARGING', 'TIDE_LOCKED',
+            'CLOSED', 'DIVERTING', 'THROTTLED', 'REVERSE_LOCK',
+            'NORMAL', 'ALERT'
+          )),
+          to_state TEXT NOT NULL CHECK(to_state IN (
+            'PASSABLE', 'ENCROACHING', 'IMPASSABLE',
+            'STANDBY', 'DUTY_PUMPING', 'MOBILE_ORDERED', 'MOBILE_ACTIVE', 'CRITICAL',
+            'SECURE', 'NEAR_CREST', 'OVERTOPPING',
+            'DISCHARGING', 'TIDE_LOCKED',
+            'CLOSED', 'DIVERTING', 'THROTTLED', 'REVERSE_LOCK',
+            'NORMAL', 'ALERT'
+          )),
+          severity_tier INTEGER NOT NULL CHECK(severity_tier BETWEEN 1 AND 4),
+          start_time TEXT NOT NULL,
+          end_time TEXT,
+          duration_seconds INTEGER,
+          trigger_stage_mAOD REAL,
+          peak_stage_mAOD REAL,
+          trigger_stage_local_m REAL,
+          peak_stage_local_m REAL,
+          stage_unit TEXT,
+          is_relative_datum INTEGER NOT NULL DEFAULT 0,
+          clearance_m REAL,
+          camera_id TEXT,
+          image_hash TEXT,
+          camera_snapshot_id INTEGER,
+          narrative TEXT NOT NULL,
+          status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'CLOSED')),
+          peak_time TEXT,
+          trigger_rate_15m_m_per_hr REAL,
+          trigger_rate_1h_m_per_hr REAL,
+          trigger_rate_3h_m_per_hr REAL,
+          max_rate_1h_m_per_hr REAL,
+          catchment_id TEXT CHECK(
+            catchment_id IS NULL OR catchment_id IN ('tone', 'parrett', 'yeo_isle', 'sowy_ksd', 'estuary', 'brue_sheppey')
+          )
+        );
+
+        INSERT INTO telemetry_events_new (
+          id, asset_type, asset_id, from_state, to_state, severity_tier,
+          start_time, end_time, duration_seconds,
+          trigger_stage_mAOD, peak_stage_mAOD,
+          trigger_stage_local_m, peak_stage_local_m, stage_unit, is_relative_datum,
+          clearance_m, camera_id, image_hash, camera_snapshot_id, narrative, status,
+          peak_time, trigger_rate_15m_m_per_hr, trigger_rate_1h_m_per_hr, trigger_rate_3h_m_per_hr, max_rate_1h_m_per_hr,
+          catchment_id
+        )
+        SELECT
+          id, asset_type, asset_id, from_state, to_state, severity_tier,
+          start_time, end_time, duration_seconds,
+          trigger_stage_mAOD, peak_stage_mAOD,
+          trigger_stage_local_m, peak_stage_local_m, stage_unit, is_relative_datum,
+          clearance_m, camera_id, image_hash, camera_snapshot_id, narrative, status,
+          peak_time, trigger_rate_15m_m_per_hr, trigger_rate_1h_m_per_hr, trigger_rate_3h_m_per_hr, max_rate_1h_m_per_hr,
+          catchment_id
+        FROM telemetry_events;
+
+        DROP TABLE telemetry_events;
+        ALTER TABLE telemetry_events_new RENAME TO telemetry_events;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_asset
+          ON telemetry_events(asset_id) WHERE status = 'ACTIVE';
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_asset
+          ON telemetry_events(asset_id, status);
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_start
+          ON telemetry_events(start_time DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_severity
+          ON telemetry_events(severity_tier, status);
+
+        CREATE INDEX IF NOT EXISTS idx_telemetry_events_catchment_start
+          ON telemetry_events(catchment_id, start_time DESC);
+
+        CREATE TABLE causal_changelog_events_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          occurred_at TEXT NOT NULL,
+          catchment_id TEXT NOT NULL CHECK(
+            catchment_id IN ('tone', 'parrett', 'yeo_isle', 'sowy_ksd', 'estuary', 'somerset', 'brue_sheppey')
+          ),
+          station_id TEXT,
+          asset_id TEXT,
+          event_class TEXT NOT NULL CHECK(
+            event_class IN ('context', 'precursor', 'asset_state', 'ea_warning', 'ops_health')
+          ),
+          normalized_severity INTEGER NOT NULL CHECK(normalized_severity BETWEEN 1 AND 4),
+          transition_type TEXT NOT NULL CHECK(
+            transition_type IN (
+              'OPEN', 'ESCALATE', 'CREST', 'DEESCALATE', 'CLOSE',
+              'RAISED', 'UPDATED', 'CLEARED',
+              'EPISODE_START', 'EPISODE_PEAK', 'EPISODE_END',
+              'REGIME_SHIFT', 'HEALTH_CHANGE'
+            )
+          ),
+          episode_key TEXT NOT NULL,
+          episode_instance_key TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          from_state TEXT,
+          to_state TEXT,
+          summary_text TEXT NOT NULL,
+          context_snapshot_json TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        INSERT INTO causal_changelog_events_new (
+          id, occurred_at, catchment_id, station_id, asset_id, event_class,
+          normalized_severity, transition_type, episode_key, episode_instance_key,
+          started_at, from_state, to_state, summary_text, context_snapshot_json, created_at
+        )
+        SELECT
+          id, occurred_at, catchment_id, station_id, asset_id, event_class,
+          normalized_severity, transition_type, episode_key, episode_instance_key,
+          started_at, from_state, to_state, summary_text, context_snapshot_json, created_at
+        FROM causal_changelog_events;
+
+        DROP TABLE causal_changelog_events;
+        ALTER TABLE causal_changelog_events_new RENAME TO causal_changelog_events;
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_occurred
+          ON causal_changelog_events(occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_catchment_occurred
+          ON causal_changelog_events(catchment_id, occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_class_sev_occurred
+          ON causal_changelog_events(event_class, normalized_severity, occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_episode
+          ON causal_changelog_events(episode_key, occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_causal_changelog_instance_started
+          ON causal_changelog_events(episode_instance_key, started_at ASC, occurred_at ASC);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_causal_changelog_step
+          ON causal_changelog_events(episode_instance_key, transition_type, occurred_at);
+      `);
+    }
   }
 ];
 

@@ -857,9 +857,8 @@ test('8. HTTP /api/events, /api/events/trail, /api/summary.md, /api/rainfall, an
   const brueTrailRes = await httpGet('/api/events/trail?area=112WAFTESR');
   const brueTrail = JSON.parse(brueTrailRes.body);
   assert.deepEqual(validateApiEventsTrailPayload(brueTrail).errors, []);
-  assert.equal(brueTrail.is_monitored_catchment, false);
-  assert.deepEqual(brueTrail.steps, []);
-  assert.ok(brueTrail.note.includes('River Brue & Sheppey'));
+  assert.equal(brueTrail.is_monitored_catchment, true);
+  assert.deepEqual(brueTrail.catchment_ids, ['brue_sheppey']);
 
   const coastTrailRes = await httpGet('/api/events/trail?area=112WATSOM3');
   const coastTrail = JSON.parse(coastTrailRes.body);

@@ -6,7 +6,7 @@
  * 
  * Invariants:
  * - Rejects unparseable ISO-8601 dates.
- * - Enforces plausibility bounds (-8.0m to 100.0m stage) aligned with sanitizeStageValue().
+ * - Enforces plausibility bounds (-8.0m to 200.0m stage) aligned with sanitizeStageValue().
  * - Rejects NaN, Infinity, electrical fault spikes (e.g. -99, 999.9, 244514), pipe-delimited corrupt values, or missing values.
  * - Handles both mASD (metres Above Station Datum) and mAOD (metres Above Ordnance Datum), including Bristol Channel spring low tides (down to ~-6.3m AOD at Hinkley Point).
  */
@@ -21,7 +21,7 @@ import {
 } from './schema_validator.js';
 
 export const STAGE_PLAUSIBILITY_MIN_M = -8.0;
-export const STAGE_PLAUSIBILITY_MAX_M = 100.0;
+export const STAGE_PLAUSIBILITY_MAX_M = 200.0;
 
 /**
  * Custom finite stage value validator
@@ -59,7 +59,7 @@ export const stageReadingValue = {
       };
     }
 
-    // Somerset Levels & Bristol Channel stage bounds (-8.0m to 100.0m AOD / ASD)
+    // Somerset Levels, Brue/Sheppey & Bristol Channel stage bounds (-8.0m to 200.0m AOD / ASD)
     if (num < STAGE_PLAUSIBILITY_MIN_M || num > STAGE_PLAUSIBILITY_MAX_M) {
       return {
         valid: false,

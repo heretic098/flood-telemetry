@@ -33,17 +33,19 @@ const {
 
 test('Bug 1: sanitizeStageValue and stageReadingValue accept Bristol Channel spring low tides down to -8.0 mAOD', () => {
   assert.equal(STAGE_PLAUSIBILITY_MIN_M, -8.0);
-  assert.equal(STAGE_PLAUSIBILITY_MAX_M, 100.0);
+  assert.equal(STAGE_PLAUSIBILITY_MAX_M, 200.0);
 
   // Real observed low tides from 369-day EA archive
   assert.equal(sanitizeStageValue(-6.3), -6.3);    // Hinkley Point 52106 spring low tide
   assert.equal(sanitizeStageValue(-2.125), -2.125); // Bridgwater Tidal 52124 low water
   assert.equal(sanitizeStageValue(-8.0), -8.0);     // Inclusive lower bound
   assert.equal(sanitizeStageValue(76.14), 76.14);   // Greenham upper catchment
+  assert.equal(sanitizeStageValue(124.37), 124.37); // Shepton Mallet Garston St (52226)
 
   // Out-of-bounds sentinels and electrical spikes rejected
   assert.equal(sanitizeStageValue(-8.01), null);
   assert.equal(sanitizeStageValue(-99), null);
+  assert.equal(sanitizeStageValue(200.5), null);
   assert.equal(sanitizeStageValue(244514), null);
   assert.equal(sanitizeStageValue(Infinity), null);
 

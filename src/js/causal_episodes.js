@@ -37,7 +37,8 @@ export const CANONICAL_CHANGELOG_CATCHMENTS = Object.freeze([
   'yeo_isle',
   'sowy_ksd',
   'estuary',
-  'somerset'
+  'somerset',
+  'brue_sheppey'
 ]);
 
 export const CANONICAL_EVENT_CLASSES = Object.freeze([
@@ -59,14 +60,16 @@ const RAIN_ZONE_TO_CATCHMENT = Object.freeze({
   tone_upland: 'tone',
   parrett_upland: 'parrett',
   isle_upland: 'yeo_isle',
-  moors_lowland: 'sowy_ksd'
+  moors_lowland: 'sowy_ksd',
+  brue_sheppey: 'brue_sheppey'
 });
 
 const RAIN_ZONE_BURST_LABELS = Object.freeze({
   tone_upland: 'Tone & Blackdowns',
   parrett_upland: 'Parrett & Yeo',
   isle_upland: 'River Isle',
-  moors_lowland: 'Lowland Moors & Sowy/KSD'
+  moors_lowland: 'Lowland Moors & Sowy/KSD',
+  brue_sheppey: 'River Brue & Sheppey'
 });
 
 const VALID_CATCHMENT_SET = new Set(CANONICAL_CHANGELOG_CATCHMENTS);

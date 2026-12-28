@@ -29,8 +29,12 @@ import {
   computeTrendVector,
   computeStageRates,
   disambiguateRiverTrend,
+  evaluateStationFreshness,
+  getStationReadingsFromMeasures,
+  getValidStageOrFallback,
   formatClearanceText,
   escapeHTML,
+  escapeAttr,
   formatHeadDelta
 } from '../hydro_engine.js';
 import { renderJargonTerm } from '../jargon_popover.js';
@@ -1005,12 +1009,223 @@ export function renderConfluenceTributariesCard(cardCfg, ctx) {
   });
 }
 
+/**
+ * Archetype 6: Open-Channel Fluvial Corridor (`card-brue-corridor`, `card-sheppey-corridor`, `card-brue-drains`)
+ * Purely observational in-channel river/drain gauges (zero fabricated polder pump or spillway crest keys).
+ */
+export function renderFluvialCorridorCard(cardCfg, ctx) {
+  const { telemetry, ui } = ctx;
+  const dbMeasures = telemetry?.dbMeasures || {};
+  const freshnessNowMs = telemetry?.freshnessNowMs || Date.now();
+  const extractHistory = telemetry?.extractHistory;
+
+  const rawIds = Array.isArray(cardCfg.station_ids) && cardCfg.station_ids.length > 0
+    ? cardCfg.station_ids
+    : [cardCfg.hero_station_id || cardCfg.station_id];
+  const stationIds = rawIds.filter(Boolean);
+  const heroStationId = cardCfg.hero_station_id || cardCfg.station_id || stationIds[0];
+
+  const items = stationIds.map((stId) => {
+    const reg = STATION_REGISTRY[stId];
+    const isRel = Boolean(reg?.is_relative_datum || reg?.datum_offset_mAOD === null);
+    const readings = getStationReadingsFromMeasures(dbMeasures, stId);
+    const freshness = evaluateStationFreshness(readings, {
+      fallbackLabel: `${reg?.name || stId} Baseline`,
+      stationId: stId,
+      nowMs: freshnessNowMs
+    });
+    const datum = isRel ? 0 : (reg?.datum_offset_mAOD ?? 0);
+    const fallbackRaw = isRel
+      ? (reg?.fallback_stage_local_m ?? 0)
+      : ((reg?.fallback_stage_mAOD ?? 0) - datum);
+    const rawVal = getValidStageOrFallback(readings, fallbackRaw);
+    const stage = Number((rawVal + datum).toFixed(2));
+    const alertThreshold = isRel
+      ? (reg?.alert_level_local_m ?? null)
+      : (reg?.alert_level_mAOD ?? null);
+    const isPendingThreshold = typeof alertThreshold !== 'number' || !Number.isFinite(alertThreshold);
+    const isAlert = !freshness.isOffline && !isPendingThreshold && stage >= alertThreshold;
+    const history = typeof extractHistory === 'function'
+      ? extractHistory(readings, datum)
+      : readings
+          .filter(r => r && typeof r.value === 'number' && Number.isFinite(r.value))
+          .slice(0, 96)
+          .map(r => ({ value: Number((r.value + datum).toFixed(3)), time: r.dateTime }))
+          .reverse();
+    const unitLabel = isRel ? (reg?.stage_unit || 'm') : 'm AOD';
+    const displayValue = isRel ? `${stage.toFixed(2)} ${unitLabel} (local depth)` : `${stage.toFixed(2)}m AOD`;
+    const relBadge = isRel ? 'REL • No mAOD' : null;
+
+    return {
+      id: stId,
+      reg,
+      isRel,
+      readings,
+      freshness,
+      stage,
+      alertThreshold,
+      isPendingThreshold,
+      isAlert,
+      history,
+      unitLabel,
+      displayValue,
+      relBadge
+    };
+  });
+
+  const heroItem = items.find(i => i.id === heroStationId) || items[0];
+  const anyAlert = items.some(i => i.isAlert);
+  const anyOffline = items.some(i => i.freshness.isOffline);
+  const anyStale = items.some(i => i.freshness.isStale);
+
+  let cardEval;
+  if (anyAlert) {
+    cardEval = {
+      code: 'ALERT',
+      label: 'ALERT',
+      badgeClass: 'badge-overtopping',
+      symbol: '🔴',
+      severity: 3,
+      name: cardCfg.title || cardCfg.id
+    };
+  } else if (heroItem?.freshness?.isStale || anyOffline) {
+    const staleLead = heroItem?.freshness?.isStale ? heroItem.freshness : items.find(i => i.freshness.isStale)?.freshness;
+    cardEval = {
+      code: 'SECURE',
+      label: `NORMAL (UNCONFIRMED - ${staleLead?.isOffline ? 'OFFLINE' : 'STALE'})`,
+      badgeClass: staleLead?.badgeClass || 'badge-stale',
+      symbol: staleLead?.isOffline ? '⚠️' : '🕒',
+      severity: 4,
+      isOffline: Boolean(staleLead?.isOffline),
+      name: cardCfg.title || cardCfg.id
+    };
+  } else {
+    cardEval = {
+      code: 'SECURE',
+      label: 'NORMAL',
+      badgeClass: 'badge-secure',
+      symbol: '🟢',
+      severity: 5,
+      name: cardCfg.title || cardCfg.id
+    };
+  }
+  ctx.evals.push(cardEval);
+
+  const heroName = heroItem.reg?.name || heroItem.id;
+  const heroTrend = computeTrendVector(heroItem.readings);
+  const heroClearance = heroItem.isPendingThreshold
+    ? 'Pending EA Stage Threshold'
+    : `${formatClearanceText(heroItem.alertThreshold - heroItem.stage, 'EA alert')} (${heroTrend})`;
+  const heroMin = heroItem.reg?.typical_low_mAOD ?? heroItem.reg?.baseline_invert_mAOD ?? Number((heroItem.stage - 0.5).toFixed(2));
+  const heroMax = heroItem.alertThreshold ?? Number((heroItem.stage + 1.0).toFixed(2));
+
+  const heroBanner = ui.renderHeroSpillwayBanner({
+    icon: '🌊',
+    title: `${heroName} (${heroItem.id})`,
+    mainMetricValue: heroItem.stage.toFixed(2),
+    mainMetricUnit: heroItem.isRel ? `${heroItem.unitLabel} (local depth)` : 'm AOD (Channel Stage)',
+    clearanceText: heroClearance,
+    minLevel: heroMin,
+    maxLevel: heroMax,
+    currentLevel: heroItem.stage,
+    minLabel: heroItem.reg?.typical_low_mAOD != null ? `Typical Low: ${heroItem.reg.typical_low_mAOD.toFixed(2)}m` : 'Baseline',
+    maxLabel: heroItem.alertThreshold != null
+      ? `EA Alert: ${heroItem.alertThreshold.toFixed(2)}${heroItem.isRel ? ` ${heroItem.unitLabel}` : 'm AOD'}`
+      : 'Pending EA Stage Threshold',
+    isAlert: heroItem.isAlert,
+    staleInfo: heroItem.freshness.isStale ? heroItem.freshness : null,
+    stats: [
+      {
+        label: 'EA Alert Level',
+        value: heroItem.alertThreshold != null
+          ? `${heroItem.alertThreshold.toFixed(2)}${heroItem.isRel ? ` ${heroItem.unitLabel}` : 'm AOD'}`
+          : 'Pending EA Stage Threshold'
+      }
+    ]
+  });
+
+  const pills = items.map((item) => {
+    const label = escapeHTML(item.reg?.name || item.id);
+    if (item.isRel && item.isPendingThreshold) {
+      return {
+        html: `<strong>${label} (${escapeHTML(item.id)}):</strong> ${escapeHTML(item.stage.toFixed(2))} ${escapeHTML(item.unitLabel)} <span class="gauge-rel-badge" title="Local datum only — sea-level height (mAOD) is not published">REL • No mAOD</span> • Pending EA Stage Threshold`
+      };
+    }
+    if (item.isRel) {
+      return {
+        html: `<strong>${label} (${escapeHTML(item.id)}):</strong> ${escapeHTML(item.stage.toFixed(2))} ${escapeHTML(item.unitLabel)} <span class="gauge-rel-badge" title="Local datum only — sea-level height (mAOD) is not published">REL • No mAOD</span> (Alert: ${escapeHTML(item.alertThreshold.toFixed(2))} ${escapeHTML(item.unitLabel)})`
+      };
+    }
+    if (item.isPendingThreshold) {
+      return {
+        html: `<strong>${label} (${escapeHTML(item.id)}):</strong> ${escapeHTML(item.stage.toFixed(2))}m AOD • Pending EA Stage Threshold`
+      };
+    }
+    return {
+      html: `<strong>${label} (${escapeHTML(item.id)}):</strong> ${escapeHTML(item.stage.toFixed(2))}m AOD (${escapeHTML(formatClearanceText(item.alertThreshold - item.stage, 'alert'))})`
+    };
+  });
+
+  const sparkColor = heroItem.isAlert ? '#f87171' : (heroItem.freshness.isStale ? '#f59e0b' : '#38bdf8');
+  const sparkline = ui.renderSingleSparkline(heroItem.history, sparkColor, {
+    unit: heroItem.isRel ? heroItem.unitLabel : 'mAOD',
+    streamLabel: escapeHTML(heroName),
+    stationId: escapeHTML(heroItem.id)
+  });
+
+  const narrativeText = cardCfg.subtitle
+    ? escapeHTML(cardCfg.subtitle)
+    : `Open-channel stage monitoring across ${escapeHTML(cardCfg.title || 'corridor')} (${items.length} EA gauges).`;
+
+  const gauges = items.map(item => ({
+    name: item.reg?.name || item.id,
+    id: item.id,
+    value: item.displayValue,
+    relBadge: item.relBadge,
+    history: item.history,
+    color: item.isAlert ? '#f87171' : (item.freshness.isStale ? '#f59e0b' : '#38bdf8'),
+    link: item.reg?.govuk_link || `https://environment.data.gov.uk/flood-monitoring/id/stations/${encodeURIComponent(item.id)}.html`,
+    staleTag: formatGaugeStaleTag(item.freshness)
+  }));
+
+  const extLinks = items.slice(0, 3).map(item => ({
+    label: `EA Data (${item.id}) ↗`,
+    url: `https://environment.data.gov.uk/flood-monitoring/id/stations/${encodeURIComponent(item.id)}.html`
+  }));
+  if (heroItem.reg?.govuk_link) {
+    extLinks.unshift({
+      label: `📊 GOV.UK ${heroItem.reg?.name?.split('(')[0]?.trim() || heroItem.id} ↗`,
+      url: heroItem.reg.govuk_link
+    });
+  }
+
+  return ui.createMoorCard({
+    title: cardCfg.title || 'Fluvial Corridor',
+    cardId: cardCfg.id || `card-${heroItem.id}`,
+    stationId: heroItem.id,
+    heroBanner,
+    riverTag: escapeHTML(cardCfg.river_tag || `Catchment: ${heroItem.reg?.river || 'River Brue & Sheppey'}`),
+    eval: cardEval,
+    staleInfo: anyStale && heroItem.freshness.isStale ? heroItem.freshness : null,
+    provenanceTag: heroItem.isPendingThreshold ? '📡 EA TELEMETRY (UNTHRESHOLDED)' : '📊 EA STAGE / THRESHOLD',
+    provenanceClass: heroItem.isPendingThreshold ? 'prov-info' : 'prov-high',
+    metricText: heroItem.displayValue,
+    clearanceText: heroClearance,
+    narrative: narrativeText,
+    pills,
+    sparkline,
+    gauges,
+    extLinks
+  });
+}
+
 export const ARCHETYPE_RENDERERS = Object.freeze({
   spillway_polder: renderSpillwayPolderCard,
   inter_moor_spillway: renderInterMoorSpillwayCard,
   relief_sluice: renderReliefSluiceCard,
   tidal_outfall: renderTidalOutfallCard,
-  confluence_tributaries: renderConfluenceTributariesCard
+  confluence_tributaries: renderConfluenceTributariesCard,
+  fluvial_corridor: renderFluvialCorridorCard
 });
 
 /**

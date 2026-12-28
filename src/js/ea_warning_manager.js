@@ -629,13 +629,19 @@ export async function pollAndProcessEAWarnings(
  * @param {import('better-sqlite3').Database} db
  * @returns {object}
  */
-export function getEAWarningsSummary(db) {
+export function getEAWarningsSummary(db, options = {}) {
   try {
-    const rows = db.prepare(`
+    const allRows = db.prepare(`
       SELECT target_area_notation, severity_level
       FROM ea_warning_events
       WHERE status = 'ACTIVE'
     `).all();
+    const targetAreasFilter = Array.isArray(options?.targetAreas)
+      ? new Set(options.targetAreas)
+      : null;
+    const rows = targetAreasFilter
+      ? allRows.filter(r => targetAreasFilter.has(r.target_area_notation))
+      : allRows;
 
     let hasSevere = false;
     let hasWarning = false;

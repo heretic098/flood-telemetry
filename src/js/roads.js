@@ -1,7 +1,7 @@
 /**
  * Dedicated Somerset Levels Road Network & Access Status Controller
  * 
- * Manages real-time evaluation of all 8 monitored Somerset Levels highway corridors,
+ * Manages real-time evaluation of monitored Somerset Levels & Brue Valley highway corridors,
  * countdown auto-refresh lifecycle, client-side filtering, camera field guide triggers,
  * network offline/online events, and river topology deep links.
  * 
@@ -64,16 +64,17 @@ export function getAutoRefreshState() {
   return refreshController.getState();
 }
 
-export async function fetchTelemetryData() {
+export async function fetchTelemetryData(catchmentId = null) {
+  const qs = catchmentId ? `?catchment=${encodeURIComponent(catchmentId)}` : '';
   try {
-    const res = await fetch('/api/status');
+    const res = await fetch(`/api/status${qs}`);
     if (res.ok) {
       const data = await res.json();
       lastSuccessfulSyncTime = new Date();
       return data;
     }
   } catch (err) {
-    console.warn('[Roads View] Failed to fetch /api/status:', err);
+    console.warn(`[Roads View] Failed to fetch /api/status${qs}:`, err);
   }
   return null;
 }
@@ -145,7 +146,8 @@ export function updateSummaryCards(counts = { impassable: 0, encroaching: 0, pas
       bannerEl.textContent = `⚠️ HIGHWAY ADVISORY: ${counts.encroaching} CORRIDOR(S) ENCROACHING / INSPECTION PENDING • PROCEED WITH CAUTION`;
     } else {
       bannerEl.className = 'alert-banner banner-secure';
-      bannerEl.textContent = 'ROAD NETWORK NOMINAL: ALL 8 MONITORED HIGHWAY CORRIDORS PASSABLE';
+      const corridorCount = Number(counts.all) || 10;
+      bannerEl.textContent = `ROAD NETWORK NOMINAL: ALL ${corridorCount} MONITORED HIGHWAY CORRIDORS PASSABLE`;
     }
   }
 }
@@ -191,8 +193,9 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
 
   const isPassable = statusLower === 'passable';
   const isTier1Survey = corridor.survey_tier === 'TIER_1_SURVEYED' || corridor.survey_tier === 'TIER_1_WEIR_PENDING_SURVEY_CROWN';
-  const provClass = isTier1Survey ? 'prov-high' : (isPassable ? 'prov-info' : 'prov-medium');
-  const displaySurveyLabel = (isPassable && !isTier1Survey)
+  const isUnsurveyed = corridor.survey_tier === 'UNSURVEYED';
+  const provClass = isTier1Survey ? 'prov-high' : (isUnsurveyed ? 'prov-medium' : (isPassable ? 'prov-info' : 'prov-medium'));
+  const displaySurveyLabel = (isPassable && !isTier1Survey && !isUnsurveyed)
     ? 'ℹ️ EA trigger threshold (road survey pending)'
     : (corridor.survey_label || '');
 
@@ -256,18 +259,18 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
     `;
   }
 
-  const camSiteKey = ROAD_CAMERA_GUIDE_MAP[corridor.asset_id] || 'dunball';
+  const camSiteKey = ROAD_CAMERA_GUIDE_MAP[corridor.asset_id] || null;
   const camBtnHtml = corridor.cam_url ? `
     <a href="${escapeAttr(corridor.cam_url)}" target="_blank" rel="noopener noreferrer" class="road-cam-btn" title="View live camera for ${escapeAttr(corridor.name)}" aria-label="View live camera for ${escapeAttr(corridor.name)}">
       <span aria-hidden="true">📷</span> ${escapeHTML(corridor.cam_label || 'Check Live Camera ↗')}
     </a>
   ` : '';
 
-  const camGuideBtnHtml = `
-    <button type="button" class="road-cam-guide-btn camera-guide-trigger" data-camera-guide="${camSiteKey}" title="Open Layperson Camera Guide for ${escapeAttr(corridor.name)}">
+  const camGuideBtnHtml = camSiteKey ? `
+    <button type="button" class="road-cam-guide-btn camera-guide-trigger" data-camera-guide="${escapeAttr(camSiteKey)}" title="Open Layperson Camera Guide for ${escapeAttr(corridor.name)}">
       🧭 Camera Guide
     </button>
-  `;
+  ` : '';
 
   const evCe = correlatedEvent?.camera_evidence || null;
   const evSeqCount = Array.isArray(evCe?.sequence_frames) ? evCe.sequence_frames.length : 0;
@@ -282,12 +285,12 @@ export function renderCorridorRow(corridor, correlatedEvent = null) {
     </button>
   ` : '';
 
-  const topologyStationId = ROAD_TOPOLOGY_STATION_MAP[corridor.asset_id] || '52118';
-  const topologyBtnHtml = `
-    <a href="topology.html?station=${topologyStationId}" class="road-topology-link ext-link-btn" title="View controlling station ${topologyStationId} on River Topology Map">
+  const topologyStationId = ROAD_TOPOLOGY_STATION_MAP[corridor.asset_id] || null;
+  const topologyBtnHtml = topologyStationId ? `
+    <a href="topology.html?station=${escapeAttr(topologyStationId)}" class="road-topology-link ext-link-btn" title="View controlling station ${escapeAttr(topologyStationId)} on River Topology Map">
       🗺️ View on River Map ↗
     </a>
-  `;
+  ` : '';
 
   const stationBtnHtml = corridor.station_url ? `
     <a href="${escapeAttr(corridor.station_url)}" target="_blank" rel="noopener noreferrer" class="road-station-link" title="Verify raw EA telemetry for ${escapeAttr(corridor.driving_station_label)}">
@@ -370,13 +373,20 @@ export async function refreshRoadsView() {
   if (refreshBtn) refreshBtn.setAttribute('aria-busy', 'true');
 
   try {
-    const [statusData, recentEvents] = await Promise.all([
-      fetchTelemetryData(),
+    const urlParams = (typeof window !== 'undefined' && window.location)
+      ? new URLSearchParams(window.location.search)
+      : null;
+    const rawCatchment = urlParams?.get('catchment')?.trim()?.toLowerCase() || '';
+    const requestedCatchment = (rawCatchment === 'somerset' || rawCatchment === 'brue_sheppey') ? rawCatchment : '';
+
+    const [statusData, brueStatusData, recentEvents] = await Promise.all([
+      fetchTelemetryData(requestedCatchment || null),
+      !requestedCatchment ? fetchTelemetryData('brue_sheppey') : Promise.resolve(null),
       fetchRecentRoadEvents(30)
     ]);
     mountTideWatchStrip(
       document.getElementById('tide-watch-strip'),
-      statusData?.tidal_intelligence ?? null,
+      requestedCatchment === 'brue_sheppey' ? null : (statusData?.tidal_intelligence ?? null),
       { targetHref: 'topology.html?station=52163' }
     );
     const activeEventsMap = new Map();
@@ -387,28 +397,39 @@ export async function refreshRoadsView() {
         evidenceByAsset.set(ev.asset_id, ev);
       }
     }
-    if (Array.isArray(statusData?.active_events)) {
-      for (const ev of statusData.active_events) {
-        activeEventsMap.set(ev.asset_id, ev);
-        if (ev && ev.asset_id && ev.camera_evidence) {
-          evidenceByAsset.set(ev.asset_id, ev);
+    for (const payload of [statusData, brueStatusData]) {
+      if (Array.isArray(payload?.active_events)) {
+        for (const ev of payload.active_events) {
+          activeEventsMap.set(ev.asset_id, ev);
+          if (ev && ev.asset_id && ev.camera_evidence) {
+            evidenceByAsset.set(ev.asset_id, ev);
+          }
         }
       }
     }
 
     const allCatalogEvents = [...recentEvents];
-    if (Array.isArray(statusData?.active_events)) {
-      for (const activeEv of statusData.active_events) {
-        if (activeEv && !allCatalogEvents.some(e => e && e.id === activeEv.id)) {
-          allCatalogEvents.unshift(activeEv);
+    for (const payload of [statusData, brueStatusData]) {
+      if (Array.isArray(payload?.active_events)) {
+        for (const activeEv of payload.active_events) {
+          if (activeEv && !allCatalogEvents.some(e => e && e.id === activeEv.id)) {
+            allCatalogEvents.unshift(activeEv);
+          }
         }
       }
     }
     setCameraEventsCatalog(allCatalogEvents);
 
-    const roadData = statusData?.roads || evaluateRoadNetwork(statusData?.measures || {}, activeEventsMap);
-    const corridorsList = roadData?.corridors_list || [];
-    const counts = roadData?.counts || {
+    const primaryRoadData = statusData?.roads || evaluateRoadNetwork(statusData?.measures || {}, activeEventsMap);
+    const extraBrueList = brueStatusData?.roads?.corridors_list || [];
+    const mergedList = [...(primaryRoadData?.corridors_list || [])];
+    for (const c of extraBrueList) {
+      if (c && !mergedList.some(existing => existing.asset_id === c.asset_id)) {
+        mergedList.push(c);
+      }
+    }
+    const corridorsList = mergedList;
+    const counts = {
       all: corridorsList.length,
       impassable: corridorsList.filter(c => c.status === 'IMPASSABLE').length,
       encroaching: corridorsList.filter(c => c.status === 'ENCROACHING').length,

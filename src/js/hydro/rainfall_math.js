@@ -154,11 +154,22 @@ export const RAINFALL_CATCHMENT_ZONES = Object.freeze({
     pillar: 'lowland',
     river: 'Curry Moor, Northmoor & King\'s Sedgemoor Drain',
     downstream_station_ids: Object.freeze(['52127', '52159', '52157', 'E9531', 'E9094'])
+  }),
+  brue_sheppey: Object.freeze({
+    id: 'brue_sheppey',
+    label: 'East Somerset & Mendip Headwaters (River Brue & River Sheppey)',
+    short_label: 'Brue & Sheppey',
+    pill_label: 'Brue & Sheppey',
+    display_label: 'River Brue & Sheppey',
+    topology_badge_prefix: 'Brue & Sheppey',
+    pillar: 'upland',
+    river: 'River Brue, River Sheppey & North Drain',
+    downstream_station_ids: Object.freeze(['52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213'])
   })
 });
 
 /**
- * Canonical 2×2 / page display order for rainfall catchment zones [RULE-SSOT-01]:
+ * Canonical 2×2 / page display order for Somerset radar catchment zones [RULE-SSOT-01]:
  * Matches geographic Somerset layout & Main Overview moor progression:
  *   Top-Left: tone_upland (NW) | Top-Right: moors_lowland (N/Central lowlands)
  *   Bottom-Left: isle_upland (SW) | Bottom-Right: parrett_upland (SE)
@@ -171,6 +182,17 @@ export const RAINFALL_ZONE_DISPLAY_ORDER = Object.freeze([
 ]);
 
 /**
+ * Display order for EA tipping-bucket raingauge inspector zones (4 Somerset zones + Brue & Sheppey) [RULE-SSOT-01].
+ */
+export const RAINFALL_GAUGE_ZONE_DISPLAY_ORDER = Object.freeze([
+  'tone_upland',
+  'moors_lowland',
+  'isle_upland',
+  'parrett_upland',
+  'brue_sheppey'
+]);
+
+/**
  * Canonical display order for individual EA raingauges within each zone [RULE-SSOT-01]
  * (explicit array because JS Object.keys() re-sorts numeric string keys before 'E14620').
  * Lowland Moors follows Curry Moor (52147) -> Northmoor (52105) -> KSD (52227) -> Upper KSD (52102).
@@ -179,7 +201,8 @@ export const RAINGAUGE_STATION_DISPLAY_ORDER = Object.freeze([
   '52100', '45168', '52101', '45232', 'E14620', '51126',
   '52147', '52105', '52227', '52102',
   '52129',
-  '52148', '52103', '52149'
+  '52148', '52103', '52149',
+  '52210', '52222', '52224', '53114', '53115'
 ]);
 
 function createRaingaugeStationEntry(def) {
@@ -451,7 +474,7 @@ export const RAINGAUGE_REGISTRY = Object.freeze({
     ea_label: 'Gold Corner',
     measure_id: '52227-rainfall-tipping_bucket_raingauge-t-15_min-mm',
     catchment: 'moors_lowland',
-    catchment_tags: ['moors_lowland', 'lowland_levels', 'ksd_polden'],
+    catchment_tags: ['moors_lowland', 'lowland_levels', 'ksd_polden', 'brue_sheppey'],
     pillar: 'lowland',
     sub_catchment: 'King\'s Sedgemoor Drain & Polden Ridge',
     correlated_river_station_id: 'E9094',
@@ -477,6 +500,91 @@ export const RAINGAUGE_REGISTRY = Object.freeze({
     long: -2.737025,
     easting: 348450,
     northing: 129750
+  }),
+  '52210': createRaingaugeStationEntry({
+    id: '52210',
+    wiski_id: null,
+    name: 'Bruton (Upper River Brue)',
+    ea_label: 'Bruton',
+    measure_id: '52210-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'brue_sheppey',
+    catchment_tags: ['brue_sheppey', 'upper_brue'],
+    pillar: 'upland',
+    sub_catchment: 'Upper River Brue (Bruton Dam Headwaters)',
+    correlated_river_station_id: '52208',
+    grid_reference: 'ST696353',
+    lat: 51.116629,
+    long: -2.434978,
+    easting: 369650,
+    northing: 135350
+  }),
+  '52222': createRaingaugeStationEntry({
+    id: '52222',
+    wiski_id: null,
+    name: 'East Brue (Witham / Brewham Headwaters)',
+    ea_label: 'East Brue',
+    measure_id: '52222-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'brue_sheppey',
+    catchment_tags: ['brue_sheppey', 'upper_brue'],
+    pillar: 'upland',
+    sub_catchment: 'Eastern River Brue Headwaters',
+    correlated_river_station_id: '52208',
+    grid_reference: 'ST726372',
+    lat: 51.133865,
+    long: -2.392264,
+    easting: 372650,
+    northing: 137250
+  }),
+  '52224': createRaingaugeStationEntry({
+    id: '52224',
+    wiski_id: null,
+    name: 'Mid Brue / Sheppey (Evercreech / Pilton)',
+    ea_label: 'Mid Brue / Sheppey',
+    measure_id: '52224-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'brue_sheppey',
+    catchment_tags: ['brue_sheppey', 'mid_brue'],
+    pillar: 'upland',
+    sub_catchment: 'Mid River Brue & Whitelake Corridor',
+    correlated_river_station_id: '52207',
+    grid_reference: 'ST645417',
+    lat: 51.173881,
+    long: -2.508469,
+    easting: 364550,
+    northing: 141750
+  }),
+  '53114': createRaingaugeStationEntry({
+    id: '53114',
+    wiski_id: null,
+    name: 'Upper Sheppey (Mendip South)',
+    ea_label: 'Upper Sheppey',
+    measure_id: '53114-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'brue_sheppey',
+    catchment_tags: ['brue_sheppey', 'upper_sheppey'],
+    pillar: 'upland',
+    sub_catchment: 'Upper River Sheppey (Mendip Ridge)',
+    correlated_river_station_id: '52226',
+    grid_reference: 'ST661480',
+    lat: 51.230626,
+    long: -2.486179,
+    easting: 366150,
+    northing: 148050
+  }),
+  '53115': createRaingaugeStationEntry({
+    id: '53115',
+    wiski_id: null,
+    name: 'East Mendip / Sheppey (Doulting)',
+    ea_label: 'East Mendip / Sheppey',
+    measure_id: '53115-rainfall-tipping_bucket_raingauge-t-15_min-mm',
+    catchment: 'brue_sheppey',
+    catchment_tags: ['brue_sheppey', 'upper_sheppey'],
+    pillar: 'upland',
+    sub_catchment: 'East Mendip & River Sheppey Headwaters',
+    correlated_river_station_id: 'E4660',
+    grid_reference: 'ST686457',
+    lat: 51.210088,
+    long: -2.450174,
+    easting: 368650,
+    northing: 145750
   })
 });
 
@@ -1105,7 +1213,7 @@ export function aggregateCatchmentRainfall(readingsByStationOrMeasure = {}, opti
     stationsById[stationRecord.id] = stationRecord;
   }
 
-  const canonicalZones = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
+  const canonicalZones = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland', 'brue_sheppey'];
   const catchments = {};
 
   for (const zoneId of canonicalZones) {
@@ -1214,8 +1322,14 @@ export function aggregateCatchmentRainfall(readingsByStationOrMeasure = {}, opti
     });
   }
 
-  // Basin-wide summary for /api/status (Issue #65)
-  const activeBasinStations = stations.filter(s => !s.is_stale && s.valid_reading_count > 0);
+  // Basin-wide summary for /api/status (Issue #65) — scoped by summaryZones (default 4 Somerset zones)
+  const defaultSummaryZones = ['tone_upland', 'parrett_upland', 'isle_upland', 'moors_lowland'];
+  const summaryZones = Array.isArray(options.summaryZones) && options.summaryZones.length > 0
+    ? options.summaryZones
+    : defaultSummaryZones;
+  const summaryZoneSet = new Set(summaryZones);
+  const scopedSummaryStations = stations.filter(s => summaryZoneSet.has(s.catchment));
+  const activeBasinStations = scopedSummaryStations.filter(s => !s.is_stale && s.valid_reading_count > 0);
   const basinDenom = activeBasinStations.length;
   const basin1hMeanMm = basinDenom > 0
     ? Number((activeBasinStations.reduce((acc, s) => acc + s.last_1h_mm, 0) / basinDenom).toFixed(2))

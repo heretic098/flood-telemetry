@@ -225,6 +225,10 @@ export function buildRadarCatchmentGridMap() {
 
   const stationVerification = [];
   for (const station of Object.values(RAINGAUGE_REGISTRY)) {
+    // Only the 4 Somerset Basin_4z radar zones map inside the Somerset 70x43 radar grid
+    if (!Object.hasOwn(ZONE_MASK_CODES, station.catchment)) {
+      continue;
+    }
     const cell = osgbToGridCell(station.easting, station.northing);
     const inBounds = cell.row >= 0 && cell.row < SOMERSET_RADAR_BBOX.rows &&
       cell.col >= 0 && cell.col < SOMERSET_RADAR_BBOX.cols;
