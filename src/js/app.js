@@ -788,7 +788,7 @@ export async function fetchUnifiedTimelineFromDB(limitOrOpts = 25) {
   });
   if (patch !== 'all') {
     qs.set('patch', patch);
-  } else if (activeCatchmentId && activeCatchmentId !== 'somerset') {
+  } else if (activeCatchmentId) {
     qs.set('catchment', activeCatchmentId);
   }
 

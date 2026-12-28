@@ -48,6 +48,7 @@ import {
 import { normalizeToIsoString } from './telemetry_service.js';
 
 export const CATCHMENT_TO_RAIN_ZONES = Object.freeze({
+  somerset: Object.freeze(['tone_upland', 'parrett_upland', 'moors_lowland', 'tributaries_upland']),
   tone: Object.freeze(['tone_upland', 'moors_lowland']),
   parrett: Object.freeze(['parrett_upland', 'moors_lowland']),
   sowy_ksd: Object.freeze(['parrett_upland', 'moors_lowland']),
@@ -56,6 +57,29 @@ export const CATCHMENT_TO_RAIN_ZONES = Object.freeze({
   brue_sheppey: Object.freeze(['brue_sheppey']),
   axe_cheddar: Object.freeze(['axe_cheddar'])
 });
+
+const SOMERSET_CATCHMENT_SCOPE_SET = new Set([
+  'tone', 'parrett', 'yeo_isle', 'sowy_ksd', 'tributaries', 'estuary', 'somerset'
+]);
+const TIMELINE_SUPPORTED_CATCHMENTS = new Set([...CANONICAL_CATCHMENT_IDS, 'somerset']);
+
+function matchesCatchmentScope(candidateCatchmentId, requestedCatchmentId) {
+  if (!requestedCatchmentId) return true;
+  if (requestedCatchmentId === 'somerset') {
+    return SOMERSET_CATCHMENT_SCOPE_SET.has(candidateCatchmentId);
+  }
+  return candidateCatchmentId === requestedCatchmentId;
+}
+
+function targetAreaMatchesCatchment(notation, requestedCatchmentId) {
+  if (!requestedCatchmentId) return true;
+  if (!notation) return false;
+  const areaCatchments = resolveTargetAreaCatchmentIds(notation);
+  if (requestedCatchmentId === 'somerset') {
+    return areaCatchments.some(c => SOMERSET_CATCHMENT_SCOPE_SET.has(c));
+  }
+  return areaCatchments.includes(requestedCatchmentId);
+}
 
 export const CANONICAL_EVENT_CLASS_SET = new Set([
   'asset_state',
@@ -108,7 +132,7 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
   const patchProfile = patchId ? PATCH_PROFILES[patchId] : null;
 
   const rawCatchment = options.catchment ? String(options.catchment).trim().toLowerCase() : null;
-  const catchmentParam = (!patchProfile && rawCatchment && CANONICAL_CATCHMENT_IDS.includes(rawCatchment))
+  const catchmentParam = (!patchProfile && rawCatchment && TIMELINE_SUPPORTED_CATCHMENTS.has(rawCatchment))
     ? rawCatchment
     : null;
 
@@ -143,8 +167,8 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
     } else if (catchmentParam) {
       if (item.event_class === 'ea_warning') {
         const notation = item.asset_id || item.target_area_notation;
-        if (!notation || !resolveTargetAreaCatchmentIds(notation).includes(catchmentParam)) return false;
-      } else if (item.catchment_id !== catchmentParam) {
+        if (!targetAreaMatchesCatchment(notation, catchmentParam)) return false;
+      } else if (!matchesCatchmentScope(item.catchment_id, catchmentParam)) {
         return false;
       }
     }
@@ -299,7 +323,7 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
       if (patchProfile) {
         return patchProfile.asset_ids.includes(ev.asset_id) || (stId && patchProfile.station_ids.includes(stId));
       }
-      return ev.catchment_id === catchmentParam;
+      return matchesCatchmentScope(ev.catchment_id, catchmentParam);
     })
     .slice(0, parsedLimit);
 
@@ -590,7 +614,7 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
             .filter(item => !statusParam || String(item.status || '').toUpperCase() === statusParam)
             .filter(item => {
               if (patchProfile) return patchProfile.ea_target_areas.includes(item.target_area_notation);
-              if (catchmentParam) return resolveTargetAreaCatchmentIds(item.target_area_notation).includes(catchmentParam);
+              if (catchmentParam) return targetAreaMatchesCatchment(item.target_area_notation, catchmentParam);
               return true;
             });
         } catch {
@@ -601,7 +625,7 @@ export function buildWindowedEventsPayload(dbInstance, stored, options = {}) {
   const precursorTimelineItems = includeSecondaryStreams
     ? livePrecursors.filter(p => {
         if (patchProfile) return patchProfile.station_ids.includes(p.station_id);
-        if (catchmentParam) return resolveStationCatchmentId(p.station_id) === catchmentParam;
+        if (catchmentParam) return matchesCatchmentScope(resolveStationCatchmentId(p.station_id) || 'somerset', catchmentParam);
         return true;
       })
     : [];

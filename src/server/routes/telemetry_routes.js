@@ -652,12 +652,16 @@ export function createTelemetryRouteHandler({
 
       // Source active sessions directly from canonical telemetry_events ledger [RULE-ENT-01]
       const allActiveEvents = getActiveTelemetryEvents(db, nowMs);
-      const activeEvents = isSomerset
-        ? allActiveEvents
-        : allActiveEvents.filter((ev) => {
-            const cId = ev.catchment_id || ASSET_DEFINITIONS[ev.asset_id]?.catchment_id || STATION_REGISTRY[ev.asset_id]?.catchment;
-            return cId === requestedCatchmentId;
-          });
+      const SOMERSET_SCOPE_IDS = new Set([
+        'tone', 'parrett', 'yeo_isle', 'sowy_ksd', 'tributaries', 'estuary', 'somerset'
+      ]);
+      const activeEvents = allActiveEvents.filter((ev) => {
+        const cId = ev.catchment_id
+          || ASSET_DEFINITIONS[ev.asset_id]?.catchment_id
+          || STATION_REGISTRY[ev.asset_id]?.catchment
+          || 'somerset';
+        return isSomerset ? SOMERSET_SCOPE_IDS.has(cId) : cId === requestedCatchmentId;
+      });
 
       // Evaluate highway passability across monitored corridors [Issue #12, Issue #39, #87]
       const eaWarningStates = getActiveEAWarningStatesMap(db);

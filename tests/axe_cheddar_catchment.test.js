@@ -25,6 +25,7 @@ const {
   getEAFloodAreaMonitoringMeta,
   evaluateRoadNetwork,
   evaluateCatchmentGlobalRollup,
+  aggregateGlobalStatus,
   aggregateCatchmentRainfall,
   computeCatchmentSaturation
 } = await import('../src/js/hydro_engine.js');
@@ -287,7 +288,24 @@ test('Issue #88 HTTP API Isolation: /api/topology?catchment=axe_cheddar, /api/st
     '2026-12-28T10:00:00Z', 'Curry Moor flood warning', '{}', '["cuts_road"]', 'ACTIVE'
   );
 
-  // Axe /api/topology
+  db.prepare(`
+    INSERT OR REPLACE INTO ea_warning_events (
+      warning_id, target_area_notation, area_name, severity_level, severity_label,
+      time_raised, narrative, trigger_snapshot_json, associated_roads_json, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'W-ESR-1', '112WAFTESR', 'East Somerset Rivers', 3, 'Flood Alert',
+    '2026-12-28T10:00:00Z', 'East Somerset flood alert', '{}', '[]', 'ACTIVE'
+  );
+  const insertTe = db.prepare(`
+    INSERT INTO telemetry_events (
+      asset_type, asset_id, from_state, to_state, severity_tier, start_time, narrative, status, catchment_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+  `);
+  insertTe.run('gauge', '52205', 'NORMAL', 'ALERT', 3, '2026-12-28T10:05:00Z', 'Wookey alert', 'axe_cheddar');
+  insertTe.run('gauge', '52229', 'NORMAL', 'ALERT', 3, '2026-12-28T10:06:00Z', 'Cheddar alert', 'axe_cheddar');
+  insertTe.run('gauge', '52206', 'NORMAL', 'ALERT', 3, '2026-12-28T10:07:00Z', 'Clyse Hole alert', 'brue_sheppey');
+  insertTe.run('gauge', '52118', 'NORMAL', 'ALERT', 3, '2026-12-28T10:08:00Z', 'Hookbridge alert', 'tone');
   const axeTopoRes = await httpGet('/api/topology?catchment=axe_cheddar');
   assert.equal(axeTopoRes.status, 200);
   const axeTopo = JSON.parse(axeTopoRes.body);
@@ -316,9 +334,33 @@ test('Issue #88 HTTP API Isolation: /api/topology?catchment=axe_cheddar, /api/st
   const axeStatusValid = validateApiStatusPayload(axeStatus);
   assert.equal(axeStatusValid.valid, true, axeStatusValid.errors.join('; '));
 
-  // Zero 112WAFTNSA bleed into Somerset or Brue /api/status
+  // Zero 112WAFTNSA / 112WAFTESR / Axe / Brue bleed into Somerset /api/status (ea_warnings & active_events) or /api/events?catchment=somerset
   const somStatus = JSON.parse((await httpGet('/api/status')).body);
   assert.ok(!somStatus.ea_warnings.target_areas_active.includes('112WAFTNSA'), '112WAFTNSA must not bleed into Somerset');
+  assert.ok(!somStatus.ea_warnings.target_areas_active.includes('112WAFTESR'), '112WAFTESR must not bleed into Somerset');
+  const somActiveAssets = (somStatus.active_events || []).map(e => e.asset_id);
+  assert.ok(somActiveAssets.includes('52118'), 'Somerset /api/status active_events should retain Tone station 52118');
+  assert.ok(!somActiveAssets.includes('52205') && !somActiveAssets.includes('52229'), 'Axe events must not leak into Somerset active_events');
+  assert.ok(!somActiveAssets.includes('52206'), 'Brue events must not leak into Somerset active_events');
+
+  const somEventsRes = await httpGet('/api/events?catchment=somerset&window=all&min_severity=1&limit=50');
+  assert.equal(somEventsRes.status, 200);
+  const somEvents = JSON.parse(somEventsRes.body);
+  const somTimelineAssets = (somEvents.timeline || []).map(e => e.target_area_notation || e.asset_id);
+  const somEventAssets = (somEvents.events || []).map(e => e.asset_id);
+  assert.ok(somTimelineAssets.includes('112FWFCUR10A'), 'Somerset /api/events should retain Somerset EA area');
+  assert.ok(somEventAssets.includes('52118'), 'Somerset /api/events should retain Tone telemetry event');
+  assert.ok(!somTimelineAssets.includes('112WAFTNSA'), '112WAFTNSA must not leak into /api/events?catchment=somerset');
+  assert.ok(!somTimelineAssets.includes('112WAFTESR'), '112WAFTESR must not leak into /api/events?catchment=somerset');
+  for (const excludedId of ['52205', '52229', '52206']) {
+    assert.ok(!somTimelineAssets.includes(excludedId) && !somEventAssets.includes(excludedId), `${excludedId} must not leak into Somerset /api/events`);
+  }
+
+  // Unscoped GET /api/events (no catchment param) remains global for backward compatibility
+  const unscopedEvents = JSON.parse((await httpGet('/api/events?window=all&min_severity=1&limit=50')).body);
+  const unscopedTimelineAssets = (unscopedEvents.timeline || []).map(e => e.target_area_notation || e.asset_id);
+  assert.ok(unscopedTimelineAssets.includes('112WAFTNSA') && unscopedTimelineAssets.includes('112FWFCUR10A'));
+
   const brueStatus = JSON.parse((await httpGet('/api/status?catchment=brue_sheppey')).body);
   assert.ok(!brueStatus.ea_warnings.target_areas_active.includes('112WAFTNSA'), '112WAFTNSA must not bleed into Brue & Sheppey');
 
@@ -397,4 +439,48 @@ test('Issue #88 fluvial_corridor Card Rendering: renders 52205, 51130 (Pending E
     is_monitored_catchment: true
   }]);
   assert.ok(axeStrip.includes('North Somerset area'));
+});
+
+test('Issue #88 Stale-but-calm fluvial_corridor parity: 48h-old calm telemetry emits DATA DEGRADED instead of false HIGH WATER', () => {
+  const axeCfg = JSON.parse(fs.readFileSync(path.resolve('src/js/config/catchments/axe_cheddar.json'), 'utf8'));
+  const nowMs = Date.parse('2026-12-28T12:00:00Z');
+  const stale48hIso = new Date(nowMs - 48 * 3600 * 1000).toISOString();
+  const staleDbMeasures = {
+    '52205-level-stage-i-15_min-mASD': [{ dateTime: stale48hIso, value: 0.44 }], // 28.356 mAOD (< 28.68 alert)
+    '52229-level-1-i-15_min-mASD': [{ dateTime: stale48hIso, value: 0.24 }],     // 0.24 mASD (< 0.36 alert)
+    '51130-level-stage-i-15_min-mAOD': [{ dateTime: stale48hIso, value: 3.45 }]
+  };
+
+  const mockUi = {
+    renderHeroSpillwayBanner: (opts) => `<div class="hero-banner">${opts.title} ${opts.mainMetricValue}</div>`,
+    renderSingleSparkline: () => '<svg class="sparkline"></svg>',
+    createMoorCard: (opts) => ({ tagName: 'ARTICLE', className: 'moor-card', id: opts.cardId, innerHTML: opts.eval.label }),
+    createMoorFallbackCard: (id, title) => ({ tagName: 'ARTICLE', className: 'moor-card fallback', id, innerHTML: title })
+  };
+  const nextContainer = { children: [], appendChild(node) { this.children.push(node); } };
+  const clientEvals = [];
+
+  renderCatchmentDashboardCards(axeCfg.dashboard_cards, {
+    telemetry: { dbMeasures: staleDbMeasures, freshnessNowMs: nowMs },
+    ui: mockUi,
+    evals: clientEvals
+  }, nextContainer);
+
+  assert.equal(clientEvals.length, 2);
+  assert.equal(clientEvals.every(e => e.isOffline === true), true, 'stale fluvial_corridor cards must mark isOffline for banner parity');
+
+  const clientGlobal = aggregateGlobalStatus(clientEvals, false, { active_count: 1, has_severe_warning: false, has_flood_warning: false }, {
+    hasTidalOutfall: false,
+    nominalBanner: axeCfg.status_rollup.nominal_banner,
+    normalScopeLabel: axeCfg.status_rollup.normal_scope_label
+  });
+  assert.ok(clientGlobal.bannerText.includes('DATA DEGRADED'), `Expected DATA DEGRADED banner, got: ${clientGlobal.bannerText}`);
+  assert.ok(!clientGlobal.bannerText.includes('HIGH WATER'), `Must never emit false HIGH WATER for stale calm gauges: ${clientGlobal.bannerText}`);
+
+  const backendGlobal = evaluateCatchmentGlobalRollup(staleDbMeasures, axeCfg, {
+    nowMs,
+    eaWarningsSummary: { active_count: 1, has_severe_warning: false, has_flood_warning: false }
+  });
+  assert.ok(backendGlobal.globalStatus.bannerText.includes('DATA DEGRADED'));
+  assert.ok(!backendGlobal.globalStatus.bannerText.includes('HIGH WATER'));
 });

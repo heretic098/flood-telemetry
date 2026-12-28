@@ -1089,14 +1089,17 @@ export function renderFluvialCorridorCard(cardCfg, ctx) {
       name: cardCfg.title || cardCfg.id
     };
   } else if (heroItem?.freshness?.isStale || anyOffline) {
-    const staleLead = heroItem?.freshness?.isStale ? heroItem.freshness : items.find(i => i.freshness.isStale)?.freshness;
+    const staleLead = heroItem?.freshness?.isStale
+      ? heroItem.freshness
+      : items.find(i => i.freshness.isOffline || i.freshness.isStale)?.freshness;
+    const isDegraded = Boolean(staleLead?.isOffline || staleLead?.isStale || anyOffline);
     cardEval = {
       code: 'SECURE',
       label: `NORMAL (UNCONFIRMED - ${staleLead?.isOffline ? 'OFFLINE' : 'STALE'})`,
       badgeClass: staleLead?.badgeClass || 'badge-stale',
       symbol: staleLead?.isOffline ? '⚠️' : '🕒',
       severity: 4,
-      isOffline: Boolean(staleLead?.isOffline),
+      isOffline: isDegraded,
       name: cardCfg.title || cardCfg.id
     };
   } else {
