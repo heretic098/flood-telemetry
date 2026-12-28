@@ -1313,6 +1313,11 @@
   white-space: nowrap;
 }
 
+.my-patch-label.hidden,
+.my-patch-select.hidden {
+  display: none !important;
+}
+
 .my-patch-select {
   min-height: 44px;
   min-width: 240px;

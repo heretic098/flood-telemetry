@@ -3350,6 +3350,8 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
   font-size: 0.75rem;
   padding: 0 0.25rem;
 }
@@ -3358,6 +3360,8 @@ h1 {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+  flex: 1 1 180px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 

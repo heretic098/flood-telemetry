@@ -36,6 +36,7 @@ const {
   CANONICAL_RAINFALL_CATCHMENT_IDS
 } = await import('../src/js/contracts/index.js');
 const { renderFluvialCorridorCard, renderCatchmentDashboardCards } = await import('../src/js/modules/dashboard_cards.js');
+const { getRainfallBadgeMeta } = await import('../src/js/modules/met_office_ui.js');
 const { renderCorridorRow } = await import('../src/js/roads.js');
 const {
   DASHBOARD_CARD_EA_AREAS,
@@ -321,20 +322,38 @@ test('Issue #87 HTTP API Isolation: /api/topology?catchment=brue_sheppey, /api/s
   const rainJson = JSON.parse(rainRes.body);
   assert.equal(rainJson.stations.length, 19);
   assert.equal(validateApiRainfallPayload(rainJson).valid, true);
+
+  // /api/summary.md?catchment=brue_sheppey & ?format=update&catchment=brue_sheppey scope cleanly without Somerset leakage
+  const mdBrueRes = await httpGet('/api/summary.md?catchment=brue_sheppey');
+  assert.equal(mdBrueRes.status, 200);
+  assert.ok(mdBrueRes.body.includes('# River Brue & River Sheppey Flood Telemetry'));
+  assert.ok(mdBrueRes.body.includes('B3151 (Glastonbury ↔ Meare)'));
+  assert.ok(!mdBrueRes.body.includes('Hookbridge Spillway'), 'Brue markdown summary must exclude Somerset spillways');
+  assert.ok(!mdBrueRes.body.includes('Curry Moor Basin'), 'Brue markdown summary must exclude Somerset polders');
+  assert.ok(!mdBrueRes.body.includes('Dunball Sea Outfall'), 'Brue markdown summary must exclude Dunball tidal outfall');
+
+  const updBrueRes = await httpGet('/api/summary.md?format=update&catchment=brue_sheppey');
+  assert.equal(updBrueRes.status, 200);
+  assert.ok(updBrueRes.body.includes('River Brue & River Sheppey'));
+  assert.ok(updBrueRes.body.includes('catchment=brue_sheppey'));
 });
 
 test('Issue #87 fluvial_corridor Card Rendering & XSS Safety: renders REL badges, Pending EA Stage Threshold, and escapes dynamic metadata', () => {
   const brueCfg = JSON.parse(fs.readFileSync(path.resolve('src/js/config/catchments/brue_sheppey.json'), 'utf8'));
 
+  const capturedGauges = [];
   const mockUi = {
     renderHeroSpillwayBanner: (opts) => `<div class="hero-banner">${opts.title} ${opts.mainMetricValue} ${opts.clearanceText}</div>`,
     renderSingleSparkline: () => '<svg class="sparkline"></svg>',
-    createMoorCard: (opts) => ({
-      tagName: 'ARTICLE',
-      className: 'moor-card',
-      id: opts.cardId,
-      innerHTML: `<h3>${opts.title}</h3><span class="river-tag">${opts.riverTag}</span><span class="status-badge">${opts.eval.label}</span>${opts.heroBanner}${opts.pills.map(p => p.html).join('|')}`
-    }),
+    createMoorCard: (opts) => {
+      capturedGauges.push(...(opts.gauges || []));
+      return {
+        tagName: 'ARTICLE',
+        className: 'moor-card',
+        id: opts.cardId,
+        innerHTML: `<h3>${opts.title}</h3><span class="river-tag">${opts.riverTag}</span><span class="status-badge">${opts.eval.label}</span>${opts.heroBanner}${opts.pills.map(p => p.html).join('|')}`
+      };
+    },
     createMoorFallbackCard: (id, title) => ({ tagName: 'ARTICLE', className: 'moor-card fallback', id, innerHTML: title })
   };
 
@@ -343,12 +362,30 @@ test('Issue #87 fluvial_corridor Card Rendering & XSS Safety: renders REL badges
     appendChild(node) { this.children.push(node); }
   };
   renderCatchmentDashboardCards(brueCfg.dashboard_cards, {
-    telemetry: { dbMeasures: {}, freshnessNowMs: Date.parse('2026-12-20T12:00:00Z') },
+    telemetry: {
+      dbMeasures: {
+        '52206-level-stage-i-15_min-mASD': [
+          { dateTime: '2026-12-20T12:00:00Z', value: 0.52 },
+          { dateTime: '2026-12-20T11:45:00Z', value: 0.51 }
+        ]
+      },
+      freshnessNowMs: Date.parse('2026-12-20T12:00:00Z')
+    },
     ui: mockUi,
     evals: []
   }, nextContainer);
 
   assert.equal(nextContainer.children.length, 3);
+  const g52206 = capturedGauges.find(g => g.id === '52206');
+  assert.ok(Array.isArray(g52206.history) && g52206.history.every(v => typeof v === 'number'), 'gauges[].history must emit numeric array');
+
+  // getRainfallBadgeMeta must not pair 0.0mm (Somerset offline) with Brue-only live counts
+  const brueOnlyRain = aggregateCatchmentRainfall({
+    '52210': [{ dateTime: '2026-12-20T11:45:00Z', value: 1.6 }]
+  }, { nowMs: Date.parse('2026-12-20T12:00:00Z') });
+  const badgeMeta = getRainfallBadgeMeta(brueOnlyRain);
+  assert.ok(badgeMeta.basin24h > 0, 'Brue-only live rainfall must compute non-zero live mean rather than Somerset 0.0mm');
+  assert.ok(badgeMeta.headerSuffix.includes('Brue & Sheppey only'));
   const sheppeyHtml = nextContainer.children[1].innerHTML;
   const drainsHtml = nextContainer.children[2].innerHTML;
   assert.ok(sheppeyHtml.includes('REL • No mAOD'), '52212 must render REL • No mAOD badge');

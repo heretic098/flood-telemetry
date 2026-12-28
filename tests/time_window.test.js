@@ -257,6 +257,12 @@ test('api_status_schema & api_topology_schema validate optional station_flatline
 
   const badTopo = { ...validTopo, station_flatline_hours: { '52234': 'not-a-number' } };
   assert.equal(validateApiTopologyPayload(badTopo).valid, false);
+
+  // Explicit null tidal_intelligence / wave_lag is forbidden on somerset and accepted on brue_sheppey
+  assert.equal(validateApiStatusPayload({ ...validStatusBase, catchment_id: 'somerset', tidal_intelligence: null, wave_lag: null }).valid, false);
+  assert.equal(validateApiStatusPayload({ ...validStatusBase, catchment_id: 'brue_sheppey', tidal_intelligence: null, wave_lag: null }).valid, true);
+  assert.equal(validateApiTopologyPayload({ ...validTopo, catchment_id: 'somerset', tidal_intelligence: null, wave_lag: null }).valid, false);
+  assert.equal(validateApiTopologyPayload({ ...validTopo, catchment_id: 'brue_sheppey', tidal_intelligence: null, wave_lag: null }).valid, true);
 });
 
 test('parseCustomHistoryWindow & parseStrictIsoTimestamp: enforce Gate 3 AMEND-S2 validation', () => {

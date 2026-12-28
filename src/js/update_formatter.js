@@ -928,7 +928,11 @@ export function buildMarkdownSummary(options = {}) {
 
   const regime = getSeasonalRegime(nowDate);
   const activeEvents = Array.isArray(options.activeEvents) ? options.activeEvents : [];
-  const roadNetwork = options.roadNetwork || evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: options.eaWarningStates || {} });
+  const roadNetwork = options.roadNetwork || evaluateRoadNetwork(measures, activeEvents, {
+    nowMs,
+    eaWarnings: options.eaWarningStates || {},
+    catchmentId: scope.catchmentId || undefined
+  });
 
   const evalSpillwayStatus = (stage, crest) => {
     if (stage >= crest) return 'OVERTOPPING';
@@ -1066,6 +1070,62 @@ export function buildMarkdownSummary(options = {}) {
       ? ` *(${stalePrefix}model run ${formatUtcShortDateTime(forecastObj.model_run_time)})*`
       : (forecastObj.stale ? ' *(cached / stale)*' : '');
     moForecastLine = `- **${label} Rainfall Forecast (16 Somerset points):** ${val}${runTag}`;
+  }
+
+  const brueStationIds = ['52208', '52211', '52207', '52206', '52226', 'E4660', '52212', '52213', 'E10525', 'E10565', 'E9092'];
+  if (scope.catchmentId === 'brue_sheppey') {
+    const brueGaugeRows = brueStationIds.map((stId) => {
+      const reg = STATION_REGISTRY[stId];
+      const isRel = Boolean(reg?.is_relative_datum || reg?.datum_offset_mAOD === null);
+      const rawStage = isRel ? extractStationLocalStage(measures, stId, { allowNull: true }) : extractStationStage(measures, stId, { allowNull: true });
+      const unit = isRel ? `${reg?.stage_unit || 'm'} (local datum)` : 'mAOD';
+      const valStr = typeof rawStage === 'number' && Number.isFinite(rawStage) ? `${rawStage.toFixed(2)} ${unit}` : 'Pending sync';
+      const thresh = isRel ? reg?.alert_level_local_m : reg?.alert_level_mAOD;
+      const threshStr = typeof thresh === 'number' && Number.isFinite(thresh)
+        ? `${thresh.toFixed(2)} ${isRel ? (reg?.stage_unit || 'm') : 'mAOD'}`
+        : 'Pending EA Stage Threshold';
+      const isAlert = typeof rawStage === 'number' && typeof thresh === 'number' && rawStage >= thresh;
+      return `| ${reg?.name || stId} (${stId}) | ${reg?.river || 'Brue & Sheppey'} | **${isAlert ? 'ALERT' : 'NORMAL'}** | ${valStr} | ${threshStr} |`;
+    }).join('\n');
+
+    return `# River Brue & River Sheppey Flood Telemetry — Live Situation Report
+
+> Generated: ${nowIso} | DB Synced: ${dbSyncedAt} | Latest EA Reading: ${latestEaReadingAt} | Scope: ${scope.label} (${windowHeading})
+
+> [!IMPORTANT]
+> **Non-Reliance & Epistemic Humility Notice ([RULE-HUM-01]):**
+> Highway passability, gauge alerts, and stage summaries are inferred or displayed directly from third-party Environment Agency telemetry (OGL v3.0). Met Office 1 km rain radar under CC BY-SA 4.0 is served separately on \`/rainfall.html\` and \`/api/rainfall\` and is excluded from this briefing. These metrics DO NOT constitute flood forecasts, official flood warnings, or visual on-the-ground confirmation; under UK law (*Hedley Byrne*), no duty of care is assumed. Local surface water ponding, road debris, police closures, or council gate actions may exist independently of sensor readings. Never drive through floodwater.
+
+## What Changed (${windowHeading})
+${whatChangedBody}
+
+## Catchment Overview
+- **Catchment Scope:** East Somerset Rivers (River Brue, River Sheppey & North Drain, \`112WAFTESR\`) — isolated non-tidal fluvial & drain monitoring (Somerset Levels polder/tidal telemetry excluded)
+- **Road Network Status:** ${roadNetwork.summary_badge ? roadNetwork.summary_badge.label : 'Active'} (EA Flood Warning driven; road crown surveys pending)
+- **Active Canonical Event Sessions:** ${activeEvents.filter(e => itemMatchesScope(e, scope)).length > 0 ? activeEvents.filter(e => itemMatchesScope(e, scope)).map(e => `${e.asset_id} (${e.to_state})`).join(', ') : 'None (All systems within nominal boundaries)'}
+
+## Highway Corridor Passability (${roadNetwork.corridors_list?.length || 2} Monitored Corridors)
+| Corridor | Status | Current Stage | Crown Elev | Clearance | Trend | Monitoring Station |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+${roadRows}
+
+## River Brue, River Sheppey & North Drain Gauges (11 EA Stations)
+| Station | Reach | Status | Current Stage | EA Alert / Threshold |
+| :--- | :--- | :--- | :--- | :--- |
+${brueGaugeRows}
+
+## Data Attribution & Soil Context (OGL v3.0)
+- *EA Telemetry Attribution:* Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0) under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+- *Regional Context Note:* 30-Day Weighted Rainfall (\`API_30\`) applies only to the 4 Somerset Levels \`Basin_4z\` rainfall zones and is omitted on the River Brue & River Sheppey briefing.
+
+## Official Authorities & Emergency Information
+- Travel Somerset Road Closures & Live Traffic: https://www.travelsomerset.co.uk
+- UK Environment Agency Flood Warnings: https://check-for-flooding.service.gov.uk
+- Environment Agency Floodline: 0345 988 1188 (24-hour service)
+- Somerset Council Emergency Planning: https://www.somerset.gov.uk
+- Platform Documentation: https://floodtelemetry.uk/llms.txt
+- Full Machine Reference: https://floodtelemetry.uk/llms-full.txt
+`;
   }
 
   return `# Somerset Levels & Moors Flood Telemetry — Live Situation Report

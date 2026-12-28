@@ -169,13 +169,16 @@ export function buildCardEAWarningStripHtml(cardId, activeWarnings = []) {
  *
  * @param {object|null|undefined} eaWarningsSummary
  */
-export function updateEAWarningSummaryBanner(eaWarningsSummary) {
+export function updateEAWarningSummaryBanner(eaWarningsSummary, options = {}) {
   if (typeof document === 'undefined') return;
   const banner = document.getElementById('ea-warning-summary-banner');
   const textEl = document.getElementById('ea-warning-banner-text');
   const actionEl = document.getElementById('ea-warning-banner-action');
   if (!banner || !textEl || !actionEl) return;
 
+  const scopeLabel = (typeof options?.catchmentName === 'string' && options.catchmentName.trim())
+    ? options.catchmentName.trim()
+    : 'Somerset Catchment';
   const activeCount = Math.max(0, Number(eaWarningsSummary?.active_count) || 0);
   const hasSevere = Boolean(eaWarningsSummary?.has_severe_warning);
   const hasWarning = Boolean(eaWarningsSummary?.has_flood_warning);
@@ -183,7 +186,7 @@ export function updateEAWarningSummaryBanner(eaWarningsSummary) {
 
   if (activeCount <= 0) {
     banner.className = 'ea-warning-banner banner-calm';
-    textEl.innerHTML = '🏛️ <strong>Official EA Flood Warnings:</strong> None Active in Somerset Catchment';
+    textEl.innerHTML = `🏛️ <strong>Official EA Flood Warnings:</strong> None Active in ${escapeHTML(scopeLabel)}`;
     actionEl.textContent = 'View Official Briefing';
     return;
   }
@@ -205,7 +208,7 @@ export function updateEAWarningSummaryBanner(eaWarningsSummary) {
   }
 
   banner.className = 'ea-warning-banner banner-calm';
-  textEl.innerHTML = '🏛️ <strong>Official EA Flood Warnings:</strong> None Active in Somerset Catchment';
+  textEl.innerHTML = `🏛️ <strong>Official EA Flood Warnings:</strong> None Active in ${escapeHTML(scopeLabel)}`;
   actionEl.textContent = 'View Official Briefing';
 }
 

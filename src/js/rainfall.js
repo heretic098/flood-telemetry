@@ -331,7 +331,31 @@ export function updateRainfallPageBanner(rainfallData) {
   const bannerEl = document.getElementById('rainfall-status-banner');
   if (!bannerEl) return;
 
-  const meta = getRainfallBadgeMeta(rainfallData);
+  let bannerInput = rainfallData;
+  if (currentZoneFilter && currentZoneFilter !== 'all' && rainfallData) {
+    const zData = rainfallData.catchments?.[currentZoneFilter] || null;
+    const zStations = Array.isArray(rainfallData.stations)
+      ? rainfallData.stations.filter(s => s && s.catchment === currentZoneFilter)
+      : [];
+    if (zData || zStations.length > 0) {
+      bannerInput = {
+        ...rainfallData,
+        rainfall_summary: zData ? {
+          basin_1h_mean_mm: zData.mean_1h_mm,
+          basin_6h_mean_mm: zData.mean_6h_mm,
+          basin_24h_mean_mm: zData.mean_24h_mm,
+          basin_48h_mean_mm: zData.mean_48h_mm,
+          upland_peak_station: zData.peak_station,
+          upland_peak_24h_mm: zData.peak_24h_mm,
+          rate_category: zData.rate_category
+        } : rainfallData.rainfall_summary,
+        catchments: zData ? { [currentZoneFilter]: zData } : {},
+        stations: zStations
+      };
+    }
+  }
+
+  const meta = getRainfallBadgeMeta(bannerInput);
   bannerEl.className = `rainfall-page-banner ${meta.pillClass}`;
   if (meta.isAllStale) {
     bannerEl.textContent = `🕒 CATCHMENT RAINFALL: AWAITING LIVE TELEMETRY (0/${meta.totalStations} RAINGAUGES ACTIVE)`;
@@ -1005,6 +1029,18 @@ export async function initRainfallPage() {
   bindPeriodControls();
   bindFilterControls();
   setupOfflineBanner();
+  if (typeof window !== 'undefined' && window.location) {
+    const reqZone = new URLSearchParams(window.location.search).get('catchment')?.trim()?.toLowerCase() || '';
+    if (reqZone && RAINFALL_ZONE_ORDER.includes(reqZone)) {
+      currentZoneFilter = reqZone;
+      const buttons = document.querySelectorAll('.rainfall-filter-btn');
+      buttons.forEach((b) => {
+        const isActive = (b.dataset.zone || 'all') === reqZone;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      });
+    }
+  }
   await refreshRainfallView(currentPeriod, { force: true });
   startAutoRefresh(60000);
 }

@@ -771,7 +771,7 @@ export function renderSingleSparkline(pointsInput, strokeColor = '#4ade80', opti
       <div class="sparkline-header">
         <div class="sparkline-title-group">${streamHeader}</div>
         <div class="sparkline-stats-bar">
-          <span class="sparkline-stat-pill pill-current" title="Latest stage reading">Current: <strong>${typeof displayLatest === 'number' ? displayLatest.toFixed(2) : '--'}${options.unit || 'mAOD'}</strong></span>
+          <span class="sparkline-stat-pill pill-current" title="Latest stage reading">Current: <strong>${typeof displayLatest === 'number' ? displayLatest.toFixed(2) : '--'} ${options.unit || 'mAOD'}</strong></span>
           <span class="sparkline-stat-pill" title="Minimum stage reading in active window">Min: <strong>${rawMin.toFixed(2)}m</strong></span>
           <span class="sparkline-stat-pill" title="Maximum stage reading in active window">Max: <strong>${rawMax.toFixed(2)}m</strong></span>
           <span class="sparkline-span-pill" title="Actual variation range">${spanText}</span>

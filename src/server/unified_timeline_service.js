@@ -996,7 +996,12 @@ export function renderSummaryMarkdownWithDeps(stored, dbInstance, options = {}) 
     }
   }
   const eaWarningStates = dbInstance ? getActiveEAWarningStatesMap(dbInstance) : {};
-  const roadNetwork = evaluateRoadNetwork(measures, activeEvents, { nowMs, eaWarnings: eaWarningStates });
+  const scopedCatchmentId = options.catchment ?? options.catchmentId ?? null;
+  const roadNetwork = evaluateRoadNetwork(measures, activeEvents, {
+    nowMs,
+    eaWarnings: eaWarningStates,
+    catchmentId: scopedCatchmentId || undefined
+  });
 
   let soilCtx = { cosmos_uk: { sites: [] }, dorset_boreholes: { stations: [] } };
   let satCtx = { is_cold_start: true, window_days_available: 0, api_30_mm: 0 };

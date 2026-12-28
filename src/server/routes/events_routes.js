@@ -72,7 +72,11 @@ export function createEventsRouteHandler({
         const eaWarnings = getEAWarnings(db, { status: 'ACTIVE', limit: 100 });
         const activeEvents = getActiveTelemetryEvents(db, nowMs);
         const eaWarningStates = getActiveEAWarningStatesMap(db);
-        const roadNetwork = evaluateRoadNetwork(stored?.measures || {}, activeEvents, { nowMs, eaWarnings: eaWarningStates });
+        const roadNetwork = evaluateRoadNetwork(stored?.measures || {}, activeEvents, {
+          nowMs,
+          eaWarnings: eaWarningStates,
+          catchmentId: catchmentId || undefined
+        });
         let weatherWarningsSnapshot = null;
         let forecastSnapshot = null;
         try { weatherWarningsSnapshot = getWeatherWarningsSnapshot(db, { nowMs }); } catch { /* degrade */ }

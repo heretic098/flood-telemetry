@@ -1182,7 +1182,7 @@ export function renderFluvialCorridorCard(cardCfg, ctx) {
     id: item.id,
     value: item.displayValue,
     relBadge: item.relBadge,
-    history: item.history,
+    history: item.history.map(h => h.value),
     color: item.isAlert ? '#f87171' : (item.freshness.isStale ? '#f59e0b' : '#38bdf8'),
     link: item.reg?.govuk_link || `https://environment.data.gov.uk/flood-monitoring/id/stations/${encodeURIComponent(item.id)}.html`,
     staleTag: formatGaugeStaleTag(item.freshness)

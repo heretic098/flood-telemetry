@@ -386,19 +386,23 @@ async function handleCopyUpdateClick() {
   if (typeof document === 'undefined') return;
   const copyBtn = document.getElementById('btn-copy-update');
   const statusEl = document.getElementById('copy-update-status');
-  const profile = activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
+  const isNonSomerset = activeCatchmentId && activeCatchmentId !== 'somerset';
+  const profile = !isNonSomerset && activePatchId !== 'all' && Object.hasOwn(PATCH_PROFILES, activePatchId)
     ? PATCH_PROFILES[activePatchId]
     : null;
-  const label = profile ? profile.label : 'All Somerset';
+  const label = profile
+    ? profile.label
+    : (isNonSomerset ? (hydroConfig?.name || 'River Brue & River Sheppey') : 'All Somerset');
 
   let updateText = '';
   try {
     const qs = new URLSearchParams({ format: 'update', window: '24h' });
     if (profile) qs.set('patch', profile.id);
+    else if (isNonSomerset) qs.set('catchment', activeCatchmentId);
     const res = await fetch(`/api/summary.md?${qs.toString()}`);
     if (res.ok) {
       const candidate = await res.text();
-      if (candidate.startsWith('Somerset Flood Update') || candidate.startsWith('TELEMETRY NOTICE:')) {
+      if (candidate.startsWith('Somerset Flood Update') || candidate.startsWith('River Brue') || candidate.startsWith('TELEMETRY NOTICE:')) {
         updateText = candidate;
       }
     }
@@ -412,7 +416,8 @@ async function handleCopyUpdateClick() {
           ? latestRoadData.corridors_list
           : (Array.isArray(latestRoadData) ? latestRoadData : undefined);
         updateText = mod.formatPatchUpdateText({
-          patchId: activePatchId,
+          patchId: isNonSomerset ? 'all' : activePatchId,
+          catchmentId: activeCatchmentId,
           measures: latestDbData?.measures,
           latestEaReadingAt: latestSystemTimestamps?.latest_ea_reading_at ?? latestDbData?.system_timestamps?.latest_ea_reading_at,
           eaWarnings: latestActiveEAWarnings,
@@ -525,8 +530,14 @@ function syncCatchmentUiState() {
   const patchLabel = document.querySelector('label[for="my-patch-select"]');
   const patchSummary = document.getElementById('my-patch-scope-summary');
   const resetBtn = document.getElementById('btn-reset-patch');
-  if (patchSelect) patchSelect.classList?.toggle('hidden', !isSomerset);
-  if (patchLabel) patchLabel.classList?.toggle('hidden', !isSomerset);
+  if (patchSelect) {
+    patchSelect.classList?.toggle('hidden', !isSomerset);
+    patchSelect.hidden = !isSomerset;
+  }
+  if (patchLabel) {
+    patchLabel.classList?.toggle('hidden', !isSomerset);
+    patchLabel.hidden = !isSomerset;
+  }
   if (patchSummary && !isSomerset) {
     patchSummary.textContent = 'River Brue, Sheppey & North Drain telemetry';
   }
@@ -654,12 +665,20 @@ export function updateRoadStatusSummaryBanner(roadData) {
   const encroachingCorridors = corridorsList.filter(c => c.status === 'ENCROACHING');
   const affectedCount = closedCorridors.length + encroachingCorridors.length;
 
+  const roadsHref = (activeCatchmentId && activeCatchmentId !== 'somerset')
+    ? `roads.html?catchment=${encodeURIComponent(activeCatchmentId)}`
+    : 'roads.html';
+
   if (affectedCount === 0) {
     banner.className = 'road-status-banner banner-passable';
     const routeCount = counts.all || corridorsList.length || 10;
+    const allUnsurveyed = corridorsList.length > 0 && corridorsList.every(c => c.survey_tier === 'UNSURVEYED');
+    const summaryText = allUnsurveyed
+      ? `No active EA road flood warnings (${routeCount} routes — surveys pending)`
+      : `All ${routeCount} Monitored Corridors Passable`;
     banner.innerHTML = `
-      <a href="roads.html" class="road-banner-inner" id="road-banner-link">
-        <span class="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> All ${routeCount} Monitored Corridors Passable</span>
+      <a href="${roadsHref}" class="road-banner-inner" id="road-banner-link">
+        <span class="road-banner-text">🚗 <strong>Roads &amp; Access:</strong> ${summaryText}</span>
         <span class="road-banner-action">View Roads Status ↗</span>
       </a>
     `;
@@ -670,7 +689,7 @@ export function updateRoadStatusSummaryBanner(roadData) {
     const warningClass = closedCorridors.length > 0 ? 'banner-critical' : 'banner-alert';
     banner.className = `road-status-banner ${warningClass}`;
     banner.innerHTML = `
-      <a href="roads.html" class="road-banner-inner" id="road-banner-link">
+      <a href="${roadsHref}" class="road-banner-inner" id="road-banner-link">
         <span class="road-banner-text">⚠️ <strong>Road Warning:</strong> ${affectedCount} Corridor${affectedCount > 1 ? 's' : ''} Affected (${escapeHTML(leadName)} ${leadStatus})</span>
         <span class="road-banner-action">View Roads Dashboard ↗</span>
       </a>
@@ -710,11 +729,15 @@ async function fetchAllTelemetryFromDB(range = currentActiveRange, customRange =
       ? statusEndpoint
       : buildHistoryQueryUrl({ format: 'json', range, customRange });
     const res = await fetch(endpoint);
+    if (!res.ok) return null;
     const data = await res.json();
     if (data?.archive_bounds && timeRangeController) {
       timeRangeController.updateArchiveBounds(data.archive_bounds);
     }
-    if (data.measures && Object.keys(data.measures).length > 0) {
+    if (range === '24h' && data && data.status === 'ok') {
+      return data;
+    }
+    if (data?.measures && Object.keys(data.measures).length > 0) {
       return data;
     }
   } catch (err) {
@@ -1390,7 +1413,7 @@ export function renderEventsTimeline(eventsOrPayload = [], payloadArg = null) {
       listParts.push(`
         <div class="events-timeline-empty">
           <span>No monitored threshold crossings or EA flood warning changes in the ${escapeHTML(windowText)}.</span>
-          <span class="events-timeline-empty-sub">Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).${earlierHint}</span>
+          <span class="events-timeline-empty-sub">${activeCatchmentId === 'brue_sheppey' ? 'Monitored River Brue & River Sheppey gauges and EA road-warning corridors only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).' : 'Monitored Somerset roads, spillways, moors, and gauges only (excludes surface water ponding, unmonitored routes, and Met Office weather warnings).'} ${earlierHint}</span>
           ${quickBtnHtml}
         </div>
       `);
@@ -1541,10 +1564,41 @@ export async function refreshLiveDashboard() {
       latestWeatherWarningsData,
       { getLatestWarnings: () => latestWeatherWarningsData }
     );
-    const effectiveRainfallData = fetchedRainfall || latestRainfallData;
-    const fallbackSaturation = dbData?.catchment_saturation || statusFallbackData?.catchment_saturation || null;
+    const rawRainfallData = fetchedRainfall || latestRainfallData;
+    let effectiveRainfallData = rawRainfallData;
+    let effectiveForecastData = latestForecastData;
+    const isNonSomerset = activeCatchmentId && activeCatchmentId !== 'somerset';
+    if (isNonSomerset && rawRainfallData) {
+      const zoneSummary = rawRainfallData.catchments?.[activeCatchmentId] || null;
+      const scopedStations = Array.isArray(rawRainfallData.stations)
+        ? rawRainfallData.stations.filter(s => s && s.catchment === activeCatchmentId)
+        : [];
+      effectiveRainfallData = {
+        ...rawRainfallData,
+        rainfall_summary: dbData?.rainfall_summary || (zoneSummary ? {
+          period: rawRainfallData.period || '24h',
+          basin_1h_mean_mm: zoneSummary.mean_1h_mm,
+          basin_6h_mean_mm: zoneSummary.mean_6h_mm,
+          basin_24h_mean_mm: zoneSummary.mean_24h_mm,
+          basin_48h_mean_mm: zoneSummary.mean_48h_mm,
+          upland_peak_station: zoneSummary.peak_station,
+          upland_peak_station_id: zoneSummary.peak_station_id,
+          upland_peak_24h_mm: zoneSummary.peak_24h_mm,
+          upland_peak_1h_mm: zoneSummary.peak_1h_mm,
+          rate_category: zoneSummary.rate_category
+        } : null),
+        catchments: zoneSummary ? { [activeCatchmentId]: zoneSummary } : {},
+        stations: scopedStations,
+        catchment_saturation: null,
+        radar: null
+      };
+      effectiveForecastData = null;
+    }
+    const fallbackSaturation = isNonSomerset
+      ? null
+      : (dbData?.catchment_saturation || statusFallbackData?.catchment_saturation || null);
     updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation);
-    updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation, latestForecastData, {
+    updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation, effectiveForecastData, {
       eaActiveCount: dbData?.ea_warnings?.active_count || 0,
       eaWarnings: latestActiveEAWarnings,
       activeEvents: Array.isArray(dbData?.active_events) ? dbData.active_events : [],
@@ -1953,7 +2007,9 @@ export async function refreshLiveDashboard() {
   updateRoadStatusSummaryBanner(roadData);
 
   // Official EA Flood Warnings Header Banner & Per-Card Briefing Badges [Issue #55]
-  updateEAWarningSummaryBanner(dbData?.ea_warnings);
+  updateEAWarningSummaryBanner(dbData?.ea_warnings, {
+    catchmentName: activeCatchmentId === 'somerset' ? 'Somerset Catchment' : (hydroConfig?.name || 'Catchment')
+  });
   if ((dbData?.ea_warnings?.active_count || 0) <= 0) {
     latestActiveEAWarnings = [];
   } else {
@@ -3782,7 +3838,13 @@ export function updateRainfallSummaryBanner(
   const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
   const sponge = formatOverviewSpongeMeta(sat);
   const spongeCue = sponge ? ` ${sponge.pillHtml}` : '';
-  const mainHref = '/rainfall.html';
+  const mainHref = (activeCatchmentId && activeCatchmentId !== 'somerset')
+    ? `/rainfall.html?catchment=${encodeURIComponent(activeCatchmentId)}`
+    : '/rainfall.html';
+  const actionLink = document.getElementById('rainfall-banner-link');
+  if (actionLink) {
+    actionLink.setAttribute('href', mainHref);
+  }
   const mainContent = meta.isAllStale
     ? `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> Awaiting Live TBR${radarCue}${forecastCue}`
     : `${escapeHTML(meta.icon)} <strong>Catchment Rainfall:</strong> ${escapeHTML(meta.headerSuffix)} • ${meta.basin1h.toFixed(1)}mm (1h) | ${meta.basin24h.toFixed(1)}mm (24h)${radarCue}${forecastCue}`;

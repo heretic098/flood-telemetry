@@ -72,7 +72,7 @@ const EA_STATION_CALIBRATIONS = {
   '52206': { name: 'Clyse Hole (Glastonbury, River Brue)', datum: 7.710, minOnRecord: 7.710, typLow: 7.852, typHigh: 8.710, maxOnRecord: 8.907 },
   '52226': { name: 'Shepton Mallet Garston St (River Sheppey)', datum: 124.338, minOnRecord: 124.338, typLow: 124.338, typHigh: 124.740, maxOnRecord: 125.940 },
   E4660: { name: 'Shepton Mallet Lower Lane (River Sheppey)', datum: 120.388, minOnRecord: 120.391, typLow: 120.408, typHigh: 120.890, maxOnRecord: 122.290 },
-  '52212': { name: 'Fenny Castle (River Sheppey)', datum: null, unit: 'mASD', minOnRecord: 0.00, typLow: 0.10, typHigh: 0.468, maxOnRecord: 1.171 },
+  '52212': { name: 'Fenny Castle (River Sheppey)', datum: null, unit: 'mASD', minOnRecord: 0.06, typLow: 0.085, typHigh: 0.468, maxOnRecord: 1.171 },
   '52213': { name: 'North Drain (Burtle)', datum: 0.00, minOnRecord: 1.250, typLow: 1.586, typHigh: 2.040, maxOnRecord: 3.090 },
   E10525: { name: 'Gold Corner Downstream (North Drain)', datum: 0.00, minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
   E10565: { name: 'Gold Corner Stage (North Drain)', datum: null, unit: 'm', minOnRecord: null, typLow: null, typHigh: null, maxOnRecord: null },
@@ -83,82 +83,88 @@ const EA_STATION_CALIBRATIONS = {
 // 1. Station Calibration & Scale Invariants
 // ---------------------------------------------------------------------------
 
-test('HYDRO-01: Station stages in /api/topology must fall within physical Somerset geodetic bounds (-2.0m to 100.0m AOD)', async () => {
-  const res = await httpGet('/api/topology');
-  assert.equal(res.status, 200);
-  const topology = JSON.parse(res.body);
+test('HYDRO-01: Station stages in /api/topology (somerset & brue_sheppey) fall within physical geodetic bounds', async () => {
+  for (const [endpoint, maxBound] of [['/api/topology', 100.0], ['/api/topology?catchment=brue_sheppey', 200.0]]) {
+    const res = await httpGet(endpoint);
+    assert.equal(res.status, 200);
+    const topology = JSON.parse(res.body);
 
-  for (const node of topology.nodes) {
-    if (node.datum_offset_mAOD === null || node.is_relative_datum) {
-      assert.equal(node.stage_mAOD, null, `Relative-datum node ${node.id} (${node.name}) must emit stage_mAOD: null`);
-      assert.ok(typeof node.stage_local === 'number', `Relative-datum node ${node.id} must define numerical stage_local`);
+    for (const node of topology.nodes) {
+      if (node.datum_offset_mAOD === null || node.is_relative_datum) {
+        assert.equal(node.stage_mAOD, null, `Relative-datum node ${node.id} (${node.name}) must emit stage_mAOD: null`);
+        assert.ok(typeof node.stage_local === 'number', `Relative-datum node ${node.id} must define numerical stage_local`);
+        assert.ok(
+          node.stage_local >= 0.0 && node.stage_local <= 10.0,
+          `[RULE-EA-03] Relative-datum node ${node.id} (${node.name}) local stage ${node.stage_local} is outside physical local bounds`
+        );
+        continue;
+      }
+      assert.ok(typeof node.stage_mAOD === 'number', `Node ${node.id} must define numerical stage_mAOD`);
       assert.ok(
-        node.stage_local >= 0.0 && node.stage_local <= 10.0,
-        `[RULE-EA-03] Relative-datum node ${node.id} (${node.name}) local stage ${node.stage_local} is outside physical local bounds`
+        node.stage_mAOD >= -2.0 && node.stage_mAOD <= maxBound,
+        `[RULE-EA-03] Node ${node.id} (${node.name}) stage ${node.stage_mAOD}mAOD is outside physical geodetic bounds (-2.0..${maxBound}m)`
       );
-      continue;
     }
-    assert.ok(typeof node.stage_mAOD === 'number', `Node ${node.id} must define numerical stage_mAOD`);
-    assert.ok(
-      node.stage_mAOD >= -2.0 && node.stage_mAOD <= 100.0,
-      `[RULE-EA-03] Node ${node.id} (${node.name}) stage ${node.stage_mAOD}mAOD is outside physical geodetic bounds`
-    );
   }
 });
 
 test('HYDRO-02: Alert levels must strictly satisfy typicalRangeLow < alert_level <= maxOnRecord', async () => {
-  const res = await httpGet('/api/topology');
-  const topology = JSON.parse(res.body);
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+    const res = await httpGet(endpoint);
+    const topology = JSON.parse(res.body);
 
-  for (const node of topology.nodes) {
-    const cal = EA_STATION_CALIBRATIONS[node.id];
-    if (cal && cal.datum === null && node.alert_level_local !== undefined && node.alert_level_local !== null) {
-      assert.ok(
-        node.alert_level_local > cal.typLow,
-        `[RULE-ALT-01] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be > typicalRangeLow (${cal.typLow})`
-      );
-      assert.ok(
-        node.alert_level_local <= cal.maxOnRecord,
-        `[RULE-ALT-01] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be <= maxOnRecord (${cal.maxOnRecord})`
-      );
-      continue;
-    }
-    if (cal && node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
-      assert.ok(
-        node.alert_level_mAOD > cal.typLow,
-        `[RULE-ALT-01] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be > typicalRangeLow (${cal.typLow}mAOD)`
-      );
-      assert.ok(
-        node.alert_level_mAOD <= cal.maxOnRecord,
-        `[RULE-ALT-01] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be <= maxOnRecord (${cal.maxOnRecord}mAOD)`
-      );
+    for (const node of topology.nodes) {
+      const cal = EA_STATION_CALIBRATIONS[node.id];
+      if (cal && cal.datum === null && node.alert_level_local !== undefined && node.alert_level_local !== null) {
+        assert.ok(
+          node.alert_level_local > cal.typLow,
+          `[RULE-ALT-01] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be > typicalRangeLow (${cal.typLow})`
+        );
+        assert.ok(
+          node.alert_level_local <= cal.maxOnRecord,
+          `[RULE-ALT-01] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be <= maxOnRecord (${cal.maxOnRecord})`
+        );
+        continue;
+      }
+      if (cal && node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
+        assert.ok(
+          node.alert_level_mAOD > cal.typLow,
+          `[RULE-ALT-01] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be > typicalRangeLow (${cal.typLow}mAOD)`
+        );
+        assert.ok(
+          node.alert_level_mAOD <= cal.maxOnRecord,
+          `[RULE-ALT-01] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be <= maxOnRecord (${cal.maxOnRecord}mAOD)`
+        );
+      }
     }
   }
 });
 
 test('HYDRO-03: Alert levels must NEVER fall below or equal channel bed invert or minOnRecord', async () => {
-  const res = await httpGet('/api/topology');
-  const topology = JSON.parse(res.body);
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+    const res = await httpGet(endpoint);
+    const topology = JSON.parse(res.body);
 
-  for (const node of topology.nodes) {
-    const cal = EA_STATION_CALIBRATIONS[node.id];
-    if (cal && cal.datum === null && node.alert_level_local !== undefined && node.alert_level_local !== null) {
-      assert.ok(
-        node.alert_level_local > cal.minOnRecord,
-        `[RULE-ALT-02] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be > minOnRecord (${cal.minOnRecord})`
-      );
-      continue;
-    }
-    if (cal && node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
-      assert.ok(
-        node.alert_level_mAOD > cal.minOnRecord,
-        `[RULE-ALT-02] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be > minOnRecord (${cal.minOnRecord}mAOD)`
-      );
-      if (node.ground_elevation_mAOD !== undefined && node.ground_elevation_mAOD !== null) {
+    for (const node of topology.nodes) {
+      const cal = EA_STATION_CALIBRATIONS[node.id];
+      if (cal && cal.datum === null && node.alert_level_local !== undefined && node.alert_level_local !== null) {
         assert.ok(
-          node.alert_level_mAOD > node.ground_elevation_mAOD,
-          `[RULE-ALT-02] Station ${node.id} (${node.name}) alert level must exceed ground baseline (${node.ground_elevation_mAOD}mAOD)`
+          node.alert_level_local > cal.minOnRecord,
+          `[RULE-ALT-02] Relative station ${node.id} (${node.name}) local alert level (${node.alert_level_local}${cal.unit}) must be > minOnRecord (${cal.minOnRecord})`
         );
+        continue;
+      }
+      if (cal && node.alert_level_mAOD !== undefined && node.alert_level_mAOD !== null) {
+        assert.ok(
+          node.alert_level_mAOD > cal.minOnRecord,
+          `[RULE-ALT-02] Station ${node.id} (${node.name}) alert level (${node.alert_level_mAOD}mAOD) must be > minOnRecord (${cal.minOnRecord}mAOD)`
+        );
+        if (node.ground_elevation_mAOD !== undefined && node.ground_elevation_mAOD !== null) {
+          assert.ok(
+            node.alert_level_mAOD > node.ground_elevation_mAOD,
+            `[RULE-ALT-02] Station ${node.id} (${node.name}) alert level must exceed ground baseline (${node.ground_elevation_mAOD}mAOD)`
+          );
+        }
       }
     }
   }
@@ -194,35 +200,38 @@ test('HYDRO-04: Polder basins follow strict threshold progression: Ground < Lead
 // 2. Structural Taxonomy & Terminology Invariants
 // ---------------------------------------------------------------------------
 
-test('HYDRO-05: Every topology node belongs strictly to the canonical 5-class taxonomy', async () => {
-  const res = await httpGet('/api/topology');
-  const topology = JSON.parse(res.body);
-
+test('HYDRO-05: Every topology node (somerset & brue_sheppey) belongs strictly to the canonical 5-class taxonomy', async () => {
   const CANONICAL_TAXONOMY = ['spillway', 'gauge', 'clyse_gate', 'polder_basin', 'tidal_outfall'];
 
-  for (const node of topology.nodes) {
-    assert.ok(
-      CANONICAL_TAXONOMY.includes(node.node_type),
-      `[RULE-TAX-05] Node ${node.id} (${node.name}) has non-canonical node_type "${node.node_type}". Must be one of: ${CANONICAL_TAXONOMY.join(', ')}`
-    );
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+    const res = await httpGet(endpoint);
+    const topology = JSON.parse(res.body);
+    for (const node of topology.nodes) {
+      assert.ok(
+        CANONICAL_TAXONOMY.includes(node.node_type),
+        `[RULE-TAX-05] Node ${node.id} (${node.name}) has non-canonical node_type "${node.node_type}". Must be one of: ${CANONICAL_TAXONOMY.join(', ')}`
+      );
+    }
   }
 });
 
 test('HYDRO-06: Standard in-channel river gauges MUST NEVER have crest heights or overtopping status', async () => {
-  const res = await httpGet('/api/topology');
-  const topology = JSON.parse(res.body);
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+    const res = await httpGet(endpoint);
+    const topology = JSON.parse(res.body);
 
-  for (const node of topology.nodes) {
-    if (node.node_type === 'gauge') {
-      assert.equal(
-        node.crest_elevation_mAOD,
-        undefined,
-        `[RULE-TAX-01] Gauge node ${node.id} (${node.name}) must NOT define a crest_elevation_mAOD`
-      );
-      assert.ok(
-        !['OVERTOPPING', 'SUBMERGED', 'REVERSE_SPILL'].includes(node.status),
-        `[RULE-TAX-02] Gauge node ${node.id} (${node.name}) cannot have overtopping status "${node.status}". Overtopping is reserved for spillways.`
-      );
+    for (const node of topology.nodes) {
+      if (node.node_type === 'gauge') {
+        assert.equal(
+          node.crest_elevation_mAOD,
+          undefined,
+          `[RULE-TAX-01] Gauge node ${node.id} (${node.name}) must NOT define a crest_elevation_mAOD`
+        );
+        assert.ok(
+          !['OVERTOPPING', 'SUBMERGED', 'REVERSE_SPILL'].includes(node.status),
+          `[RULE-TAX-02] Gauge node ${node.id} (${node.name}) cannot have overtopping status "${node.status}". Overtopping is reserved for spillways.`
+        );
+      }
     }
   }
 });
@@ -263,54 +272,55 @@ test('HYDRO-08: Clyse gate nodes MUST define sill_elevation_mAOD and downstream 
 // 3. Downhill Hydraulic Slope Invariants (The Downhill Invariant)
 // ---------------------------------------------------------------------------
 
-test('HYDRO-09: Inland non-tidal river reaches maintain downhill hydraulic gradient in mAOD (Δh >= -0.05m)', async () => {
-  const res = await httpGet('/api/topology');
-  const topology = JSON.parse(res.body);
-  const nodeMap = new Map(topology.nodes.map(n => [n.id, n]));
+test('HYDRO-09: Inland non-tidal river reaches (somerset & brue_sheppey) maintain downhill hydraulic gradient in mAOD (Δh >= -0.05m)', async () => {
+  for (const endpoint of ['/api/topology', '/api/topology?catchment=brue_sheppey']) {
+    const res = await httpGet(endpoint);
+    const topology = JSON.parse(res.body);
+    const nodeMap = new Map(topology.nodes.map(n => [n.id, n]));
 
-  for (const edge of topology.edges) {
-    // Only check open river channel edges that are not tidal, diversion, or polder storage
-    if (edge.type === 'main_river') {
-      const upstream = nodeMap.get(edge.from);
-      const downstream = nodeMap.get(edge.to);
+    for (const edge of topology.edges) {
+      if (edge.type === 'main_river') {
+        const upstream = nodeMap.get(edge.from);
+        const downstream = nodeMap.get(edge.to);
 
-      // Skip tidal reaches (e.g. West Quay Bridgwater 52124) subject to macro-tidal reverse slope during high tide
-      if (downstream && (downstream.id === '52124' || downstream.node_type === 'tidal_outfall')) {
-        continue;
-      }
-
-      if (upstream && downstream && typeof upstream.stage_mAOD === 'number' && typeof downstream.stage_mAOD === 'number') {
-        const deltaH = Number((upstream.stage_mAOD - downstream.stage_mAOD).toFixed(3));
-        if (edge.penning_drawdown_exempt) {
-          assert.ok(
-            deltaH >= -1.00,
-            `[RULE-SLP-02] Penning-drawdown reach ${edge.from} -> ${edge.to} exceeded bounded Oath Lock drawdown tolerance (-1.00m): Δh = ${deltaH.toFixed(2)}m`
-          );
+        if (downstream && (downstream.id === '52124' || downstream.node_type === 'tidal_outfall')) {
           continue;
         }
-        assert.ok(
-          deltaH >= -0.05,
-          `[RULE-SLP-02] Negative hydraulic slope detected along edge ${edge.from} (${upstream.name}) -> ${edge.to} (${downstream.name}): Δh = ${deltaH.toFixed(2)}m (upstream=${upstream.stage_mAOD}mAOD, downstream=${downstream.stage_mAOD}mAOD)`
-        );
+
+        if (upstream && downstream && typeof upstream.stage_mAOD === 'number' && typeof downstream.stage_mAOD === 'number') {
+          const deltaH = Number((upstream.stage_mAOD - downstream.stage_mAOD).toFixed(3));
+          if (edge.penning_drawdown_exempt) {
+            assert.ok(
+              deltaH >= -1.00,
+              `[RULE-SLP-02] Penning-drawdown reach ${edge.from} -> ${edge.to} exceeded bounded Oath Lock drawdown tolerance (-1.00m): Δh = ${deltaH.toFixed(2)}m`
+            );
+            continue;
+          }
+          assert.ok(
+            deltaH >= -0.05,
+            `[RULE-SLP-02] Negative hydraulic slope detected along edge ${edge.from} (${upstream.name}) -> ${edge.to} (${downstream.name}): Δh = ${deltaH.toFixed(2)}m (upstream=${upstream.stage_mAOD}mAOD, downstream=${downstream.stage_mAOD}mAOD)`
+          );
+        }
       }
     }
-  }
 
-  // Explicit downhill mAOD monotonicity check across calibrated #90 feeder reaches
-  const CALIBRATED_FEEDER_REACHES = [
-    ['52115', '52114'], // Donyatt -> Ashford Mill (River Isle)
-    ['52114', '52153'], // Ashford Mill -> Midelney (River Isle)
-    ['52112', '52120'], // Ilchester -> Huish Episcopi (River Yeo)
-    ['52121', '52112'], // Sherborne Lake -> Ilchester (River Yeo via Pen Mill reach)
-    ['52130', '52112']  // Chetnole (Wriggle) -> Ilchester (Yeo via Pen Mill reach)
-  ];
-  for (const [fromId, toId] of CALIBRATED_FEEDER_REACHES) {
-    const up = nodeMap.get(fromId);
-    const down = nodeMap.get(toId);
-    assert.ok(up && down, `Calibrated feeder nodes ${fromId} -> ${toId} must exist`);
-    assert.ok(typeof up.stage_mAOD === 'number' && typeof down.stage_mAOD === 'number', `Calibrated feeder nodes ${fromId} -> ${toId} must have numeric mAOD`);
-    const drop = Number((up.stage_mAOD - down.stage_mAOD).toFixed(3));
-    assert.ok(drop >= -0.05, `[RULE-SLP-02] Calibrated feeder reach ${fromId} -> ${toId} must flow downhill in mAOD (Δh=${drop.toFixed(2)}m)`);
+    if (endpoint === '/api/topology') {
+      const CALIBRATED_FEEDER_REACHES = [
+        ['52115', '52114'],
+        ['52114', '52153'],
+        ['52112', '52120'],
+        ['52121', '52112'],
+        ['52130', '52112']
+      ];
+      for (const [fromId, toId] of CALIBRATED_FEEDER_REACHES) {
+        const up = nodeMap.get(fromId);
+        const down = nodeMap.get(toId);
+        assert.ok(up && down, `Calibrated feeder nodes ${fromId} -> ${toId} must exist`);
+        assert.ok(typeof up.stage_mAOD === 'number' && typeof down.stage_mAOD === 'number', `Calibrated feeder nodes ${fromId} -> ${toId} must have numeric mAOD`);
+        const drop = Number((up.stage_mAOD - down.stage_mAOD).toFixed(3));
+        assert.ok(drop >= -0.05, `[RULE-SLP-02] Calibrated feeder reach ${fromId} -> ${toId} must flow downhill in mAOD (Δh=${drop.toFixed(2)}m)`);
+      }
+    }
   }
 });
 
@@ -509,8 +519,12 @@ test('HYDRO-14: All 40 registered stations define structured 4-tier threshold pr
     }
   }
 
-  // Check /api/topology nodes reflect provenance
-  for (const node of topology.nodes) {
+  // Check /api/topology nodes reflect provenance across both catchments
+  const brueTopoRes = await httpGet('/api/topology?catchment=brue_sheppey');
+  assert.equal(brueTopoRes.status, 200);
+  const brueTopology = JSON.parse(brueTopoRes.body);
+  assert.equal(brueTopology.nodes.length, 11);
+  for (const node of [...topology.nodes, ...brueTopology.nodes]) {
     assert.ok(node.provenance, `Topology node ${node.id} must deliver provenance metadata`);
     assert.ok(node.provenance.alert, `Topology node ${node.id} must deliver alert provenance metadata`);
   }
