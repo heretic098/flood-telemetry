@@ -581,10 +581,9 @@ export function renderComparisonTrayHtml({
   const laneRawData = pinnedStationIds.map((stId, idx) => {
     const node = nodes.find(n => n.id === stId) || null;
     const reg = STATION_REGISTRY[stId] || {};
-    const measureKey = Object.keys(historyMeasures).find(k => k.startsWith(`${stId}-`))
-      || Object.keys(statusMeasures).find(k => k.startsWith(`${stId}-`))
-      || reg.measure_id
-      || `${stId}-level-stage-i-15_min-mAOD`;
+    const measureKey = (isCustomRange || isReplay)
+      ? (findMeasureKey(historyMeasures, stId, reg) || reg.measure_id || `${stId}-level-stage-i-15_min-mAOD`)
+      : (findMeasureKey(historyMeasures, stId, reg) || findMeasureKey(statusMeasures, stId, reg) || reg.measure_id || `${stId}-level-stage-i-15_min-mAOD`);
     const rawReadings = (isCustomRange || isReplay)
       ? (historyMeasures[measureKey] || [])
       : (historyMeasures[measureKey] || statusMeasures[measureKey] || []);
@@ -700,7 +699,7 @@ export function renderComparisonTrayHtml({
         </div>
       `;
     }
-    if (rainLane.allStale) {
+    if (rainLane.allStale || rainLane.bars.length === 0) {
       return `
         <div class="comparison-lane comparison-lane-rain is-degraded" data-lane-kind="rain">
           <div class="comparison-lane-meta">
@@ -804,7 +803,7 @@ export function renderComparisonTrayHtml({
       `;
     }
 
-    const { points, min, max, latest, peakVal, peakMs, isSparklineFlat } = lane.series;
+    const { points, min, max, latest, peakVal, peakMs, isSparklineFlat, isPeakExcludedFlatline } = lane.series;
     const effectiveEndIso = snapshotEndIso(historyData, statusData);
     const isScopedSpillway = lane.node?.node_type === 'spillway' && SPILLWAY_CREST_SCOPED_IDS.has(lane.stationId);
     const crestHeight = isScopedSpillway
@@ -836,14 +835,17 @@ export function renderComparisonTrayHtml({
     const pathD = buildSvgPath(projected);
     const { isFlatStage } = checkFlatStage(min, max, max - min);
     const useFlat = isSparklineFlat || isFlatStage;
+    const unitSuffix = lane.isUncalibratedRel ? ` ${lane.unit}` : 'm';
 
     // Semantic stroke color (spillways adapt dynamically; tidal outfalls use estuarine blue #0284c7)
     let strokeColor = '#10b981';
     let laneStatusClass = '';
     let crestLineSvg = '';
     let rightReadoutText = useFlat
-      ? `Steady ${latest.toFixed(2)}${lane.isUncalibratedRel ? ` ${lane.unit}` : 'm'}`
-      : `Peak ${peakVal.toFixed(2)}${lane.isUncalibratedRel ? ` ${lane.unit}` : 'm'} @ ${formatShortClockUtc(peakMs)}`;
+      ? `Steady ${latest.toFixed(2)}${unitSuffix}`
+      : (isPeakExcludedFlatline
+        ? `Steady ~${latest.toFixed(2)}${unitSuffix}`
+        : `Peak ${peakVal.toFixed(2)}${unitSuffix} @ ${formatShortClockUtc(peakMs)}`);
     let rightReadoutBg = 'rgba(15, 23, 42, 0.94)';
     let rightReadoutBorder = 'rgba(56, 189, 248, 0.35)';
     let rightReadoutColor = '#f8fafc';
@@ -871,8 +873,8 @@ export function renderComparisonTrayHtml({
         rightReadoutBorder = '#f59e0b';
         rightReadoutColor = '#fde68a';
       } else {
-        rightReadoutText = useFlat
-          ? `Steady ${latest.toFixed(2)}m (Crest ${crestHeight.toFixed(2)}m)`
+        rightReadoutText = (useFlat || isPeakExcludedFlatline)
+          ? `Steady ${useFlat ? '' : '~'}${latest.toFixed(2)}m (Crest ${crestHeight.toFixed(2)}m)`
           : `Crest ${crestHeight.toFixed(2)}m (${(crestHeight - latest).toFixed(2)}m below)`;
       }
 
@@ -1005,6 +1007,16 @@ export function renderComparisonTrayHtml({
       ${bodyContentHtml}
     </div>
   `;
+}
+
+function findMeasureKey(measuresObj, stId, reg) {
+  if (!measuresObj || typeof measuresObj !== 'object') return null;
+  if (reg?.measure_id && Array.isArray(measuresObj[reg.measure_id])) return reg.measure_id;
+  if (Array.isArray(reg?.alt_measure_ids)) {
+    const alt = reg.alt_measure_ids.find(id => Array.isArray(measuresObj[id]));
+    if (alt) return alt;
+  }
+  return Object.keys(measuresObj).find(k => k.startsWith(`${stId}-`)) || null;
 }
 
 function snapshotEndIso(historyData, statusData) {

@@ -336,4 +336,32 @@ test('Issue #109: Comparison Tray enforces REL strictly on 52113/52117, spillway
   });
   assert.ok(beerHtml.includes('data-station-id="52157"') && beerHtml.includes('data-crest=""'));
   assert.ok(typeof formatObservedPeakSummaryHtml === 'function');
+
+  // 7. Gate 5 Amendments: steady pill never shows Peak @ HH:MM when excluded as steady;
+  // primary reg.measure_id beats legacy inactive measures; empty rain bars show unavailability
+  const steadyCheckHtml = renderComparisonTrayHtml({
+    pinnedStationIds: ['52108', '52109'],
+    rainLaneEnabled: true,
+    activeRange: '24h',
+    topologyData,
+    historyData: {
+      measures: {
+        '52108-level-stage-i-15_min-m': mkSeries([0.05, 0.05]), // legacy -m should lose to primary -mASD
+        '52108-level-stage-i-15_min-mASD': mkSeries([0.33, 0.34, 0.345]), // +75.69 -> 76.02..76.035 (<0.02m steady!)
+        '52109-level-stage-i-15_min-mASD': mkSeries([0.32, 0.32, 0.325])
+      }
+    },
+    rainfallData: {
+      catchments: { tone_upland: { id: 'tone_upland', station_count: 6, active_station_count: 2, all_stale: false } },
+      stations: [{ id: '52100', catchment: 'tone_upland', is_stale: false, valid_reading_count: 2, series_15min: [] }]
+    }
+  });
+  const steadyLane52108 = steadyCheckHtml.match(/data-station-id="52108"[\s\S]*?(?=<div class="comparison-lane[ "]|$)/)?.[0] || '';
+  assert.ok(steadyLane52108.includes('76.02–76.04 mAOD') || steadyLane52108.includes('76.02–76.03 mAOD'), 'Primary mASD measure must win over legacy -m');
+  assert.ok(steadyLane52108.includes('Steady ~'), 'Excluded steady lane must show Steady ~ instead of Peak @ HH:MM');
+  assert.ok(!steadyLane52108.includes('Peak '), 'Excluded steady lane must not render Peak @ HH:MM');
+  assert.ok(steadyCheckHtml.includes('Rainfall unavailable (missing data is not shown as 0.0 mm).'), 'Empty bars array must show unavailable instead of Dry in window');
+  assert.equal(coordsCfg.nodes['52117']?.labelPos, 'left', '52117 Pen Mill must place label left into open canvas');
+  assert.ok(topologyJs.includes('computeInitialMobileViewBox'), 'Mobile <768px must zoom initial viewBox onto core corridor');
+  assert.ok(topologyJs.includes('liveSnapshotFetchSeq'), 'fetchLiveTopologySnapshot must guard all 5 fetches with seq + AbortController');
 });

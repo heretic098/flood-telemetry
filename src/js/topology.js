@@ -141,7 +141,8 @@ let currentActiveRange = '24h';
 let currentCustomRange = null;
 let timeRangeController = null;
 let lastSuccessfulSyncTime = null;
-let rainfallFetchAbortController = null;
+let liveSnapshotAbortController = null;
+let liveSnapshotFetchSeq = 0;
 
 // Issue #109: Multi-Gauge Wave-Travel Comparison Tray & Catchment Rainfall Card State
 let pinnedCompareIds = ['52108', '52109', '52111', '52162', '52118'];
@@ -666,6 +667,11 @@ async function initTopology() {
   setupKeyboardNavigation();
   setupReplayControls();
 
+  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    currentViewBox = computeInitialMobileViewBox(activeAreaFilter, selectedNodeId);
+    applyViewBox();
+  }
+
   const btnCompare = document.getElementById('btn-inspector-compare');
   if (btnCompare && !btnCompare.dataset.bound) {
     btnCompare.dataset.bound = 'true';
@@ -780,6 +786,29 @@ export function setupAreaFocusListeners() {
       syncUrlState();
     });
   });
+}
+
+function computeInitialMobileViewBox(areaKey, nodeId) {
+  const mobileW = 660;
+  const mobileH = 400;
+  let focusX = 415;
+  let focusY = 298;
+
+  if (areaKey && AREA_MAPPINGS[areaKey]?.primaryNodeId && NODE_COORDINATES[AREA_MAPPINGS[areaKey].primaryNodeId]) {
+    const c = NODE_COORDINATES[AREA_MAPPINGS[areaKey].primaryNodeId];
+    focusX = c.x;
+    focusY = c.y;
+  } else if (nodeId && NODE_COORDINATES[nodeId]) {
+    const c = NODE_COORDINATES[nodeId];
+    focusX = c.x;
+    focusY = c.y;
+  }
+
+  const maxX = Math.max(0, DEFAULT_VIEWBOX.w - mobileW);
+  const maxY = Math.max(0, DEFAULT_VIEWBOX.h - mobileH);
+  const x = Math.round(Math.max(0, Math.min(maxX, focusX - mobileW / 2)));
+  const y = Math.round(Math.max(0, Math.min(maxY, focusY - mobileH * 0.42)));
+  return { x, y, w: mobileW, h: mobileH };
 }
 
 function updateMobileControlsSummary() {
@@ -1296,25 +1325,31 @@ export function getTopologySnapshot() {
  * @returns {Promise<TopologySnapshot>}
  */
 export async function fetchLiveTopologySnapshot() {
-  if (rainfallFetchAbortController) {
-    rainfallFetchAbortController.abort();
+  if (liveSnapshotAbortController) {
+    liveSnapshotAbortController.abort();
   }
-  rainfallFetchAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const rainSignal = rainfallFetchAbortController?.signal;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  liveSnapshotAbortController = controller;
+  const seq = ++liveSnapshotFetchSeq;
+  const fetchOpts = controller?.signal ? { signal: controller.signal } : undefined;
 
   const historyUrl = currentActiveRange === 'custom' && currentCustomRange?.fromIso && currentCustomRange?.toIso
     ? buildHistoryQueryUrl({ format: 'json', range: 'custom', customRange: currentCustomRange })
     : buildHistoryQueryUrl({ format: 'json', range: currentActiveRange });
   const rainfallPromise = (currentActiveRange === '7d' || currentActiveRange === '30d' || currentActiveRange === '90d')
-    ? fetch(`/api/rainfall?period=${encodeURIComponent(currentActiveRange)}`, rainSignal ? { signal: rainSignal } : undefined)
-    : (rainSignal ? fetch('/api/rainfall', { signal: rainSignal }) : fetch('/api/rainfall'));
+    ? fetch(`/api/rainfall?period=${encodeURIComponent(currentActiveRange)}`, fetchOpts)
+    : (fetchOpts ? fetch('/api/rainfall', fetchOpts) : fetch('/api/rainfall'));
   const results = await Promise.allSettled([
-    fetch('/api/topology'),
-    fetch('/api/status'),
-    fetch(historyUrl),
-    fetch('/api/events?limit=30'),
+    fetch('/api/topology', fetchOpts),
+    fetch('/api/status', fetchOpts),
+    fetch(historyUrl, fetchOpts),
+    fetch('/api/events?limit=30', fetchOpts),
     rainfallPromise
   ]);
+
+  if (seq !== liveSnapshotFetchSeq || controller?.signal?.aborted) {
+    return null;
+  }
 
   let nextTopology = topologyData;
   let nextStatus = statusData;
@@ -1436,13 +1471,15 @@ export function renderTopologyState(snapshot, options = {}) {
 export async function loadTopologyData(isSilentRefresh = false) {
   void isSilentRefresh;
   if (replayActive) return;
+  const startSeq = liveSnapshotFetchSeq + 1;
   try {
     const snapshot = await fetchLiveTopologySnapshot();
-    if (replayActive) return;
+    if (replayActive || !snapshot || startSeq !== liveSnapshotFetchSeq) return;
     renderTopologyState(snapshot);
   } catch (err) {
+    if (err?.name === 'AbortError') return;
     console.error('[Topology Error] Failed to fetch data:', err);
-    if (replayActive) return;
+    if (replayActive || startSeq !== liveSnapshotFetchSeq) return;
     renderTopologyState(getTopologySnapshot(), { inspectSelected: false });
   }
 }
@@ -1624,8 +1661,8 @@ function renderSVGNetwork() {
       </g>
       <!-- Muchelney Island Village -->
       <g class="geographic-anchor">
-        <text x="795" y="580" fill="#94a3b8" font-size="9.5" font-weight="700" letter-spacing="0.05em">📍 MUCHELNEY</text>
-        <text x="795" y="591" fill="#64748b" font-size="7.5" font-weight="500">Spine Road Access Island</text>
+        <text x="730" y="602" fill="#94a3b8" font-size="9.5" font-weight="700" letter-spacing="0.05em">📍 MUCHELNEY</text>
+        <text x="730" y="613" fill="#64748b" font-size="7.5" font-weight="500">Spine Road Access Island</text>
       </g>
     </g>
 
@@ -1855,7 +1892,7 @@ function renderSVGNetwork() {
     { x: 510, y: 253, w: 145, h: 26 },
     { x: 150, y: 484, w: 96, h: 26 },
     { x: 695, y: 394, w: 98, h: 26 },
-    { x: 795, y: 569, w: 100, h: 26 },
+    { x: 730, y: 591, w: 100, h: 26 },
     { x: 235, y: 439, w: 126, h: 26 },
     // Polder basin title & subtext headers
     { x: 375, y: 396, w: 206, h: 28 },
@@ -2008,9 +2045,9 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
   const preferred = coord.labelPos || 'bottom';
   const labelParts = formatNodeLabelLines(node.name);
   const isUncalibratedRel = node.datum_offset_mAOD === null || node.is_relative_datum === true;
-  const maxLen = Math.max(labelParts.line1.length, labelParts.line2.length, isUncalibratedRel ? 18 : 0);
+  const maxLen = Math.max(labelParts.line1.length, labelParts.line2.length, isUncalibratedRel ? 22 : 0);
   const estWidth = Math.max(50, maxLen * 7.0);
-  const estHeight = (labelParts.line2 ? 38 : 26) + (isUncalibratedRel ? 15 : 0);
+  const estHeight = (labelParts.line2 ? 38 : 26) + (isUncalibratedRel ? 20 : 0);
 
   const candidatePositions = [preferred, 'top', 'bottom', 'right', 'left'].filter((v, i, a) => a.indexOf(v) === i);
 

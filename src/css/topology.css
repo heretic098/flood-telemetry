@@ -342,6 +342,12 @@ svg#topology-svg {
   cursor: grab;
 }
 
+@media (max-width: 767px) {
+  svg#topology-svg {
+    min-height: 300px;
+  }
+}
+
 svg#topology-svg.panning {
   cursor: grabbing;
 }
