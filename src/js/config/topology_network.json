@@ -960,5 +960,31 @@
         }
       }
     }
+  ],
+  "corridor_presets": [
+    {
+      "id": "tone_corridor",
+      "label": "Tone Corridor",
+      "short_label": "Tone",
+      "catchment": "tone",
+      "stations": ["52108", "52109", "52111", "52162", "52118"],
+      "rainfall_zone": "tone_upland"
+    },
+    {
+      "id": "parrett_corridor",
+      "label": "Parrett Corridor",
+      "short_label": "Parrett",
+      "catchment": "parrett",
+      "stations": ["52116", "52119", "52233", "52125", "52158"],
+      "rainfall_zone": "parrett_upland"
+    },
+    {
+      "id": "sowy_ksd",
+      "label": "Sowy / KSD",
+      "short_label": "Sowy / KSD",
+      "catchment": "sowy_ksd",
+      "stations": ["52233", "52234", "52157", "E9531", "E9094"],
+      "rainfall_zone": "moors_lowland"
+    }
   ]
 }

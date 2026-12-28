@@ -500,6 +500,7 @@ export const FREEZING_RISK_TEMP_C = 1.0;
  * is tagged with STALE_BATCH.
  */
 export const DEFAULT_RAINGAUGE_STALE_MINUTES = 180;
+export const DEFAULT_RADAR_STALE_MINUTES = 45;
 
 /**
  * Canonical period and adaptive hyetograph bucketing configurations for `/api/rainfall`.

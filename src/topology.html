@@ -76,7 +76,15 @@
   </header>
 
   <main class="topology-page-container" role="main" aria-label="River Network Topology Interactive Map">
-    <section class="topology-controls-bar" aria-label="Catchment Filter & Status Legend Controls">
+    <button type="button"
+            id="btn-toggle-topology-controls"
+            class="topology-controls-toggle-btn"
+            aria-expanded="false"
+            aria-controls="topology-controls-panel">
+      <span>Filters &amp; Legend (<span id="topology-controls-active-label">All Catchments</span>)</span>
+      <span class="topology-controls-chevron" aria-hidden="true">▾</span>
+    </button>
+    <section class="topology-controls-bar" id="topology-controls-panel" aria-label="Catchment Filter & Status Legend Controls">
       <div class="filter-group">
         <label for="catchment-filter" class="filter-label">Catchment View:</label>
         <div class="filter-buttons" role="toolbar" aria-label="Catchment Filter Buttons">
@@ -190,33 +198,40 @@
     </section>
 
     <div class="topology-main-content">
-      <!-- Interactive SVG Network Container -->
-      <section class="topology-canvas-container" aria-label="Interactive Hydrological Flow Canvas">
-        <div class="canvas-header-info">
-          <h2>Somerset Levels Hydrological Topology</h2>
-          <span class="canvas-subtext">Click or tap any node to inspect real-time telemetry, stage elevations (<span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="mAOD">mAOD <span class="jargon-help-icon" aria-hidden="true">?</span></span>), engineered crests, and 24h hydrographs.</span>
-        </div>
-        <div class="svg-wrapper" id="svg-wrapper">
-          <div class="zoom-controls-overlay" aria-label="Map Zoom and Pan Controls" role="toolbar">
-            <button class="zoom-btn" id="btn-zoom-in" title="Zoom In (+20%)" aria-label="Zoom In">🔍+</button>
-            <button class="zoom-btn" id="btn-zoom-out" title="Zoom Out (-20%)" aria-label="Zoom Out">🔍-</button>
-            <button class="zoom-btn" id="btn-zoom-reset" title="Reset View (100%)" aria-label="Reset View">↺ Reset</button>
-            <span class="zoom-level-indicator" id="zoom-level-display">100%</span>
+      <div class="topology-left-column">
+        <!-- Interactive SVG Network Container -->
+        <section class="topology-canvas-container" aria-label="Interactive Hydrological Flow Canvas">
+          <div class="canvas-header-info">
+            <div class="canvas-header-title-block">
+              <h2>Somerset Levels Hydrological Topology</h2>
+              <span class="canvas-subtext">Tap or click a node to inspect readings (<span class="jargon-term" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-term="mAOD">mAOD <span class="jargon-help-icon" aria-hidden="true">?</span></span>). Use <strong>+ Compare</strong> (or <strong>Shift+Click</strong>) to compare 2–5 gauges below.</span>
+            </div>
+            <div class="zoom-controls-overlay" aria-label="Map Zoom and Pan Controls" role="toolbar">
+              <button class="zoom-btn" id="btn-zoom-in" title="Zoom In (+20%)" aria-label="Zoom In">+</button>
+              <button class="zoom-btn" id="btn-zoom-out" title="Zoom Out (-20%)" aria-label="Zoom Out">-</button>
+              <button class="zoom-btn" id="btn-zoom-reset" title="Reset View (100%)" aria-label="Reset View">↺ Reset</button>
+              <span class="zoom-level-indicator" id="zoom-level-display">100%</span>
+            </div>
           </div>
-          <svg id="topology-svg" viewBox="0 0 1160 680" preserveAspectRatio="xMidYMid meet" role="region" aria-label="Somerset Levels Hydrological River Network Topology Schematic">
-            <title>Somerset Levels River Network Topology</title>
-            <desc>Interactive topology map rendering River Tone, River Parrett, Sowy Relief Channel, Curry Moor, Northmoor, and Dunball Sea Outfall.</desc>
-            <!-- SVG content rendered dynamically by topology.js -->
-          </svg>
-        </div>
-      </section>
+          <div class="svg-wrapper" id="svg-wrapper">
+            <svg id="topology-svg" viewBox="0 0 1160 680" preserveAspectRatio="xMidYMid meet" role="region" aria-label="Somerset Levels Hydrological River Network Topology Schematic">
+              <title>Somerset Levels River Network Topology</title>
+              <desc>Interactive topology map rendering River Tone, River Parrett, Sowy Relief Channel, Curry Moor, Northmoor, and Dunball Sea Outfall.</desc>
+              <!-- SVG content rendered dynamically by topology.js -->
+            </svg>
+          </div>
+        </section>
+
+        <!-- Multi-Gauge Wave-Travel Comparison Tray (Issue #109) -->
+        <section id="comparison-tray" class="comparison-tray" aria-label="Wave Travel and Gauge Comparison"></section>
+      </div>
 
       <!-- Side-by-Side Node Inspector Drawer -->
       <aside class="node-inspector-drawer" id="node-inspector-drawer" aria-label="Node Telemetry Inspector" aria-live="polite">
         <div class="inspector-placeholder" id="inspector-placeholder">
           <span class="placeholder-icon">📍</span>
           <h3>No Node Selected</h3>
-          <p>Select any station node on the map to inspect live stage telemetry, engineered crest clearance, and historical trend hydrographs.</p>
+          <p>Tap or click any station node on the map to inspect live stage telemetry, engineered crest clearance, and historical trend hydrographs.</p>
         </div>
 
         <div class="inspector-content hidden" id="inspector-content">
@@ -226,8 +241,9 @@
               <h3 class="node-title" id="node-title">Station Title</h3>
               <span class="node-subtitle" id="node-subtitle">River Corridor</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <div class="inspector-header-actions">
               <div class="status-pill status-secure" id="node-status-pill">🟢 SECURE</div>
+              <button type="button" class="inspector-compare-btn" id="btn-inspector-compare" aria-pressed="false" title="Pin or unpin this gauge in the Wave Travel Comparison tray below">+ Compare</button>
               <button type="button" class="inspector-close-btn" id="btn-inspector-close" title="Close Inspector" aria-label="Close node inspector drawer">✕</button>
             </div>
           </div>
@@ -243,6 +259,9 @@
               <span class="clearance-pill" id="node-clearance-pill">+0.17m over crest</span>
             </div>
           </div>
+
+          <!-- Contributing Catchment Rainfall Card (Issue #109 — suppressed in replay mode) -->
+          <div id="node-catchment-rainfall-card" class="node-catchment-rainfall-card hidden" aria-label="Contributing Catchment Rainfall"></div>
 
           <div class="inspector-track-section" id="node-track-section">
             <div class="track-labels">

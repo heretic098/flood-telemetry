@@ -72,6 +72,13 @@ import {
   renderInspectorFooterLinksHtml,
   renderInspectorWaveTransitCard
 } from './modules/topology_inspector_renderers.js';
+import {
+  COMPARISON_MAX_GAUGES,
+  getCorridorPresets,
+  renderNodeCatchmentRainfallCardHtml,
+  renderComparisonTrayHtml,
+  bindComparisonTrayCrosshair
+} from './modules/topology_comparison_tray.js';
 
 // Re-exported for existing consumers/tests; implementation lives in the shared renderer module.
 export { renderInspectorWaveTransitCard };
@@ -134,6 +141,16 @@ let currentActiveRange = '24h';
 let currentCustomRange = null;
 let timeRangeController = null;
 let lastSuccessfulSyncTime = null;
+let rainfallFetchAbortController = null;
+
+// Issue #109: Multi-Gauge Wave-Travel Comparison Tray & Catchment Rainfall Card State
+let pinnedCompareIds = ['52108', '52109', '52111', '52162', '52118'];
+let activeComparePresetId = 'tone_corridor';
+let compareRainLaneEnabled = true;
+let compareMobileCollapsed = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
+let compareLimitNotice = '';
+let compareCrosshairTeardown = null;
+let activeRainfallCardZoneId = null;
 
 // Issue #114: Multi-Day Storm & Event Replay State
 let replayActive = false;
@@ -642,10 +659,22 @@ async function initTopology() {
   setupRainfallLayerToggle();
   setupAreaFocusListeners();
   setupLegendListeners();
+  setupMobileControlsToggle();
+  setupComparisonTrayControls();
   setupSVGDelegation();
   setupZoomPanControls();
   setupKeyboardNavigation();
   setupReplayControls();
+
+  const btnCompare = document.getElementById('btn-inspector-compare');
+  if (btnCompare && !btnCompare.dataset.bound) {
+    btnCompare.dataset.bound = 'true';
+    btnCompare.addEventListener('click', () => {
+      if (selectedNodeId) {
+        toggleComparePin(selectedNodeId);
+      }
+    });
+  }
 
   const inspectorDrawer = document.getElementById('node-inspector-drawer');
   if (inspectorDrawer && !inspectorDrawer._tmInspectorBound) {
@@ -747,9 +776,148 @@ export function setupAreaFocusListeners() {
         });
       }
 
-      inspectNode(area.primaryNodeId);
+      inspectNode(area.primaryNodeId, false, { scrollIntoView: true });
       syncUrlState();
     });
+  });
+}
+
+function updateMobileControlsSummary() {
+  const labelEl = document.getElementById('topology-controls-active-label');
+  if (!labelEl) return;
+  const activeCatchBtn = document.querySelector('.filter-btn[data-catchment].active');
+  const catchText = activeCatchBtn ? activeCatchBtn.textContent.trim() : 'All Catchments';
+  const parts = [catchText];
+  if (activeAreaFilter && AREA_MAPPINGS[activeAreaFilter]) {
+    parts.push(AREA_MAPPINGS[activeAreaFilter].name.split('(')[0].trim());
+  }
+  if (activeStatusFilter) {
+    parts.push(activeStatusFilter);
+  }
+  labelEl.innerText = parts.join(' • ');
+}
+
+function setupMobileControlsToggle() {
+  const toggleBtn = document.getElementById('btn-toggle-topology-controls');
+  const panel = document.getElementById('topology-controls-panel');
+  if (!toggleBtn || !panel) return;
+  updateMobileControlsSummary();
+  if (toggleBtn.dataset.bound) return;
+  toggleBtn.dataset.bound = 'true';
+  toggleBtn.addEventListener('click', () => {
+    const isOpen = panel.classList.toggle('is-open');
+    toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    const chevron = toggleBtn.querySelector('.topology-controls-chevron');
+    if (chevron) chevron.innerText = isOpen ? '▴' : '▾';
+  });
+}
+
+function syncCompareButtonState() {
+  const btn = document.getElementById('btn-inspector-compare');
+  if (!btn || !selectedNodeId) return;
+  const pinIdx = pinnedCompareIds.indexOf(selectedNodeId);
+  if (pinIdx >= 0) {
+    btn.innerText = `Pinned #${pinIdx + 1}`;
+    btn.classList.add('is-pinned');
+    btn.setAttribute('aria-pressed', 'true');
+  } else {
+    btn.innerText = '+ Compare';
+    btn.classList.remove('is-pinned');
+    btn.setAttribute('aria-pressed', 'false');
+  }
+}
+
+function resolveMatchingComparePreset(ids) {
+  const presets = getCorridorPresets();
+  for (const p of presets) {
+    if (Array.isArray(p.stations) && p.stations.length === ids.length && p.stations.every((id, i) => id === ids[i])) {
+      return p.id;
+    }
+  }
+  return null;
+}
+
+function toggleComparePin(stationId) {
+  if (!stationId) return;
+  const idx = pinnedCompareIds.indexOf(stationId);
+  if (idx >= 0) {
+    pinnedCompareIds = pinnedCompareIds.filter(id => id !== stationId);
+    compareLimitNotice = '';
+  } else if (pinnedCompareIds.length >= COMPARISON_MAX_GAUGES) {
+    compareLimitNotice = `Maximum ${COMPARISON_MAX_GAUGES} gauges can be compared at once — unpin one or click Clear.`;
+    renderComparisonTray();
+    return;
+  } else {
+    pinnedCompareIds = [...pinnedCompareIds, stationId];
+    compareLimitNotice = '';
+  }
+  activeComparePresetId = resolveMatchingComparePreset(pinnedCompareIds);
+  syncCompareButtonState();
+  renderComparisonTray();
+  renderSVGNetwork();
+}
+
+function renderComparisonTray() {
+  const trayEl = document.getElementById('comparison-tray');
+  if (!trayEl) return;
+  if (typeof compareCrosshairTeardown === 'function') {
+    compareCrosshairTeardown();
+    compareCrosshairTeardown = null;
+  }
+  trayEl.innerHTML = renderComparisonTrayHtml({
+    pinnedStationIds: pinnedCompareIds,
+    activePresetId: activeComparePresetId,
+    rainLaneEnabled: compareRainLaneEnabled,
+    activeRange: currentActiveRange,
+    customRange: currentCustomRange,
+    isReplay: snapshotMode === 'replay',
+    isMobileCollapsed: compareMobileCollapsed,
+    topologyData,
+    statusData,
+    historyData,
+    rainfallData,
+    pinLimitNotice: compareLimitNotice
+  });
+  compareCrosshairTeardown = bindComparisonTrayCrosshair(trayEl, { refreshController });
+}
+
+function setupComparisonTrayControls() {
+  const trayEl = document.getElementById('comparison-tray');
+  if (!trayEl || trayEl.dataset.bound) return;
+  trayEl.dataset.bound = 'true';
+  trayEl.addEventListener('click', (e) => {
+    const presetBtn = e.target.closest('.cmp-preset-btn');
+    if (presetBtn) {
+      const presetId = presetBtn.getAttribute('data-corridor-preset');
+      const preset = getCorridorPresets().find(p => p.id === presetId);
+      if (preset) {
+        pinnedCompareIds = [...preset.stations];
+        activeComparePresetId = preset.id;
+        compareLimitNotice = '';
+        syncCompareButtonState();
+        renderComparisonTray();
+        renderSVGNetwork();
+      }
+      return;
+    }
+    if (e.target.closest('#btn-toggle-rain-lane')) {
+      compareRainLaneEnabled = !compareRainLaneEnabled;
+      renderComparisonTray();
+      return;
+    }
+    if (e.target.closest('#btn-clear-comparison')) {
+      pinnedCompareIds = [];
+      activeComparePresetId = null;
+      compareLimitNotice = '';
+      syncCompareButtonState();
+      renderComparisonTray();
+      renderSVGNetwork();
+      return;
+    }
+    if (e.target.closest('#btn-toggle-comparison-tray')) {
+      compareMobileCollapsed = !compareMobileCollapsed;
+      renderComparisonTray();
+    }
   });
 }
 
@@ -765,6 +933,11 @@ function deselectNode() {
   if (tideOutlookSection) {
     tideOutlookSection.classList.add('hidden');
     tideOutlookSection.innerHTML = '';
+  }
+  const catchmentRainCard = document.getElementById('node-catchment-rainfall-card');
+  if (catchmentRainCard) {
+    catchmentRainCard.classList.add('hidden');
+    catchmentRainCard.innerHTML = '';
   }
   document.getElementById('node-dunball-provenance')?.remove();
   const titleRow = document.querySelector('.inspector-sparkline-section .sparkline-title-row');
@@ -809,6 +982,7 @@ function setupLegendListeners() {
         item.classList.add('active-filter');
       }
       renderSVGNetwork();
+      updateMobileControlsSummary();
     });
   });
 }
@@ -960,14 +1134,19 @@ function setupSVGDelegation() {
     const group = e.target.closest('.topology-node-group');
     if (group) {
       const id = group.getAttribute('data-id');
-      inspectNode(id, false);
+      if (e.shiftKey) {
+        e.preventDefault();
+        toggleComparePin(id);
+        return;
+      }
+      inspectNode(id, false, { scrollIntoView: true });
       return;
     }
     const badge = e.target.closest('.topology-edge-badge');
     if (badge) {
       const targetId = badge.getAttribute('data-target-node');
       if (targetId) {
-        inspectNode(targetId, false);
+        inspectNode(targetId, false, { scrollIntoView: true });
       }
       return;
     }
@@ -975,7 +1154,7 @@ function setupSVGDelegation() {
     if (rainBadge) {
       const targetId = rainBadge.getAttribute('data-target-node');
       if (targetId) {
-        inspectNode(targetId, false);
+        inspectNode(targetId, false, { scrollIntoView: true });
       }
     }
   });
@@ -986,7 +1165,7 @@ function setupSVGDelegation() {
       if (group) {
         e.preventDefault();
         const id = group.getAttribute('data-id');
-        inspectNode(id, true);
+        inspectNode(id, true, { scrollIntoView: true });
         return;
       }
       const badge = e.target.closest('.topology-edge-badge');
@@ -994,7 +1173,7 @@ function setupSVGDelegation() {
         e.preventDefault();
         const targetId = badge.getAttribute('data-target-node');
         if (targetId) {
-          inspectNode(targetId, true);
+          inspectNode(targetId, true, { scrollIntoView: true });
         }
         return;
       }
@@ -1003,7 +1182,7 @@ function setupSVGDelegation() {
         e.preventDefault();
         const targetId = rainBadge.getAttribute('data-target-node');
         if (targetId) {
-          inspectNode(targetId, true);
+          inspectNode(targetId, true, { scrollIntoView: true });
         }
       }
     }
@@ -1065,6 +1244,7 @@ export function setupFilterListeners() {
 
       syncUrlState();
       renderSVGNetwork();
+      updateMobileControlsSummary();
     });
   });
 }
@@ -1116,15 +1296,24 @@ export function getTopologySnapshot() {
  * @returns {Promise<TopologySnapshot>}
  */
 export async function fetchLiveTopologySnapshot() {
+  if (rainfallFetchAbortController) {
+    rainfallFetchAbortController.abort();
+  }
+  rainfallFetchAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const rainSignal = rainfallFetchAbortController?.signal;
+
   const historyUrl = currentActiveRange === 'custom' && currentCustomRange?.fromIso && currentCustomRange?.toIso
     ? buildHistoryQueryUrl({ format: 'json', range: 'custom', customRange: currentCustomRange })
     : buildHistoryQueryUrl({ format: 'json', range: currentActiveRange });
+  const rainfallPromise = (currentActiveRange === '7d' || currentActiveRange === '30d' || currentActiveRange === '90d')
+    ? fetch(`/api/rainfall?period=${encodeURIComponent(currentActiveRange)}`, rainSignal ? { signal: rainSignal } : undefined)
+    : (rainSignal ? fetch('/api/rainfall', { signal: rainSignal }) : fetch('/api/rainfall'));
   const results = await Promise.allSettled([
     fetch('/api/topology'),
     fetch('/api/status'),
     fetch(historyUrl),
     fetch('/api/events?limit=30'),
-    fetch('/api/rainfall')
+    rainfallPromise
   ]);
 
   let nextTopology = topologyData;
@@ -1201,11 +1390,7 @@ function mountTideWatch() {
   const ti = statusData?.tidal_intelligence ?? topologyData?.tidal_intelligence ?? null;
   mountTideWatchStrip(mountEl, ti, {
     onInspectDunball: () => {
-      inspectNode('52163', false);
-      const drawer = document.getElementById('node-inspector-drawer');
-      if (drawer && typeof drawer.scrollIntoView === 'function') {
-        drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      inspectNode('52163', false, { scrollIntoView: true });
     }
   });
 }
@@ -1234,6 +1419,7 @@ export function renderTopologyState(snapshot, options = {}) {
   updateHeaderBanner();
   mountTideWatch();
   renderSVGNetwork();
+  renderComparisonTray();
 
   if (selectedNodeId && options.inspectSelected !== false) {
     inspectNode(selectedNodeId);
@@ -1386,22 +1572,22 @@ function renderSVGNetwork() {
     <!-- Polder Storage Basins Shaded Containers (Decorative Canvas Guides - aria-hidden) [Issue #5] -->
     <g class="polder-containers" aria-hidden="true">
       <!-- Curry Moor Basin Polder -->
-      <rect x="360" y="375" width="160" height="95" rx="14" 
+      <rect x="365" y="390" width="185" height="95" rx="14" 
             class="polder-rect ${isFiltered('tone') ? '' : 'dimmed'}" 
             fill="url(#polder-curry-gradient)" stroke="rgba(56, 189, 248, 0.45)" stroke-width="2" />
-      <rect x="364" y="379" width="152" height="87" rx="10" 
+      <rect x="369" y="394" width="177" height="87" rx="10" 
             fill="none" stroke="rgba(148, 163, 184, 0.25)" stroke-width="1" stroke-dasharray="4 2" />
-      <text x="370" y="392" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">CURRY MOOR POLDER (Storage Basin)</text>
-      <text x="370" y="405" fill="#64748b" font-size="8" font-weight="500">Tone Inflow: 7.45m | Outflow: Athelney 7.35m</text>
+      <text x="375" y="407" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">CURRY MOOR POLDER (Storage Basin)</text>
+      <text x="375" y="420" fill="#64748b" font-size="8" font-weight="500">Tone Inflow: 7.45m | Outflow: Athelney 7.35m</text>
       
       <!-- Northmoor Basin Polder -->
-      <rect x="520" y="155" width="205" height="95" rx="14" 
+      <rect x="495" y="158" width="215" height="98" rx="14" 
             class="polder-rect ${isFiltered('parrett') ? '' : 'dimmed'}" 
             fill="url(#polder-northmoor-gradient)" stroke="rgba(56, 189, 248, 0.45)" stroke-width="2" />
-      <rect x="524" y="159" width="197" height="87" rx="10" 
+      <rect x="499" y="162" width="207" height="90" rx="10" 
             fill="none" stroke="rgba(148, 163, 184, 0.25)" stroke-width="1" stroke-dasharray="4 2" />
-      <text x="530" y="172" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">NORTHMOOR POLDER (Storage Basin)</text>
-      <text x="530" y="185" fill="#64748b" font-size="8" font-weight="500">Curry Moor Cascade (7.35m) &amp; Parrett Wall (7.80m)</text>
+      <text x="505" y="174" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">NORTHMOOR POLDER (Storage Basin)</text>
+      <text x="505" y="186" fill="#64748b" font-size="8" font-weight="500">Curry Moor Cascade (7.35m) &amp; Parrett Wall (7.80m)</text>
     </g>
 
     <!-- Geographic Reference Anchors & Landmarks Layer (aria-hidden) [Issue #5] -->
@@ -1413,44 +1599,44 @@ function renderSVGNetwork() {
       </g>
       <!-- Bridgwater Corridor -->
       <g class="geographic-anchor">
-        <text x="215" y="155" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">📍 BRIDGWATER</text>
-        <text x="215" y="167" fill="#64748b" font-size="8" font-weight="500">Tidal River Parrett Corridor</text>
+        <text x="125" y="165" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">📍 BRIDGWATER</text>
+        <text x="125" y="177" fill="#64748b" font-size="8" font-weight="500">Tidal River Parrett Corridor</text>
       </g>
       <!-- Burrow Mump Landmark at Burrowbridge Confluence -->
       <g class="geographic-anchor">
-        <text x="460" y="268" fill="#94a3b8" font-size="9.5" font-weight="700" letter-spacing="0.05em">⛰️ BURROW MUMP</text>
-        <text x="460" y="279" fill="#64748b" font-size="7.5" font-weight="500">Burrowbridge Confluence (Tone + Parrett)</text>
+        <text x="510" y="264" fill="#94a3b8" font-size="9.5" font-weight="700" letter-spacing="0.05em">⛰️ BURROW MUMP</text>
+        <text x="510" y="275" fill="#64748b" font-size="7.5" font-weight="500">Burrowbridge Confluence (Tone + Parrett)</text>
       </g>
       <!-- Taunton Corridor -->
       <g class="geographic-anchor">
-        <text x="195" y="465" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">📍 TAUNTON</text>
-        <text x="195" y="477" fill="#64748b" font-size="8" font-weight="500">River Tone Urban Corridor</text>
+        <text x="150" y="495" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">📍 TAUNTON</text>
+        <text x="150" y="507" fill="#64748b" font-size="8" font-weight="500">River Tone Urban Corridor</text>
       </g>
       <!-- Langport Hub -->
       <g class="geographic-anchor">
-        <text x="705" y="395" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">📍 LANGPORT</text>
-        <text x="705" y="407" fill="#64748b" font-size="8" font-weight="500">Parrett &amp; Sowy Relief Hub</text>
+        <text x="695" y="405" fill="#94a3b8" font-size="10" font-weight="700" letter-spacing="0.05em">📍 LANGPORT</text>
+        <text x="695" y="417" fill="#64748b" font-size="8" font-weight="500">Parrett &amp; Sowy Relief Hub</text>
       </g>
       <!-- A361 Moor Corridor -->
       <g class="geographic-anchor">
-        <text x="365" y="345" fill="#94a3b8" font-size="9" font-weight="700" letter-spacing="0.05em">🛣️ A361 CORRIDOR</text>
-        <text x="365" y="356" fill="#64748b" font-size="7.5" font-weight="500">East Lyng ↔ Burrowbridge (Cuts Rd)</text>
+        <text x="235" y="450" fill="#94a3b8" font-size="9" font-weight="700" letter-spacing="0.05em">🛣️ A361 CORRIDOR</text>
+        <text x="235" y="461" fill="#64748b" font-size="7.5" font-weight="500">East Lyng ↔ Burrowbridge (Cuts Rd)</text>
       </g>
       <!-- Muchelney Island Village -->
       <g class="geographic-anchor">
-        <text x="745" y="480" fill="#94a3b8" font-size="9.5" font-weight="700" letter-spacing="0.05em">📍 MUCHELNEY</text>
-        <text x="745" y="491" fill="#64748b" font-size="7.5" font-weight="500">Spine Road Access Island</text>
+        <text x="795" y="580" fill="#94a3b8" font-size="9.5" font-weight="700" letter-spacing="0.05em">📍 MUCHELNEY</text>
+        <text x="795" y="591" fill="#64748b" font-size="7.5" font-weight="500">Spine Road Access Island</text>
       </g>
     </g>
 
     <!-- Downstream Fluvial Flow Indicators Layer (aria-hidden) [Issue #5] -->
     <g class="downstream-flow-indicators" aria-hidden="true">
-      <text x="200" y="415" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">Tone Flow ➔</text>
-      <text x="390" y="322" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">Tone Flow ➔</text>
-      <text x="390" y="175" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ Seaward Flow</text>
-      <text x="320" y="115" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ To Estuary</text>
-      <text x="695" y="415" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ Parrett Flow</text>
-      <text x="785" y="255" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ Sowy Relief</text>
+      <text x="115" y="534" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">Tone Flow ➔</text>
+      <text x="274" y="416" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">Tone Flow ➔</text>
+      <text x="392" y="165" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ Seaward Flow</text>
+      <text x="340" y="118" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ To Estuary</text>
+      <text x="680" y="440" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ Parrett Flow</text>
+      <text x="805" y="255" fill="#0284c7" font-size="8" font-weight="700" letter-spacing="0.04em">▲ Sowy Relief</text>
     </g>
 
     <!-- Flow Lines & Edges Layer (Structural Layout - aria-hidden) -->
@@ -1561,7 +1747,7 @@ function renderSVGNetwork() {
 
     // Generate On-Canvas Infrastructure Badges for Relief & Cascade Conduits
     if (edge.from === '52118' && edge.to === '52127') {
-      const bX = 440, bY = 355, bW = 120;
+      const bX = 438, bY = 360, bW = 120;
       const bLabel = isFlowActive ? '▲ Hookbridge Spilling 7.45m' : 'Hookbridge Spillway 7.45m';
       const bBg = isFlowActive ? 'rgba(127, 29, 29, 0.95)' : 'rgba(15, 23, 42, 0.92)';
       const bStroke = isFlowActive ? '#ef4444' : '#475569';
@@ -1575,7 +1761,7 @@ function renderSVGNetwork() {
         </g>
       `;
     } else if (edge.type === 'polder_overflow' || (edge.from === '52127' && edge.to === '52159')) {
-      const bX = 544, bY = 322, bW = 148;
+      const bX = 548, bY = 322, bW = 148;
       const bLabel = isFlowActive ? '▲ Athelney Cascade Active 7.35m' : 'Athelney Spillway 7.35m (Cuts Rd)';
       const bBg = isFlowActive ? 'rgba(127, 29, 29, 0.95)' : 'rgba(15, 23, 42, 0.92)';
       const bStroke = isFlowActive ? '#ef4444' : '#475569';
@@ -1589,7 +1775,7 @@ function renderSVGNetwork() {
         </g>
       `;
     } else if (edge.from === '52158' && edge.to === '52159') {
-      const bX = 562, bY = 240, bW = 104;
+      const bX = 560, bY = 222, bW = 104;
       const bLabel = isFlowActive ? '▲ Baltmoor Overtopping 7.80m' : 'Baltmoor Wall 7.80m';
       const bBg = isFlowActive ? 'rgba(127, 29, 29, 0.95)' : 'rgba(15, 23, 42, 0.92)';
       const bStroke = isFlowActive ? '#ef4444' : '#475569';
@@ -1603,7 +1789,7 @@ function renderSVGNetwork() {
         </g>
       `;
     } else if (edge.from === '52233' && edge.to === '52234') {
-      const bX = 760, bY = 356, bW = 124;
+      const bX = 778, bY = 356, bW = 124;
       const bLabel = isFlowActive ? `🔵 Monk's Leaze Diverting ${fmtM(T_MONKS.TRIGGER_MAOD)}m` : `Monk's Leaze Clyse ${fmtM(T_MONKS.SILL_MAOD)}m`;
       const bBg = isFlowActive ? 'rgba(12, 74, 110, 0.95)' : 'rgba(15, 23, 42, 0.92)';
       const bStroke = isFlowActive ? '#0284c7' : '#475569';
@@ -1663,15 +1849,31 @@ function renderSVGNetwork() {
     : (TOPOLOGY_NETWORK_CONFIG.upland_rainfall_origins || []);
 
   const placedLabelBoxes = [
+    // Geographic anchors
     { x: 24, y: 26, w: 225, h: 32 },
-    { x: 215, y: 145, w: 90, h: 26 },
-    { x: 460, y: 258, w: 95, h: 26 },
-    { x: 195, y: 455, w: 80, h: 26 },
-    { x: 705, y: 385, w: 80, h: 26 },
-    { x: 745, y: 470, w: 80, h: 26 },
-    { x: 365, y: 335, w: 75, h: 24 },
-    { x: 470, y: 313, w: 148, h: 18 },
+    { x: 125, y: 154, w: 100, h: 26 },
+    { x: 510, y: 253, w: 145, h: 26 },
+    { x: 150, y: 484, w: 96, h: 26 },
+    { x: 695, y: 394, w: 98, h: 26 },
+    { x: 795, y: 569, w: 100, h: 26 },
+    { x: 235, y: 439, w: 126, h: 26 },
+    // Polder basin title & subtext headers
+    { x: 375, y: 396, w: 206, h: 28 },
+    { x: 505, y: 163, w: 206, h: 28 },
+    // Downstream flow indicator arrows
+    { x: 115, y: 524, w: 56, h: 14 },
+    { x: 274, y: 406, w: 56, h: 14 },
+    { x: 392, y: 155, w: 72, h: 14 },
+    { x: 340, y: 108, w: 58, h: 14 },
+    { x: 680, y: 430, w: 64, h: 14 },
+    { x: 805, y: 245, w: 62, h: 14 },
+    // Edge badges (all 5)
+    { x: 378, y: 351, w: 120, h: 18 },
+    { x: 474, y: 313, w: 148, h: 18 },
+    { x: 508, y: 213, w: 104, h: 18 },
+    { x: 716, y: 347, w: 124, h: 18 },
     { x: 677, y: 133, w: 142, h: 18 },
+    // Upland rainfall origin pills
     ...uplandOrigins
       .filter(o => o && o.svg_anchor)
       .map(o => ({ x: o.svg_anchor.x, y: o.svg_anchor.y, w: o.svg_anchor.w, h: o.svg_anchor.h }))
@@ -1683,6 +1885,7 @@ function renderSVGNetwork() {
     if (!coord) return;
 
     const isSelected = selectedNodeId === node.id;
+    const compareIdx = pinnedCompareIds.indexOf(node.id);
     const dimmed = !isNodeMatchingFilter(node);
     const statusObj = getNodeStatusVisual(node);
 
@@ -1693,6 +1896,16 @@ function renderSVGNetwork() {
     } else if (node.status === 'DIVERTING') {
       pulseRing = `<circle cx="${coord.x}" cy="${coord.y}" r="22" class="node-pulse-ring diverting" />`;
     }
+
+    const compareRingSvg = compareIdx >= 0
+      ? `<circle cx="${coord.x}" cy="${coord.y}" r="18.5" class="node-compare-ring" />`
+      : '';
+    const compareChipSvg = compareIdx >= 0
+      ? `<g class="node-compare-chip" aria-hidden="true">
+           <circle cx="${coord.x + 13}" cy="${coord.y - 13}" r="8" fill="#0284c7" stroke="#f8fafc" stroke-width="1.2" />
+           <text x="${coord.x + 13}" y="${coord.y - 13}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="8.5" font-weight="800">${compareIdx + 1}</text>
+         </g>`
+      : '';
 
     const dashRingAttr = statusObj.isNoData ? ' stroke-dasharray="4 3"' : '';
     let nodeShape = `
@@ -1736,10 +1949,12 @@ function renderSVGNetwork() {
         <!-- Invisible Touch Hit Target Ring (48x48px) -->
         <circle cx="${coord.x}" cy="${coord.y}" r="24" fill="transparent" pointer-events="all" />
         ${pulseRing}
+        ${compareRingSvg}
         ${nodeShape}
         <text x="${coord.x}" y="${coord.y + 4}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="800" pointer-events="none">
           ${statusObj.symbol}
         </text>
+        ${compareChipSvg}
         <text x="${line1X}" y="${line1Y}" text-anchor="${textAnchor}" class="node-label-title">
           ${escapeHTML(labelParts.line1)}
         </text>
@@ -1861,14 +2076,15 @@ function computeSmartLabelLayout(node, coord, placedBoxes = [], nodes = []) {
     }
     if (nodeCollision) continue;
 
-    // Label-label collision check
+    // Label-label collision check (>=10px clearance)
+    const labelPad = 10;
     let labelCollision = false;
     for (const box of placedBoxes) {
       if (
-        boxX < box.x + box.w &&
-        boxX + estWidth > box.x &&
-        boxY < box.y + box.h &&
-        boxY + estHeight > box.y
+        boxX - labelPad < box.x + box.w &&
+        boxX + estWidth + labelPad > box.x &&
+        boxY - labelPad < box.y + box.h &&
+        boxY + estHeight + labelPad > box.y
       ) {
         labelCollision = true;
         break;
@@ -2077,10 +2293,15 @@ export function getDashboardCardIdForNode(nodeId) {
   return NODE_TO_CARD_MAP[nodeId] || nodeId;
 }
 
-function inspectNode(nodeId, restoreFocus = false) {
+function inspectNode(nodeId, restoreFocus = false, options = {}) {
+  const prevNodeId = selectedNodeId;
   selectedNodeId = nodeId;
+  if (prevNodeId !== nodeId) {
+    activeRainfallCardZoneId = null;
+  }
   syncUrlState();
   renderSVGNetwork(); // re-render to update selected highlight ring
+  syncCompareButtonState();
 
   if (restoreFocus) {
     const svg = document.getElementById('topology-svg');
@@ -2477,7 +2698,7 @@ function inspectNode(nodeId, restoreFocus = false) {
           const btn = e.target.closest('.wave-transit-jump-btn');
           if (!btn) return;
           const targetId = btn.getAttribute('data-inspect-node');
-          if (targetId) inspectNode(targetId, false);
+          if (targetId) inspectNode(targetId, false, { scrollIntoView: true });
         });
       }
     }
@@ -2495,12 +2716,47 @@ function inspectNode(nodeId, restoreFocus = false) {
           const btn = e.target.closest('.tributary-step-inspect-btn');
           if (!btn) return;
           const targetId = btn.getAttribute('data-inspect-node');
-          if (targetId) inspectNode(targetId, false);
+          if (targetId) inspectNode(targetId, false, { scrollIntoView: true });
         });
       }
       tribStepperEl.innerHTML = renderTributaryChainHtml(node, topologyData);
     } else {
       tribChainEl.classList.add('hidden');
+    }
+  }
+
+  // Contributing Catchment Rainfall Card (Issue #109 — suppressed in replay mode)
+  const catchmentRainCard = document.getElementById('node-catchment-rainfall-card');
+  if (catchmentRainCard) {
+    if (!catchmentRainCard.dataset.zoneBound) {
+      catchmentRainCard.dataset.zoneBound = 'true';
+      catchmentRainCard.addEventListener('click', (e) => {
+        const tabBtn = e.target.closest('.rainfall-card-zone-tab');
+        if (!tabBtn) return;
+        const zoneId = tabBtn.getAttribute('data-rainfall-zone-id');
+        if (!zoneId) return;
+        activeRainfallCardZoneId = zoneId;
+        const curNode = topologyData?.nodes?.find(n => n.id === selectedNodeId);
+        if (curNode && snapshotMode !== 'replay') {
+          catchmentRainCard.innerHTML = renderNodeCatchmentRainfallCardHtml(curNode, rainfallData, {
+            isReplay: false,
+            activeZoneId: activeRainfallCardZoneId
+          });
+        }
+      });
+    }
+    const cardHtml = isReplay
+      ? ''
+      : renderNodeCatchmentRainfallCardHtml(node, rainfallData, {
+          isReplay,
+          activeZoneId: activeRainfallCardZoneId
+        });
+    if (cardHtml) {
+      catchmentRainCard.innerHTML = cardHtml;
+      catchmentRainCard.classList.remove('hidden');
+    } else {
+      catchmentRainCard.innerHTML = '';
+      catchmentRainCard.classList.add('hidden');
     }
   }
 
@@ -2722,9 +2978,11 @@ function inspectNode(nodeId, restoreFocus = false) {
     }
   }
 
-  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+  if (options.scrollIntoView === true && typeof window !== 'undefined' && window.innerWidth < 1024) {
     const drawer = document.getElementById('node-inspector-drawer');
-    if (drawer) drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (drawer && typeof drawer.scrollIntoView === 'function') {
+      drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   if (narrative) {

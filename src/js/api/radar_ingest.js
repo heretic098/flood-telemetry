@@ -21,7 +21,7 @@ const __dirname = path.dirname(__filename);
 const DEFAULT_GRID_MAP_PATH = path.resolve(__dirname, '../../../data/radar_catchment_grid_map.json');
 
 export const MET_OFFICE_S3_BASE_URL = 'https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com';
-export const DEFAULT_RADAR_STALE_MINUTES = 45;
+export const DEFAULT_RADAR_STALE_MINUTES = hydroEngine.DEFAULT_RADAR_STALE_MINUTES ?? 45;
 export const DEFAULT_RADAR_FRAME_RETENTION_HOURS = 168;
 export const CANONICAL_ZONE_IDS = Object.freeze([
   'tone_upland',
