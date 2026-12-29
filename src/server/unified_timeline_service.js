@@ -52,7 +52,7 @@ export const CATCHMENT_TO_RAIN_ZONES = Object.freeze({
   tone: Object.freeze(['tone_upland', 'moors_lowland']),
   parrett: Object.freeze(['parrett_upland', 'moors_lowland']),
   sowy_ksd: Object.freeze(['parrett_upland', 'moors_lowland']),
-  tributaries: Object.freeze(['tributaries_upland', 'parrett_upland', 'moors_lowland']),
+  tributaries: Object.freeze(['isle_upland', 'parrett_upland', 'moors_lowland']),
   estuary: Object.freeze(['moors_lowland']),
   brue_sheppey: Object.freeze(['brue_sheppey']),
   axe_cheddar: Object.freeze(['axe_cheddar'])

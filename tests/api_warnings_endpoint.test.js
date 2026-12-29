@@ -18,7 +18,15 @@ import {
   validateApiWarningsPayload,
   validateApiStatusPayload
 } from '../src/js/contracts/index.js';
-import { evaluateRoadCorridor, evaluateAssetTransition, ASSET_DEFINITIONS } from '../src/js/hydro_engine.js';
+import {
+  evaluateRoadCorridor,
+  evaluateAssetTransition,
+  ASSET_DEFINITIONS,
+  RAINFALL_CATCHMENT_ZONES,
+  RAINGAUGE_REGISTRY
+} from '../src/js/hydro_engine.js';
+import { createEventsRouteHandler } from '../src/server/routes/events_routes.js';
+import { CATCHMENT_TO_RAIN_ZONES } from '../src/server/unified_timeline_service.js';
 import { getActiveEAWarningStatesMap } from '../src/js/ea_warning_manager.js';
 import { processTelemetryEvents, resetActiveSessions } from '../src/js/event_manager.js';
 
@@ -314,4 +322,76 @@ test('Event Ledger Parity: processTelemetryEvents opens and closes UNSURVEYED ro
     resetActiveSessions();
     memDb.close();
   }
+});
+
+test('Unit: /api/warnings fails closed (HTTP 500 + no-store) on [RULE-CALC-01] contract violations', async () => {
+  const memDb = new Database(':memory:');
+  runMigrations(memDb);
+
+  try {
+    memDb.prepare(`
+      INSERT INTO ea_warning_events (
+        warning_id, target_area_notation, area_name,
+        severity_level, severity_label, time_raised,
+        narrative, trigger_snapshot_json, associated_roads_json, status
+      ) VALUES (
+        'W-PROHIBITED-1', '112FWFCUR10A', 'Curry Moor and Hay Moor',
+        2, 'Flood Warning', '2026-11-08T10:00:00Z',
+        'Test prohibited key', '{"captured_at":"2026-11-08T10:00:00Z","stations":{},"cumecs":14.5}', '[]', 'ACTIVE'
+      )
+    `).run();
+
+    const handleEventsRoutes = createEventsRouteHandler({
+      db: memDb,
+      getStoredTelemetry: () => ({ measures: {} }),
+      renderSummaryMarkdown: () => ''
+    });
+
+    let statusCode = null;
+    let headers = null;
+    let body = '';
+    const mockRes = {
+      writeHead(code, hdrs) {
+        statusCode = code;
+        headers = hdrs;
+      },
+      end(chunk) {
+        body += chunk || '';
+      }
+    };
+
+    const urlObj = new URL('http://127.0.0.1/api/warnings?status=ACTIVE');
+    const handled = await handleEventsRoutes({
+      pathname: urlObj.pathname,
+      urlObj,
+      res: mockRes
+    });
+
+    assert.equal(handled, true);
+    assert.equal(statusCode, 500);
+    assert.equal(headers['Cache-Control'], 'no-store');
+    const parsed = JSON.parse(body);
+    assert.equal(parsed.status, 'error');
+    assert.match(parsed.message, /prohibited keys/i);
+  } finally {
+    memDb.close();
+  }
+});
+
+test('Unit: CATCHMENT_TO_RAIN_ZONES references only valid RAINFALL_CATCHMENT_ZONES and includes isle_upland for tributaries', () => {
+  for (const [catchmentId, zones] of Object.entries(CATCHMENT_TO_RAIN_ZONES)) {
+    for (const z of zones) {
+      assert.ok(
+        Object.hasOwn(RAINFALL_CATCHMENT_ZONES, z),
+        `CATCHMENT_TO_RAIN_ZONES.${catchmentId} references unknown rainfall zone "${z}"`
+      );
+    }
+  }
+
+  assert.deepEqual([...CATCHMENT_TO_RAIN_ZONES.tributaries], ['isle_upland', 'parrett_upland', 'moors_lowland']);
+  assert.ok(!CATCHMENT_TO_RAIN_ZONES.tributaries.includes('tributaries_upland'));
+
+  const tribGauges = Object.values(RAINGAUGE_REGISTRY)
+    .filter(g => CATCHMENT_TO_RAIN_ZONES.tributaries.includes(g.catchment));
+  assert.ok(tribGauges.some(g => g.catchment === 'isle_upland'), 'tributaries rain zones must match isle_upland gauges');
 });

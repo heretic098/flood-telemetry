@@ -250,8 +250,8 @@ export function createEventsRouteHandler({
         };
 
         const validation = validateApiWarningsPayload(payload);
-        if (!validation.valid) {
-          console.warn('[Contract Warning] /api/warnings:', validation.errors.join('; '));
+        if (handleContractValidation(res, '/api/warnings', validation, { includeNoStore: true })) {
+          return true;
         }
 
         sendJson(res, 200, payload, {
