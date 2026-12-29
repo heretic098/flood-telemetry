@@ -346,6 +346,7 @@ test('Issue #88 HTTP API Isolation: /api/topology?catchment=axe_cheddar, /api/st
   const somEventsRes = await httpGet('/api/events?catchment=somerset&window=all&min_severity=1&limit=50');
   assert.equal(somEventsRes.status, 200);
   const somEvents = JSON.parse(somEventsRes.body);
+  assert.equal(somEvents.window_summary.total_gauge_count, 14, 'Somerset ?catchment=somerset should count all 14 Basin_4z gauges including 52129 isle_upland');
   const somTimelineAssets = (somEvents.timeline || []).map(e => e.target_area_notation || e.asset_id);
   const somEventAssets = (somEvents.events || []).map(e => e.asset_id);
   assert.ok(somTimelineAssets.includes('112FWFCUR10A'), 'Somerset /api/events should retain Somerset EA area');

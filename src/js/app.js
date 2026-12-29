@@ -1,4 +1,4 @@
-import { aggregateGlobalStatus, evaluatePumpStatus, evaluateAthelneySpillway, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, STATION_REGISTRY, ASSET_DEFINITIONS, PATCH_PROFILES, RAINFALL_CATCHMENT_ZONES, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, GAUGE_DATUMS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyApi30Regime, evaluateWaveLag, DEFAULT_TELEMETRY_OPS_STALE_MINUTES, RAINGAUGE_REGISTRY } from './hydro_engine.js';
+import { aggregateGlobalStatus, evaluatePumpStatus, evaluateAthelneySpillway, getSeasonalRegime, getActiveCrestHeight, getActiveCatchmentId, loadCatchmentConfig, evaluateHuishEpiscopi, STATION_REGISTRY, ASSET_DEFINITIONS, PATCH_PROFILES, RAINFALL_CATCHMENT_ZONES, RAINFALL_ZONE_DISPLAY_ORDER, TOPOLOGY_NETWORK_CONFIG, COASTAL_GAUGE_BOUNDS, GAUGE_DATUMS, EA_FLOOD_AREA_CATALOG, getEAFloodAreaMonitoringMeta, computeStageRates, computeTrajectoryMetrics, evaluateHuishCutoffMargin, evaluateMonksClyseHeadroom, evaluateRoadNetwork, evaluateStationFreshness, getValidStageOrFallback, CANONICAL_PUMP_THRESHOLDS, classifyApi30Regime, evaluateWaveLag, DEFAULT_TELEMETRY_OPS_STALE_MINUTES, RAINGAUGE_REGISTRY } from './hydro_engine.js';
 import { initJargonPopovers, renderJargonTerm } from './jargon_popover.js';
 import { setCameraEventsCatalog, openVisualEvidence, initCameraGuideTriggers } from './camera_guide.js';
 import { openCameraTimeMachine, resolveTimeMachineCameraIds } from './modules/camera_modal.js';
@@ -1624,6 +1624,20 @@ export async function refreshLiveDashboard() {
         radar: null
       };
       effectiveForecastData = null;
+    } else if (rawRainfallData) {
+      const somersetZoneSet = new Set(RAINFALL_ZONE_DISPLAY_ORDER);
+      const scopedCatchments = {};
+      for (const z of RAINFALL_ZONE_DISPLAY_ORDER) {
+        if (rawRainfallData.catchments?.[z]) scopedCatchments[z] = rawRainfallData.catchments[z];
+      }
+      const scopedStations = Array.isArray(rawRainfallData.stations)
+        ? rawRainfallData.stations.filter(s => s && somersetZoneSet.has(s.catchment))
+        : [];
+      effectiveRainfallData = {
+        ...rawRainfallData,
+        catchments: scopedCatchments,
+        stations: scopedStations
+      };
     }
     const fallbackSaturation = isNonSomerset
       ? null

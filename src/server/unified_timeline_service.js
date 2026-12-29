@@ -48,7 +48,7 @@ import {
 import { normalizeToIsoString } from './telemetry_service.js';
 
 export const CATCHMENT_TO_RAIN_ZONES = Object.freeze({
-  somerset: Object.freeze(['tone_upland', 'parrett_upland', 'moors_lowland', 'tributaries_upland']),
+  somerset: Object.freeze(['tone_upland', 'parrett_upland', 'moors_lowland', 'isle_upland']),
   tone: Object.freeze(['tone_upland', 'moors_lowland']),
   parrett: Object.freeze(['parrett_upland', 'moors_lowland']),
   sowy_ksd: Object.freeze(['parrett_upland', 'moors_lowland']),
