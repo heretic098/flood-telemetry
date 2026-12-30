@@ -44,6 +44,10 @@ import {
   validateCatchmentSaturation
 } from './catchment_saturation_schema.js';
 import {
+  catchmentWetnessSummarySchema,
+  validateCatchmentWetness
+} from './catchment_wetness_schema.js';
+import {
   trajectoriesMapSchema,
   huishCutoffMarginSchema,
   monksClyseHeadroomSchema,
@@ -191,6 +195,7 @@ export const apiStatusSchema = object({
   ea_warnings: optional(eaWarningsSummarySchema),
   rainfall_summary: optional(rainfallSummarySchema),
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
+  catchment_wetness: optional(nullable(catchmentWetnessSummarySchema)),
   soil_groundwater_context: optional(nullable(soilGroundwaterContextSchema)),
   tidal_intelligence: optional(nullable(tidalIntelligenceFieldSchema)),
   trajectories: optional(trajectoriesMapSchema),
@@ -311,6 +316,10 @@ export function validateApiStatusPayload(payload) {
 
   if (payload.catchment_saturation !== undefined && payload.catchment_saturation !== null) {
     errors.push(...validateCatchmentSaturation(payload.catchment_saturation, 'api_status.catchment_saturation').errors);
+  }
+
+  if (payload.catchment_wetness !== undefined && payload.catchment_wetness !== null) {
+    errors.push(...validateCatchmentWetness(payload.catchment_wetness, 'api_status.catchment_wetness', { requireSeries: false }).errors);
   }
 
   if (payload.soil_groundwater_context !== undefined && payload.soil_groundwater_context !== null) {

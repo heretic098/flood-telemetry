@@ -989,6 +989,20 @@ export function buildMarkdownSummary(options = {}) {
 
   const soilCtx = options.soilContext || { cosmos_uk: { sites: [] }, dorset_boreholes: { stations: [] } };
   const satCtx = options.catchmentSaturation || { is_cold_start: true, window_days_available: 0, api_30_mm: 0 };
+  const wetnessCtx = options.catchmentWetness || null;
+  const wetnessSummaryLine = (() => {
+    if (!wetnessCtx || typeof wetnessCtx !== 'object') {
+      return '- **Catchment Wetness (4-Year Headwater Baseflow, EA Archive):** Awaiting initial sync *(ambient context only — not a flood forecast or warning)*';
+    }
+    if (wetnessCtx.reporting_feeders_count > 0 && typeof wetnessCtx.median_percentile === 'number') {
+      const p = Math.round(wetnessCtx.median_percentile);
+      const m100 = p % 100;
+      const ord = (m100 >= 11 && m100 <= 13) ? `${p}th` : (p % 10 === 1 ? `${p}st` : (p % 10 === 2 ? `${p}nd` : (p % 10 === 3 ? `${p}rd` : `${p}th`)));
+      return `- **Catchment Wetness (4-Year Headwater Baseflow, EA Archive):** ${wetnessCtx.regime_label} (${ord} %ile across ${wetnessCtx.reporting_feeders_count}/${wetnessCtx.total_feeders_count} Somerset feeders; ${wetnessCtx.wet_feeders_count} at ≥65th %ile) — ${wetnessCtx.soak_summary}`;
+    }
+    const statusLabel = wetnessCtx.status === 'stale' ? 'Stale (>24h)' : 'Unavailable (awaiting sync)';
+    return `- **Catchment Wetness (4-Year Headwater Baseflow, EA Archive):** ${statusLabel} — ${wetnessCtx.soak_summary}`;
+  })();
   const satSummaryText = satCtx.is_cold_start
     ? `Partial Window (${satCtx.window_days_available}/30 valid days; regime suppressed — paired with upland baseflow)`
     : `${satCtx.regime} (${satCtx.api_30_mm.toFixed(1)} mm; ${satCtx.window_days_available}/30d observed${satCtx.is_normalized ? ', weight-normalized' : ''})`;
@@ -1179,7 +1193,7 @@ ${axeGaugeRows}
 
 > [!IMPORTANT]
 > **Non-Reliance & Epistemic Humility Notice ([RULE-HUM-01]):**
-> Highway passability, infrastructure operational statuses, 6h/1h linear rate trajectory runways (linear rate estimate, not a flood forecast), API_30 30-Day Weighted Rainfall (prior observed rainfall index only — does not measure soil moisture or evaporation; not a flood forecast or warning), and stage-inferred operational triggers are mathematical inferences or past-observation indices from third-party telemetry (Environment Agency OGL v3.0, UKCEH COSMOS-UK OGL v3.0). Met Office 1 km rain radar under CC BY-SA 4.0 is served separately on \`/rainfall.html\` and \`/api/rainfall\` and is excluded from this briefing. These metrics DO NOT constitute flood forecasts, official flood warnings, or visual on-the-ground confirmation; under UK law (*Hedley Byrne*), no duty of care is assumed. Local surface water ponding, road debris, police closures, or council gate actions may exist independently of sensor readings. Never drive through floodwater.
+> Highway passability, infrastructure operational statuses, 6h/1h linear rate trajectory runways (linear rate estimate, not a flood forecast), Catchment Wetness 4-year headwater baseflow percentiles (ambient context only — not a flood forecast or official flood warning), API_30 30-Day Weighted Rainfall (prior observed rainfall index only — does not measure soil moisture or evaporation; not a flood forecast or warning), and stage-inferred operational triggers are mathematical inferences or past-observation indices from third-party telemetry (Environment Agency OGL v3.0, UKCEH COSMOS-UK OGL v3.0). Met Office 1 km rain radar under CC BY-SA 4.0 is served separately on \`/rainfall.html\` and \`/api/rainfall\` and is excluded from this briefing. These metrics DO NOT constitute flood forecasts, official flood warnings, or visual on-the-ground confirmation; under UK law (*Hedley Byrne*), no duty of care is assumed. Local surface water ponding, road debris, police closures, or council gate actions may exist independently of sensor readings. Never drive through floodwater.
 
 ## What Changed (${windowHeading})
 ${whatChangedBody}
@@ -1217,6 +1231,7 @@ ${roadRows}
 - **Hydrostatic Differential Head:** ${fmtDeltaM(dunballInlandStage, seaStage)} (${isTideLocked ? 'Sea stage higher than drain; gravity flapper closed to prevent estuarine backflow' : 'Inland stage higher than sea; gravity discharge active'})
 
 ## Soil Moisture & Regional Chalk Borehole Context (OGL v3.0)
+${wetnessSummaryLine}
 - **30-Day Weighted Rainfall (API_30, k=0.90, Basin_4z):** ${satSummaryText} *(Prior observed rainfall index only — ignores soil moisture & evaporation; not a flood forecast or warning)*
 - *UKCEH COSMOS-UK Attribution & Caveat:* Contains UKCEH COSMOS-UK data © UK Centre for Ecology and Hydrology (supported by NERC NE/R016429/1 (UK-SCAPE), OGL v3.0). Last 10 days unchecked / subject to routine UKCEH weekly quality control checks (TADHM Tadham Moor excluded: inactive).
 - *EA Boreholes & Telemetry Attribution:* Contains Environment Agency data © Crown copyright and database right 2026 (OGL v3.0) under [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).

@@ -49,6 +49,7 @@ import {
   getRainfallTelemetrySnapshot,
   getCatchmentSaturationSnapshot
 } from '../../js/api/rainfall_ingest.js';
+import { computeCatchmentWetness } from '../../js/api/headwater_baseflow_ingest.js';
 import { getRadarTelemetrySnapshot } from '../../js/api/radar_ingest.js';
 import {
   getForecastSnapshot,
@@ -223,10 +224,12 @@ export function createTelemetryRouteHandler({
       if (isSomerset) {
         const tidalIntelligence = getTidalIntelligenceMemoized({ nowMs, stored });
         const catchmentSaturation = getCatchmentSaturationSnapshot(db, { nowMs, measures: stored.measures });
+        const catchmentWetness = computeCatchmentWetness(db, { includeSeries: false, now: new Date(nowMs) });
         const trajectorySummary = computeAllStationTrajectories(stored.measures, { nowMs, sensorIntegrity });
         topologyPayload.station_flatline_hours = stationFlatlineHours;
         topologyPayload.tidal_intelligence = tidalIntelligence;
         topologyPayload.catchment_saturation = catchmentSaturation;
+        topologyPayload.catchment_wetness = catchmentWetness;
         topologyPayload.sowy_corroboration = sowyCorroboration;
         topologyPayload.sensor_integrity = sensorIntegrity;
         topologyPayload.wave_lag = getWaveLagMemoized({
@@ -254,6 +257,7 @@ export function createTelemetryRouteHandler({
         topologyPayload.station_flatline_hours = scopedFlatline;
         topologyPayload.tidal_intelligence = null;
         topologyPayload.catchment_saturation = null;
+        topologyPayload.catchment_wetness = null;
         topologyPayload.sowy_corroboration = null;
         topologyPayload.wave_lag = null;
         topologyPayload.sensor_integrity = { anomalies: scopedAnomalies, upstream_references: {} };
@@ -297,6 +301,7 @@ export function createTelemetryRouteHandler({
           provenance: RAINGAUGE_PROVENANCE,
           rainfall_summary: snapshot.rainfall_summary,
           catchment_saturation: snapshot.catchment_saturation,
+          catchment_wetness: computeCatchmentWetness(db, { includeSeries: true, now: new Date(nowMs) }),
           catchments: snapshot.catchments,
           stations: snapshot.stations,
           gauge_history_30d: snapshot.gauge_history_30d,
@@ -759,6 +764,7 @@ export function createTelemetryRouteHandler({
         ea_warnings: eaWarningsSummary,
         rainfall_summary: rainfallSnapshot.rainfall_summary,
         catchment_saturation: isSomerset ? rainfallSnapshot.catchment_saturation : null,
+        catchment_wetness: isSomerset ? computeCatchmentWetness(db, { includeSeries: false, now: new Date(nowMs) }) : null,
         soil_groundwater_context: isSomerset ? getSoilAndGroundwaterContext(db, { nowMs }) : null,
         tidal_intelligence: tidalIntelligence,
         trajectories: scopedTrajectories,

@@ -36,6 +36,10 @@ import {
   validateCatchmentSaturation
 } from './catchment_saturation_schema.js';
 import {
+  catchmentWetnessSummarySchema,
+  validateCatchmentWetness
+} from './catchment_wetness_schema.js';
+import {
   stationTrajectorySchema,
   trajectoriesMapSchema,
   huishCutoffMarginSchema,
@@ -121,6 +125,7 @@ export const apiTopologySchema = object({
   chains: array(topologyChainSchema, { minLength: 1 }),
   tidal_intelligence: optional(nullable(tidalIntelligenceFieldSchema)),
   catchment_saturation: optional(nullable(catchmentSaturationSchema)),
+  catchment_wetness: optional(nullable(catchmentWetnessSummarySchema)),
   trajectories: optional(trajectoriesMapSchema),
   huish_cutoff_margin: optional(huishCutoffMarginSchema),
   monks_clyse_headroom: optional(monksClyseHeadroomSchema),
@@ -243,6 +248,10 @@ export function validateApiTopologyPayload(payload, options = {}) {
 
   if (payload.catchment_saturation !== undefined && payload.catchment_saturation !== null) {
     errors.push(...validateCatchmentSaturation(payload.catchment_saturation, 'api_topology.catchment_saturation').errors);
+  }
+
+  if (payload.catchment_wetness !== undefined && payload.catchment_wetness !== null) {
+    errors.push(...validateCatchmentWetness(payload.catchment_wetness, 'api_topology.catchment_wetness', { requireSeries: false }).errors);
   }
 
   if (payload.trajectories !== undefined && payload.trajectories !== null) {

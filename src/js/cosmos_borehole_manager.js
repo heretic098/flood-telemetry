@@ -20,11 +20,19 @@
 
 import zlib from 'node:zlib';
 import { Buffer } from 'node:buffer';
+import {
+  COSMOS_WETNESS_CALIBRATION,
+  computeCosmosVwcPercentile,
+  classifyCatchmentWetnessBand,
+  formatCosmosDryingLabel
+} from './hydro/catchment_wetness_calibration.js';
 
 export const COSMOS_API_ORIGIN = 'https://cosmos-api.ceh.ac.uk';
 export const EA_API_ORIGIN = 'https://environment.data.gov.uk';
 
-export const DEFAULT_COSMOS_LOOKBACK_DAYS = 35;
+export const DEFAULT_COSMOS_LOOKBACK_DAYS = 370;
+export const COSMOS_COLD_START_MIN_ROWS = 300;
+export const COSMOS_STEADY_LOOKBACK_DAYS = 45;
 export const DEFAULT_COSMOS_POLL_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_BOREHOLE_POLL_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
@@ -510,7 +518,22 @@ export async function pollCosmosSoilMoisture(dbInstance, options = {}) {
   });
 
   for (const siteId of Object.keys(COSMOS_UK_STATIONS)) {
-    const url = buildCosmosQueryUrl(siteId, { nowMs, lookbackDays: options.lookbackDays });
+    let effectiveLookbackDays = options.lookbackDays;
+    if (!Number.isFinite(effectiveLookbackDays)) {
+      let cachedCount = 0;
+      try {
+        const cntRow = dbInstance.prepare(
+          'SELECT COUNT(*) AS cnt FROM cosmos_soil_moisture WHERE site_id = ?'
+        ).get(siteId);
+        cachedCount = Number(cntRow?.cnt) || 0;
+      } catch {
+        cachedCount = 0;
+      }
+      effectiveLookbackDays = cachedCount < COSMOS_COLD_START_MIN_ROWS
+        ? DEFAULT_COSMOS_LOOKBACK_DAYS
+        : COSMOS_STEADY_LOOKBACK_DAYS;
+    }
+    const url = buildCosmosQueryUrl(siteId, { nowMs, lookbackDays: effectiveLookbackDays });
     const parsedUrl = new URL(url);
     if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'cosmos-api.ceh.ac.uk') {
       throw new Error(`SSRF Blocked: Unapproved COSMOS-UK target ${parsedUrl.origin}`);
@@ -824,7 +847,7 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
           FROM cosmos_soil_moisture
           WHERE site_id = ?
           ORDER BY observed_date DESC
-          LIMIT 30
+          LIMIT 365
         `).all(siteMeta.site_id);
       } catch {
         recentRows = [];
@@ -844,6 +867,17 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
 
     const pe7d = meanOfFinite(recentRows.slice(0, 7).map(r => r.pe_mm));
     const vwc7d = meanOfFinite(recentRows.slice(0, 7).map(r => r.cosmos_vwc_pct));
+
+    const calMeta = COSMOS_WETNESS_CALIBRATION[siteMeta.site_id];
+    const latestPercentile = latestVwcRow
+      ? computeCosmosVwcPercentile(latestVwcRow.cosmos_vwc_pct, siteMeta.site_id)
+      : null;
+    const bandMeta = latestPercentile !== null
+      ? classifyCatchmentWetnessBand(latestPercentile)
+      : null;
+    const dryingLabel = latestPeRow
+      ? formatCosmosDryingLabel(latestPeRow.pe_mm)
+      : null;
 
     cosmosSites.push({
       site_id: siteMeta.site_id,
@@ -865,7 +899,20 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
       age_days: ageDays,
       is_stale: isStale,
       history_days_cached: recentRows.length,
-      series_daily: recentRows.slice(0, 14).reverse().map(r => ({
+      calibration_4yr: calMeta
+        ? {
+            min_pct: calMeta.min_pct,
+            p25_pct: calMeta.p25_pct,
+            p50_pct: calMeta.p50_pct,
+            p75_pct: calMeta.p75_pct,
+            p90_pct: calMeta.p90_pct,
+            max_pct: calMeta.max_pct,
+            latest_percentile: latestPercentile,
+            band_code: bandMeta ? bandMeta.code : null,
+            drying_label: dryingLabel
+          }
+        : null,
+      series_daily: recentRows.slice(0, 365).reverse().map(r => ({
         date: r.observed_date,
         cosmos_vwc_pct: r.cosmos_vwc_pct ?? null,
         pe_mm: r.pe_mm ?? null,
@@ -948,6 +995,18 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
   const cosmosSync = syncMap.get('cosmos_uk');
   const boreholeSync = syncMap.get('ea_dorset_boreholes');
 
+  const risingCount = boreholes.filter(b => !b.is_stale && typeof b.delta_7d_m === 'number' && b.delta_7d_m > 0.01).length;
+  const fallingCount = boreholes.filter(b => !b.is_stale && typeof b.delta_7d_m === 'number' && b.delta_7d_m < -0.01).length;
+  const steadyCount = boreholes.filter(b => !b.is_stale && typeof b.delta_7d_m === 'number' && Math.abs(b.delta_7d_m) <= 0.01).length;
+  const reporting7dCount = risingCount + fallingCount + steadyCount;
+  const trendParts = [];
+  if (risingCount > 0) trendParts.push(`${risingCount} rising`);
+  if (fallingCount > 0) trendParts.push(`${fallingCount} falling`);
+  if (steadyCount > 0) trendParts.push(`${steadyCount} steady`);
+  const trendSummaryText = reporting7dCount > 0
+    ? `${trendParts.join(', ')} over 7 days`
+    : '7-day borehole trend awaiting data';
+
   return {
     status: (activeCosmosCount > 0 || activeBoreholeCount > 0) ? 'live' : 'unavailable',
     updated_at: updatedAt,
@@ -963,6 +1022,13 @@ export function getSoilAndGroundwaterContext(dbInstance, options = {}) {
       provenance: BOREHOLE_PROVENANCE,
       last_sync_at: boreholeSync?.last_success_at || null,
       last_sync_status: boreholeSync?.last_status || 'pending',
+      trend_summary_7d: {
+        rising_count: risingCount,
+        falling_count: fallingCount,
+        steady_count: steadyCount,
+        reporting_count: reporting7dCount,
+        summary_text: trendSummaryText
+      },
       stations: boreholes
     },
     evaporation_context: {

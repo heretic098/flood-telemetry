@@ -1004,6 +1004,26 @@ export const MIGRATIONS = [
           ON causal_changelog_events(episode_instance_key, transition_type, occurred_at);
       `);
     }
+  },
+  {
+    version: 24,
+    name: 'provision_historical_headwater_baseflow',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS historical_headwater_baseflow (
+          station_id TEXT NOT NULL CHECK(station_id IN ('52108', '52109', '52116', '52114')),
+          obs_date TEXT NOT NULL,
+          min_stage_mAOD REAL NOT NULL,
+          raw_value REAL NOT NULL,
+          source TEXT NOT NULL CHECK(source IN ('ea_hydrology_qualified', 'ea_15m_live')),
+          quality TEXT,
+          ingested_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (station_id, obs_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_headwater_baseflow_date
+          ON historical_headwater_baseflow (obs_date DESC, station_id);
+      `);
+    }
   }
 ];
 

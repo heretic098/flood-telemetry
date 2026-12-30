@@ -48,6 +48,11 @@ import {
   isHydrologyFlowSyncActive,
   SOWY_FLOW_POLL_INTERVAL_MS
 } from './src/js/api/hydrology_flow_ingest.js';
+import {
+  syncHeadwaterBaseflow,
+  computeCatchmentWetness,
+  isHeadwaterBaseflowSyncActive
+} from './src/js/api/headwater_baseflow_ingest.js';
 
 import {
   createHtmlRenderer,
@@ -241,6 +246,17 @@ pollerRegistry.register({
   trackExternalSync: true,
   logPrefix: '[EA Hydrology 520618]',
   run: () => syncSowyFlowTelemetry(db)
+});
+
+// Fault-isolated daily EA Hydrology headwater baseflow sync (52108, 52109, 52116, 52114)
+pollerRegistry.register({
+  id: 'ea_headwater_baseflow',
+  intervalMs: 24 * 60 * 60 * 1000,
+  runOnStart: true,
+  deferInitial: true,
+  trackExternalSync: true,
+  logPrefix: '[EA Headwater Baseflow]',
+  run: () => syncHeadwaterBaseflow(db)
 });
 
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
@@ -471,7 +487,8 @@ export async function gracefulShutdown(signal) {
     { id: 'cosmos_boreholes', isActive: () => isCosmosBoreholeSyncActive() },
     { id: 'met_office_nswws', isActive: () => isWeatherWarningSyncActive() },
     { id: 'met_office_spot', isActive: () => isForecastSyncActive() },
-    { id: 'ea_hydrology_sowy', isActive: () => isHydrologyFlowSyncActive() }
+    { id: 'ea_hydrology_sowy', isActive: () => isHydrologyFlowSyncActive() },
+    { id: 'ea_headwater_baseflow', isActive: () => isHeadwaterBaseflowSyncActive() }
   ]);
 
   // Checkpoint WAL and close SQLite handle cleanly
@@ -535,5 +552,7 @@ export {
   syncCosmosAndBoreholes,
   getSoilAndGroundwaterContext,
   syncSowyFlowTelemetry,
-  getSowyCorroborationSnapshot
+  getSowyCorroborationSnapshot,
+  syncHeadwaterBaseflow,
+  computeCatchmentWetness
 };

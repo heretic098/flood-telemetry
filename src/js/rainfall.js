@@ -522,7 +522,7 @@ export function renderCatchmentRainfallOverview(rainfallData) {
               Raingauges report raw liquid rainfall depth (mm) at 0.20 mm/tip only — they do not measure river flow rates or sluice gate positions.
             </p>
             <p class="rainfall-history-jump-note">
-              <a href="#rainfall-history-section" class="rainfall-history-jump-link">See 30-Day Rainfall History &amp; Weighted Load above for API₃₀ rainfall, COSMOS-UK soil moisture, and chalk boreholes ↑</a>
+              <a href="#catchment-wetness-section" class="rainfall-history-jump-link">See Somerset Catchment Wetness, regional soil/chalk reference, and 30-Day Rainfall Calendar above ↑</a>
             </p>
           </div>
         </section>

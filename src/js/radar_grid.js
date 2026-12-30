@@ -14,7 +14,6 @@
  */
 
 import {
-  API30_CONFIG,
   API30_REGIMES,
   RAINFALL_CATCHMENT_ZONES,
   RAINFALL_ZONE_DISPLAY_ORDER,
@@ -22,7 +21,7 @@ import {
   DAILY_SOAK_PALETTE,
   classifyApi30Regime
 } from './hydro_engine.js';
-import { renderJargonTerm } from './jargon_popover.js';
+import { escapeHTML, escapeAttr } from './modules/dom_utils.js';
 
 const ZONE_ORDER = RAINFALL_ZONE_DISPLAY_ORDER;
 const MASK_CODE_TO_ZONE = {
@@ -38,14 +37,7 @@ const ZONE_TO_MASK_CODE = {
   moors_lowland: '4'
 };
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const escapeHtml = escapeHTML;
 
 function formatUtcHHMM(iso) {
   if (!iso) return '--:--';
@@ -87,13 +79,21 @@ const state = {
   replayIndex: null, // null = Live, integer = frame index in replay_frames_24h
   lastForecastData: null,
   lastPayload: null,
-  activeZone: 'all'
+  activeZone: 'all',
+  cwSpan: '1y', // '30d' | '90d' | '1y'
+  cwFeeder: 'all', // 'all' | '52108' | '52109' | '52116' | '52114'
+  cwDrawerOpen: false,
+  cwStickyTimer: null
 };
 
 export function stopRadarReplayLoop() {
   if (state.replayTimer) {
     clearInterval(state.replayTimer);
     state.replayTimer = null;
+  }
+  if (state.cwStickyTimer) {
+    clearTimeout(state.cwStickyTimer);
+    state.cwStickyTimer = null;
   }
 }
 
@@ -106,6 +106,9 @@ export function resetRadarGridStateForTests() {
   state.lastPayload = null;
   state.lastForecastData = null;
   state.activeZone = 'all';
+  state.cwSpan = '1y';
+  state.cwFeeder = 'all';
+  state.cwDrawerOpen = false;
 }
 
 /**
@@ -698,80 +701,339 @@ function buildRainfallTimelineHtml(payload, activeZone, forecastData = null) {
   `;
 }
 
-function buildGroundWetnessHeroHtml(saturation) {
-  const sat = (saturation && typeof saturation === 'object') ? saturation : null;
-  const days = sat ? (Number(sat.window_days_available) || 0) : 0;
-  const isColdStart = !sat || sat.is_cold_start || typeof sat.api_30_mm !== 'number' || !Number.isFinite(sat.api_30_mm);
+const CW_BANDS = Object.freeze({
+  DRY_LOW: Object.freeze({
+    code: 'DRY_LOW',
+    shortLabel: 'Dry',
+    badgeText: '☀️ DRY GROUND — EXTRA SOAK CAPACITY',
+    pillClass: 'cw-band-dry',
+    hex: '#64748b',
+    desc: 'Local feeder rivers are at low summer-level baseflow. Dry hillside ground can usually absorb initial light-to-moderate rainfall before rivers rise.'
+  }),
+  TYPICAL: Object.freeze({
+    code: 'TYPICAL',
+    shortLabel: 'Typical',
+    badgeText: '🌱 TYPICAL GROUND MOISTURE — SOME SOAK ROOM',
+    pillClass: 'cw-band-typical',
+    hex: '#818cf8',
+    desc: 'Local feeder rivers are running at normal baseflow. Ground can absorb light-to-moderate rain, though sustained fronts will build river levels.'
+  }),
+  WET_WINTER: Object.freeze({
+    code: 'WET_WINTER',
+    shortLabel: 'Wet Winter',
+    badgeText: '💧 WET WINTER GROUND — FAST RUNOFF',
+    pillClass: 'cw-band-wet',
+    hex: '#c084fc',
+    desc: 'Local feeder rivers are still draining high between storms (≥65th %ile). Little spare room in hillside soils — new heavy rain will run off quickly.'
+  }),
+  SATURATED: Object.freeze({
+    code: 'SATURATED',
+    shortLabel: 'Saturated',
+    badgeText: '🌊 SATURATED CATCHMENT — IMMEDIATE RUNOFF',
+    pillClass: 'cw-band-saturated',
+    hex: '#f0abfc',
+    desc: 'Local feeder rivers remain near winter highs even between storms (≥85th %ile). Hillside soils have very little spare soak room — new rain will run off quickly into rivers.'
+  })
+});
 
-  const meterSegmentsHtml = `
-    <div class="wetness-meter-wrap" aria-label="30-day weighted rainfall 4-tier scale">
-      <div class="wetness-meter-bar">
-        <span class="wetness-seg wetness-seg-dry" style="width:25%"></span>
-        <span class="wetness-seg wetness-seg-moist" style="width:25%"></span>
-        <span class="wetness-seg wetness-seg-saturated" style="width:20%"></span>
-        <span class="wetness-seg wetness-seg-waterlogged" style="width:30%"></span>
-        ${!isColdStart ? `<span class="wetness-meter-marker" style="left:${Math.max(1.5, Math.min(98.5, (sat.api_30_mm / 100) * 100)).toFixed(1)}%;" title="API₃₀ ${sat.api_30_mm.toFixed(1)} mm"></span>` : ''}
+const CW_SPAN_DAYS = Object.freeze({ '30d': 30, '90d': 90, '1y': 365 });
+const CW_SVG_W = 1040;
+const CW_SVG_H = 220;
+
+function formatOrdinal(val) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
+  const rounded = Math.round(val);
+  const mod100 = rounded % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${rounded}th`;
+  switch (rounded % 10) {
+    case 1: return `${rounded}st`;
+    case 2: return `${rounded}nd`;
+    case 3: return `${rounded}rd`;
+    default: return `${rounded}th`;
+  }
+}
+
+function filterSeriesBySpan(series, span) {
+  if (!Array.isArray(series) || series.length === 0) return [];
+  const days = CW_SPAN_DAYS[span] || 365;
+  const lastDate = series[series.length - 1]?.date;
+  const lastMs = lastDate ? Date.parse(`${String(lastDate).slice(0, 10)}T00:00:00Z`) : NaN;
+  if (Number.isFinite(lastMs)) {
+    const cutoffMs = lastMs - (days - 1) * 86400000;
+    const filtered = series.filter((pt) => {
+      const ms = pt?.date ? Date.parse(`${String(pt.date).slice(0, 10)}T00:00:00Z`) : NaN;
+      return Number.isFinite(ms) && ms >= cutoffMs;
+    });
+    if (filtered.length > 0) return filtered;
+  }
+  return series.slice(-days);
+}
+
+function buildCatchmentWetnessFooterHtml(utcYear) {
+  return `
+    <footer class="cw-primary-footer">
+      Ambient context only — not an official flood warning • Contains Environment Agency data &copy; Crown copyright and database right ${utcYear} (OGL v3.0). Recent days not yet QA-published use provisional live 15-min EA stage data.
+    </footer>
+  `;
+}
+
+function buildWetnessRangeBarHtml(percentile, activeBandCode, compact = false) {
+  const hasPct = typeof percentile === 'number' && Number.isFinite(percentile);
+  const clamped = hasPct ? Math.max(1.5, Math.min(98.5, percentile)).toFixed(1) : null;
+  const markerHtml = clamped !== null
+    ? `<span class="cw-range-marker" style="left:${clamped}%;" title="${escapeAttr(`${formatOrdinal(percentile)} %ile`)}"></span>`
+    : '';
+  const labelsHtml = compact
+    ? ''
+    : `
+      <div class="cw-range-labels">
+        <span class="cw-range-lbl${activeBandCode === 'DRY_LOW' ? ' is-active' : ''}"><i class="cw-lbl-dot" style="background:#64748b;"></i>0–25th Dry</span>
+        <span class="cw-range-lbl${activeBandCode === 'TYPICAL' ? ' is-active' : ''}"><i class="cw-lbl-dot" style="background:#818cf8;"></i>25–64th Typical</span>
+        <span class="cw-range-lbl${activeBandCode === 'WET_WINTER' ? ' is-active' : ''}"><i class="cw-lbl-dot" style="background:#c084fc;"></i>65–84th Wet Winter</span>
+        <span class="cw-range-lbl${activeBandCode === 'SATURATED' ? ' is-active' : ''}"><i class="cw-lbl-dot" style="background:#f0abfc;"></i>85th+ Saturated</span>
       </div>
-      <div class="wetness-meter-labels">
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.DRY.color_hex};"></i>0–25 Light</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.MOIST.color_hex};"></i>25–50 Moderate</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.SATURATED.color_hex};"></i>50–70 Heavy</span>
-        <span class="wetness-lbl-item"><i class="wetness-lbl-dot" style="background:${API30_REGIMES.WATERLOGGED.color_hex};"></i>70+ Sustained wet</span>
+    `;
+  return `
+    <div class="cw-range-wrap${compact ? ' is-compact' : ''}" aria-label="4-zone calibrated wetness range bar">
+      <div class="cw-range-bar">
+        <span class="cw-range-seg cw-seg-dry" style="width:25%"></span>
+        <span class="cw-range-seg cw-seg-typical" style="width:40%"></span>
+        <span class="cw-range-seg cw-seg-wet" style="width:20%"></span>
+        <span class="cw-range-seg cw-seg-saturated" style="width:15%"></span>
+        ${markerHtml}
       </div>
+      ${labelsHtml}
     </div>
   `;
+}
 
-  if (isColdStart) {
-    const u52108 = sat?.upland_baseflow_context?.upper_tone_52108;
-    const u52116 = sat?.upland_baseflow_context?.upper_parrett_52116;
-    const base52108 = u52108?.baseline_mAOD ?? API30_CONFIG.upland_baseflow_benchmarks['52108'].baseline_mAOD;
-    const base52116 = u52116?.baseline_mAOD ?? API30_CONFIG.upland_baseflow_benchmarks['52116'].baseline_mAOD;
-    const tText = typeof u52108?.stage_mAOD === 'number'
-      ? `52108 ${u52108.stage_mAOD.toFixed(2)}m (base ${base52108.toFixed(2)}m)`
-      : `52108 base ${base52108.toFixed(2)}m`;
-    const pText = typeof u52116?.stage_mAOD === 'number'
-      ? `52116 ${u52116.stage_mAOD.toFixed(2)}m (base ${base52116.toFixed(2)}m)`
-      : `52116 base ${base52116.toFixed(2)}m`;
+function buildCatchmentWetnessSparklineHtml(series, span, activeFeederObj, activeBandMeta) {
+  const windowed = filterSeriesBySpan(series, span);
+  const isSingle = Boolean(activeFeederObj);
+  const stationId = isSingle ? String(activeFeederObj.station_id) : null;
 
+  const plotPts = [];
+  for (const pt of windowed) {
+    if (!pt || !pt.date) continue;
+    if (isSingle) {
+      const stageVal = pt.stations_mAOD?.[stationId];
+      if (typeof stageVal === 'number' && Number.isFinite(stageVal)) {
+        plotPts.push({
+          date: String(pt.date).slice(0, 10),
+          value: stageVal,
+          percentile: typeof pt.median_percentile === 'number' ? pt.median_percentile : null,
+          band: pt.band || null,
+          rainMm: typeof pt.basin_rain_mm === 'number' ? pt.basin_rain_mm : null,
+          reportingCount: pt.reporting_count ?? null
+        });
+      }
+    } else if (typeof pt.median_percentile === 'number' && Number.isFinite(pt.median_percentile)) {
+      plotPts.push({
+        date: String(pt.date).slice(0, 10),
+        value: Math.max(0, Math.min(100, pt.median_percentile)),
+        percentile: Math.max(0, Math.min(100, pt.median_percentile)),
+        band: pt.band || null,
+        rainMm: typeof pt.basin_rain_mm === 'number' ? pt.basin_rain_mm : null,
+        reportingCount: pt.reporting_count ?? null
+      });
+    }
+  }
+
+  if (plotPts.length === 0) {
     return `
-      <div class="history-wetness-hero sponge-partial" id="history-ground-wetness-hero">
-        <div class="history-wetness-top">
-          <div class="history-wetness-heading">
-            <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', '30-Day Weighted Rainfall')}</span>
-            <span class="sponge-regime-pill sponge-partial">🕒 Partial (${days}/30d)</span>
-          </div>
-          <div class="history-wetness-readout">
-            <strong>API₃₀ Awaiting 7+ days</strong>
-            <span>${days}/30d observed</span>
-          </div>
-        </div>
-        <p class="history-wetness-desc">API₃₀ requires 7+ valid days (${days}/30d available) • Paired with upland baseflow (${escapeHtml(tText)} • ${escapeHtml(pText)})</p>
-        <p class="history-wetness-caveat">Prior observed rainfall index only (does not measure soil moisture or evaporation) — not a flood forecast or warning.</p>
-        ${meterSegmentsHtml}
+      <div class="cw-sparkline-empty" role="status">
+        Awaiting daily baseflow archive points for this ${isSingle ? 'feeder river' : 'window'}.
       </div>
     `;
   }
 
-  const regimeMeta = classifyApi30Regime(sat.api_30_mm);
-  const covText = sat.is_normalized
-    ? `${days}/30d observed (normalized)`
-    : `${days}/30d observed`;
+  const svgW = CW_SVG_W;
+  const svgH = CW_SVG_H;
+  const padLeft = 52;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 26;
+  const drawW = svgW - padLeft - padRight;
+  const drawH = svgH - padTop - padBottom;
+
+  let yMin = 0;
+  let yMax = 100;
+  const guides = [];
+  const yTicks = [];
+
+  if (isSingle) {
+    const vals = plotPts.map((p) => p.value);
+    const rawMin = Math.min(...vals);
+    const rawMax = Math.max(...vals);
+    const cal = activeFeederObj.calibration || null;
+    let lo = rawMin;
+    let hi = rawMax;
+    if (cal) {
+      const candidates = [
+        { key: 'p25', val: cal.p25, label: `Typical P25 (${cal.p25?.toFixed(2)}m)`, color: '#818cf8' },
+        { key: 'p65', val: cal.p65, label: `Wet Winter P65 (${cal.p65?.toFixed(2)}m)`, color: '#c084fc' },
+        { key: 'p85', val: cal.p85, label: `Saturated P85 (${cal.p85?.toFixed(2)}m)`, color: '#f0abfc' }
+      ];
+      for (const c of candidates) {
+        if (typeof c.val === 'number' && Number.isFinite(c.val)) {
+          if (c.val >= rawMin - 0.35 && c.val <= rawMax + 0.35) {
+            lo = Math.min(lo, c.val);
+            hi = Math.max(hi, c.val);
+          }
+          guides.push(c);
+        }
+      }
+    }
+    const spanY = hi - lo;
+    const padY = spanY < 0.02 ? 0.05 : spanY * 0.14;
+    yMin = lo - padY;
+    yMax = hi + padY;
+    const yMid = (yMin + yMax) / 2;
+    const seenTickLabels = new Set();
+    for (const tv of [yMax, yMid, yMin]) {
+      const lbl = `${tv.toFixed(2)}m`;
+      if (!seenTickLabels.has(lbl)) {
+        seenTickLabels.add(lbl);
+        yTicks.push({ val: tv, label: lbl });
+      }
+    }
+  } else {
+    yMin = 0;
+    yMax = 100;
+    guides.push(
+      { key: 'p85', val: 85, label: 'Saturated (85th+)', color: '#f0abfc' },
+      { key: 'p65', val: 65, label: 'Wet Winter (65th–84th)', color: '#c084fc' },
+      { key: 'p25', val: 25, label: null, color: '#818cf8' }
+    );
+    for (const tv of [100, 85, 65, 25, 0]) {
+      yTicks.push({ val: tv, label: `${tv}%` });
+    }
+  }
+
+  const yDenom = Math.max(0.0001, yMax - yMin);
+  const xFor = (idx) => (plotPts.length === 1 ? padLeft + drawW / 2 : padLeft + (idx / (plotPts.length - 1)) * drawW);
+  const yFor = (val) => padTop + (1 - Math.max(0, Math.min(1, (val - yMin) / yDenom))) * drawH;
+
+  const coords = plotPts.map((pt, idx) => ({
+    x: Number(xFor(idx).toFixed(1)),
+    y: Number(yFor(pt.value).toFixed(1)),
+    ...pt
+  }));
+
+  const lineD = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x},${pt.y}`).join(' ');
+  const baseY = (padTop + drawH).toFixed(1);
+  const areaD = coords.length > 1
+    ? `M${coords[0].x},${baseY} ${coords.map((pt) => `L${pt.x},${pt.y}`).join(' ')} L${coords[coords.length - 1].x},${baseY} Z`
+    : '';
+
+  const strokeColor = activeBandMeta?.hex || '#c084fc';
+  const fillRgba = strokeColor === '#818cf8'
+    ? 'rgba(129, 140, 248, 0.16)'
+    : (strokeColor === '#f0abfc'
+      ? 'rgba(240, 171, 252, 0.18)'
+      : (strokeColor === '#64748b' ? 'rgba(100, 116, 139, 0.16)' : 'rgba(192, 132, 252, 0.16)'));
+
+  const yTicksSvg = yTicks.map((t) => {
+    const y = yFor(t.val).toFixed(1);
+    return `
+      <line x1="${padLeft}" y1="${y}" x2="${svgW - padRight}" y2="${y}" stroke="#334155" stroke-width="0.7" stroke-opacity="0.45" />
+      <text x="${padLeft - 7}" y="${(Number(y) + 4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, monospace">${escapeHTML(t.label)}</text>
+    `;
+  }).join('');
+
+  // Left-anchored opaque dark-pill band labels (drawn above the curve, clear of right-side peak/today dots)
+  const placedPillYs = [];
+  const guideLinesList = [];
+  const guidePillsList = [];
+  for (const g of guides) {
+    if (typeof g.val !== 'number' || g.val < yMin || g.val > yMax) continue;
+    const y = Number(yFor(g.val).toFixed(1));
+    guideLinesList.push(`<line x1="${padLeft}" y1="${y}" x2="${svgW - padRight}" y2="${y}" stroke="${g.color}" stroke-width="1.2" stroke-opacity="0.75" stroke-dasharray="4 3" />`);
+    if (!g.label) continue;
+    if (placedPillYs.some((py) => Math.abs(py - y) < 20)) continue;
+    placedPillYs.push(y);
+    const pillW = Math.max(84, g.label.length * 6.3 + 16);
+    const pillX = padLeft + 8;
+    const pillY = Math.max(padTop + 2, Math.min(padTop + drawH - 18, y - 9));
+    guidePillsList.push(`
+      <g class="cw-threshold-pill" aria-hidden="true">
+        <rect x="${pillX}" y="${pillY.toFixed(1)}" width="${pillW.toFixed(1)}" height="18" rx="4" fill="rgba(15, 23, 42, 0.92)" stroke="${g.color}" stroke-width="0.9" stroke-opacity="0.8" />
+        <text x="${(pillX + 7).toFixed(1)}" y="${(pillY + 12.5).toFixed(1)}" font-size="10.5" font-weight="600" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif">${escapeHTML(g.label)}</text>
+      </g>
+    `);
+  }
+  const guideLinesSvg = guideLinesList.join('');
+  const guidePillsSvg = guidePillsList.join('');
+
+  // Peak & Today dots
+  let peakIdx = 0;
+  for (let i = 1; i < coords.length; i++) {
+    if (coords[i].value > coords[peakIdx].value) peakIdx = i;
+  }
+  const todayPt = coords[coords.length - 1];
+  const peakPt = coords[peakIdx];
+  const showDistinctPeak = coords.length > 2 && peakIdx !== coords.length - 1 && (peakPt.value - todayPt.value) > (isSingle ? 0.02 : 2);
+  const peakDotSvg = showDistinctPeak
+    ? `<circle cx="${peakPt.x}" cy="${peakPt.y}" r="3.8" fill="#f0abfc" stroke="#0f172a" stroke-width="1.5" />`
+    : '';
+  const todayDotSvg = `<circle cx="${todayPt.x}" cy="${todayPt.y}" r="4.8" fill="${strokeColor}" stroke="#f8fafc" stroke-width="1.8" />`;
+
+  // X-axis labels
+  const startLabel = formatShortDate(coords[0].date) || coords[0].date;
+  const midPt = coords[Math.floor((coords.length - 1) / 2)];
+  const midLabel = formatShortDate(midPt.date) || midPt.date;
+  const endLabel = formatShortDate(todayPt.date) || todayPt.date;
+  const xTicksSvg = `
+    <text x="${padLeft}" y="${svgH - 6}" text-anchor="start" font-size="11.5" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif">${escapeHTML(startLabel)}</text>
+    ${coords.length > 4 ? `<text x="${(padLeft + drawW / 2).toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-size="11.5" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif">${escapeHTML(midLabel)}</text>` : ''}
+    <text x="${svgW - padRight}" y="${svgH - 6}" text-anchor="end" font-size="11.5" font-weight="600" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif">${escapeHTML(endLabel)}</text>
+  `;
+
+  const pointsAttr = JSON.stringify(coords.map((c) => Number(c.value.toFixed(isSingle ? 2 : 0))));
+  const timestampsAttr = JSON.stringify(coords.map((c) => c.date));
+  const scrubMetaAttr = JSON.stringify(coords.map((c) => ({
+    x: c.x,
+    y: c.y,
+    d: c.date,
+    v: Number(c.value.toFixed(isSingle ? 2 : 0)),
+    b: c.band,
+    r: c.rainMm,
+    n: c.reportingCount
+  })));
+  const unitStr = isSingle ? 'mAOD' : '%ile';
+  const defaultReadout = isSingle
+    ? `↔ Hover, tap, or use arrow keys to inspect ${activeFeederObj.short_label || activeFeederObj.name} daily stage (${span}) · Latest (${endLabel}): ${todayPt.value.toFixed(2)} mAOD`
+    : `↔ Hover, tap, or use arrow keys to inspect daily baseflow (${span}) · Latest (${endLabel}): ${formatOrdinal(todayPt.value)} %ile`;
 
   return `
-    <div class="history-wetness-hero ${escapeHtml(regimeMeta.badge_class)}" id="history-ground-wetness-hero">
-      <div class="history-wetness-top">
-        <div class="history-wetness-heading">
-          <span class="history-wetness-kicker">${renderJargonTerm('Catchment Sponge', '30-Day Weighted Rainfall')}</span>
-          <span class="sponge-regime-pill ${escapeHtml(regimeMeta.badge_class)}">${escapeHtml(regimeMeta.icon)} ${escapeHtml(regimeMeta.label)}</span>
-        </div>
-        <div class="history-wetness-readout">
-          <strong>API₃₀ ${sat.api_30_mm.toFixed(1)} mm</strong>
-          <span>${escapeHtml(covText)}</span>
-        </div>
+    <div class="sparkline-wrapper cw-sparkline-wrapper" tabindex="0" role="region"
+         aria-label="${escapeAttr(`Interactive ${isSingle ? activeFeederObj.name : 'Somerset catchment wetness'} ${span} chart. Hover, tap, or press Left and Right arrow keys to inspect daily readings.`)}">
+      <svg class="cw-sparkline-svg" viewBox="0 0 ${svgW} ${svgH}"
+           data-points="${escapeAttr(pointsAttr)}"
+           data-timestamps="${escapeAttr(timestampsAttr)}"
+           data-ymin="${escapeAttr(String(Number(yMin.toFixed(2))))}"
+           data-ymax="${escapeAttr(String(Number(yMax.toFixed(2))))}"
+           data-unit="${escapeAttr(unitStr)}"
+           data-feeder-name="${escapeAttr(isSingle ? (activeFeederObj.short_label || activeFeederObj.name) : 'All 4 Somerset Feeders')}"
+           data-scrub-points="${escapeAttr(scrubMetaAttr)}">
+        <rect x="${padLeft}" y="${padTop}" width="${drawW}" height="${drawH}" rx="4" fill="#0b1120" fill-opacity="0.75" />
+        ${yTicksSvg}
+        ${guideLinesSvg}
+        ${areaD ? `<path d="${areaD}" fill="${fillRgba}" />` : ''}
+        ${coords.length > 1 ? `<path d="${lineD}" fill="none" stroke="${strokeColor}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />` : ''}
+        ${peakDotSvg}
+        ${guidePillsSvg}
+        ${todayDotSvg}
+        <line class="sparkline-crosshair" x1="0" y1="${padTop}" x2="0" y2="${padTop + drawH}" stroke="#f8fafc" stroke-width="1.2" stroke-dasharray="3 3" style="display:none;pointer-events:none;" />
+        <circle class="sparkline-dot-halo" cx="0" cy="0" r="8" fill="${strokeColor}" fill-opacity="0.28" style="display:none;pointer-events:none;" />
+        <circle class="sparkline-dot-highlight" cx="0" cy="0" r="4.5" fill="#ffffff" stroke="${strokeColor}" stroke-width="2" style="display:none;pointer-events:none;" />
+        <rect class="sparkline-touch-overlay" x="${padLeft}" y="${padTop}" width="${drawW}" height="${drawH}" fill="transparent" style="touch-action:none;cursor:crosshair;" />
+        ${xTicksSvg}
+      </svg>
+      <div class="sparkline-tooltip cw-sparkline-tooltip" style="display:none;" aria-hidden="true"></div>
+      <div class="radar-readout-bar cw-sparkline-readout" id="cw-sparkline-readout" role="status" aria-live="polite" data-default-text="${escapeAttr(defaultReadout)}">
+        ${escapeHTML(defaultReadout)}
       </div>
-      <p class="history-wetness-desc">${escapeHtml(regimeMeta.description)} • Age-weighted EA rain gauge average (10%/day decay)</p>
-      <p class="history-wetness-caveat">Prior observed rainfall index only (does not measure soil moisture or evaporation) — not a flood forecast or warning.</p>
-      ${meterSegmentsHtml}
     </div>
   `;
 }
@@ -894,7 +1156,94 @@ function formatBoreholeBandMeta(rangeBand) {
   return { label: 'Awaiting sync', cls: 'borehole-band-unavailable' };
 }
 
-function buildGroundObservationsHtml(soilContext) {
+function buildCosmosSparklineSvg(seriesDaily, span) {
+  const windowed = filterSeriesBySpan(seriesDaily, span);
+  const pts = windowed
+    .map((pt) => ({
+      date: pt?.date ? String(pt.date).slice(0, 10) : '',
+      val: typeof pt?.cosmos_vwc_pct === 'number' && Number.isFinite(pt.cosmos_vwc_pct) ? pt.cosmos_vwc_pct : null
+    }))
+    .filter((p) => p.val !== null);
+  if (pts.length < 2) {
+    return '<div class="cw-mini-spark-empty">Awaiting daily moisture series</div>';
+  }
+  const w = 320;
+  const h = 44;
+  const padX = 6;
+  const padY = 6;
+  const vals = pts.map((p) => p.val);
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const spanV = Math.max(2, hi - lo);
+  const yMin = lo - spanV * 0.12;
+  const yMax = hi + spanV * 0.12;
+  const coords = pts.map((p, i) => {
+    const x = padX + (i / (pts.length - 1)) * (w - padX * 2);
+    const y = padY + (1 - (p.val - yMin) / Math.max(0.1, yMax - yMin)) * (h - padY * 2);
+    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+  });
+  const d = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
+  const last = coords[coords.length - 1];
+  return `
+    <svg class="cw-mini-spark-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Regional soil moisture trend">
+      <path d="${d}" fill="none" stroke="#e2e8f0" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="${last.x}" cy="${last.y}" r="3.2" fill="#818cf8" stroke="#f8fafc" stroke-width="1.2" />
+    </svg>
+  `;
+}
+
+function summarizeBoreholeTrends(stations) {
+  const withLevel = stations.filter((b) => b && typeof b.level_mAOD === 'number' && Number.isFinite(b.level_mAOD));
+  if (withLevel.length === 0) {
+    return 'Awaiting Dorset chalk borehole telemetry sync.';
+  }
+  const withinCount = withLevel.filter((b) => b.range_band === 'WITHIN_TYPICAL').length;
+  const aboveCount = withLevel.filter((b) => b.range_band === 'ABOVE_TYPICAL').length;
+  const belowCount = withLevel.filter((b) => b.range_band === 'BELOW_TYPICAL').length;
+
+  let bandSummary = '';
+  if (withinCount === withLevel.length) {
+    bandSummary = `All ${withLevel.length} chalk boreholes sit within their typical winter band`;
+  } else if (aboveCount === withLevel.length) {
+    bandSummary = `All ${withLevel.length} chalk boreholes sit above their typical range`;
+  } else if (belowCount === withLevel.length) {
+    bandSummary = `All ${withLevel.length} chalk boreholes sit below their typical range`;
+  } else {
+    const parts = [];
+    if (withinCount > 0) parts.push(`${withinCount} within typical`);
+    if (aboveCount > 0) parts.push(`${aboveCount} above typical`);
+    if (belowCount > 0) parts.push(`${belowCount} below typical`);
+    bandSummary = parts.length > 0 ? parts.join(', ') : `${withLevel.length} chalk boreholes reporting`;
+  }
+
+  const withDelta = withLevel.filter((b) => typeof b.delta_7d_m === 'number' && Number.isFinite(b.delta_7d_m));
+  if (withDelta.length === 0) {
+    return `${bandSummary} (7-day trend awaiting history).`;
+  }
+  let rising = 0;
+  let falling = 0;
+  let steady = 0;
+  for (const b of withDelta) {
+    if (b.delta_7d_m > 0.01) rising++;
+    else if (b.delta_7d_m < -0.01) falling++;
+    else steady++;
+  }
+  const deltaParts = [];
+  if (rising > 0) deltaParts.push(`${rising} rising`);
+  if (falling > 0) deltaParts.push(`${falling} falling`);
+  if (steady > 0) deltaParts.push(`${steady} steady`);
+  return `${bandSummary} (${deltaParts.join(', ')} over 7 days).`;
+}
+
+function mapCosmosBandLabel(bandCode) {
+  if (bandCode === 'DRY_LOW' || bandCode === 'DRY') return 'Dry';
+  if (bandCode === 'TYPICAL' || bandCode === 'DAMP') return 'Damp';
+  if (bandCode === 'WET_WINTER' || bandCode === 'WET') return 'Wet';
+  if (bandCode === 'SATURATED') return 'Saturated';
+  return null;
+}
+
+function buildRegionalDrawerHtml(soilContext, span, utcYear) {
   const rawSites = Array.isArray(soilContext?.cosmos_uk?.sites) ? soilContext.cosmos_uk.sites : [];
   const allowedIds = ['NWYKE', 'SYDLG'];
   const siteById = new Map();
@@ -904,38 +1253,17 @@ function buildGroundObservationsHtml(soilContext) {
     }
   }
 
-  const cosmosDefaults = [
-    { site_id: 'NWYKE', display: 'NWYKE — North Wyke (Devon clay)' },
-    { site_id: 'SYDLG', display: 'SYDLG — Sydling (Dorset chalk hills)' }
+  const cosmosMeta = [
+    { site_id: 'NWYKE', title: 'Devon Clay Proxy — North Wyke (~60 km W)' },
+    { site_id: 'SYDLG', title: 'Dorset Chalk Proxy — Sydling (~35 km SE)' }
   ];
 
-  const cosmosCardsHtml = cosmosDefaults.map(({ site_id, display }) => {
-    const s = siteById.get(site_id);
-    const vwcText = (s && typeof s.latest_vwc_pct === 'number' && Number.isFinite(s.latest_vwc_pct))
-      ? `${s.latest_vwc_pct.toFixed(1)}% VWC`
-      : 'VWC awaiting sync';
-    const peText = (s && typeof s.latest_pe_mm_day === 'number' && Number.isFinite(s.latest_pe_mm_day))
-      ? `PE ${s.latest_pe_mm_day.toFixed(1)} mm/day`
-      : 'PE N/A';
-    const obsDate = s?.latest_vwc_date
-      ? s.latest_vwc_date.slice(0, 10)
-      : (s?.latest_observed_date ? s.latest_observed_date.slice(0, 10) : null);
-    const statusText = s
-      ? (obsDate ? `${obsDate}${s.is_stale ? ' (cached)' : ''}` : 'Awaiting daily sync')
-      : 'Awaiting daily sync';
-
-    return `
-      <div class="ground-obs-item" data-cosmos-site="${escapeHtml(site_id)}">
-        <div class="ground-obs-item-name">${escapeHtml(display)}</div>
-        <div class="ground-obs-item-metrics">
-          <strong>${escapeHtml(vwcText)}</strong>
-          <span>•</span>
-          <span>${escapeHtml(peText)}</span>
-          <span class="ground-obs-item-date">${escapeHtml(statusText)}</span>
-        </div>
-      </div>
-    `;
-  }).join('');
+  const nwyke = siteById.get('NWYKE');
+  const nwykeCal = nwyke?.calibration_4yr || null;
+  const nwykeBand = mapCosmosBandLabel(nwykeCal?.band_code);
+  const nwykePreview = (nwykeCal && typeof nwykeCal.latest_percentile === 'number' && nwykeBand)
+    ? `Devon clay: ${nwykeBand} (${formatOrdinal(nwykeCal.latest_percentile)} %ile${nwykeCal.drying_label ? `, ${nwykeCal.drying_label.toLowerCase()}` : ''})`
+    : (nwyke && typeof nwyke.latest_vwc_pct === 'number' ? `Devon clay: ${nwyke.latest_vwc_pct.toFixed(1)}% moisture` : 'Devon clay: Awaiting sync');
 
   const rawBoreholes = Array.isArray(soilContext?.dorset_boreholes?.stations)
     ? soilContext.dorset_boreholes.stations
@@ -950,68 +1278,351 @@ function buildGroundObservationsHtml(soilContext) {
     { station_id: '44237', name: 'Dickley Down' },
     { station_id: '44236', name: 'Doles Ash' }
   ];
+  const orderedBoreholes = boreholeDefaults.map((d) => boreholeById.get(d.station_id) || { ...d, level_mAOD: null });
+  const anyBoreholeLive = orderedBoreholes.some((b) => typeof b.level_mAOD === 'number' && Number.isFinite(b.level_mAOD));
+  const risingCount = orderedBoreholes.filter((b) => typeof b.delta_7d_m === 'number' && b.delta_7d_m > 0.01).length;
+  const fallingCount = orderedBoreholes.filter((b) => typeof b.delta_7d_m === 'number' && b.delta_7d_m < -0.01).length;
+  const aquiferPreview = anyBoreholeLive
+    ? `Dorset aquifers: ${risingCount > fallingCount ? 'Typical & rising' : (fallingCount > risingCount ? 'Typical & falling' : 'Typical & steady')}`
+    : 'Dorset aquifers: Awaiting sync';
 
-  const boreholeCardsHtml = boreholeDefaults.map(({ station_id, name }) => {
-    const b = boreholeById.get(station_id);
-    const displayName = b?.name || name;
-    const levelText = (b && typeof b.level_mAOD === 'number' && Number.isFinite(b.level_mAOD))
-      ? `${b.level_mAOD.toFixed(2)} mAOD`
-      : 'Awaiting sync';
-    const delta24h = formatBoreholeDelta(b?.delta_24h_m, '24h');
-    const delta7d = formatBoreholeDelta(b?.delta_7d_m, '7d');
-    const band = formatBoreholeBandMeta(b?.range_band);
-    const typicalText = (typeof b?.typical_range_low_mAOD === 'number' && typeof b?.typical_range_high_mAOD === 'number')
+  const cosmosCardsHtml = cosmosMeta.map(({ site_id, title }) => {
+    const s = siteById.get(site_id);
+    const cal = s?.calibration_4yr || null;
+    const hasVwc = s && typeof s.latest_vwc_pct === 'number' && Number.isFinite(s.latest_vwc_pct);
+    const hasPe = s && typeof s.latest_pe_mm_day === 'number' && Number.isFinite(s.latest_pe_mm_day);
+    const vwcText = hasVwc ? `${s.latest_vwc_pct.toFixed(1)}% moisture` : 'Moisture awaiting sync';
+    const dryingBase = cal?.drying_label ? String(cal.drying_label).replace(/\s*\([^)]*\)\s*$/, '').trim() : null;
+    const dryingText = dryingBase
+      ? `${dryingBase}${hasPe ? ` (${s.latest_pe_mm_day.toFixed(1)} mm/day)` : ''}`
+      : (hasPe ? `Evaporation ${s.latest_pe_mm_day.toFixed(1)} mm/day` : 'Drying rate awaiting sync');
+
+    const pct = (cal && typeof cal.latest_percentile === 'number' && Number.isFinite(cal.latest_percentile))
+      ? cal.latest_percentile
+      : null;
+    const bandLbl = mapCosmosBandLabel(cal?.band_code);
+    const rightStatus = (pct !== null && bandLbl)
+      ? `${bandLbl} · ${formatOrdinal(pct)} %ile`
+      : (hasVwc ? '4-yr %ile awaiting sync' : 'Awaiting sync');
+
+    const rangeNote = (cal && typeof cal.min_pct === 'number' && typeof cal.p50_pct === 'number' && typeof cal.max_pct === 'number')
+      ? `4-yr range: ${cal.min_pct.toFixed(0)}% summer dry — ${cal.p50_pct.toFixed(0)}% median — ${cal.max_pct.toFixed(0)}% peak`
+      : (s?.latest_vwc_date ? `Latest observation: ${String(s.latest_vwc_date).slice(0, 10)}` : 'Awaiting 4-year calibration');
+
+    return `
+      <div class="cw-regional-item" data-cosmos-site="${escapeAttr(site_id)}">
+        <div class="cw-regional-item-head">
+          <strong class="cw-regional-item-title">${escapeHTML(title)}</strong>
+          <span class="cw-regional-item-badge">${escapeHTML(rightStatus)}</span>
+        </div>
+        <div class="cw-regional-item-meta">${escapeHTML(vwcText)} • ${escapeHTML(dryingText)}</div>
+        ${buildWetnessRangeBarHtml(pct, cal?.band_code || null, true)}
+        <div class="cw-mini-spark-wrap">${buildCosmosSparklineSvg(s?.series_daily || [], span)}</div>
+        <div class="cw-regional-item-foot">${escapeHTML(rangeNote)}</div>
+      </div>
+    `;
+  }).join('');
+
+  const boreholeSummaryText = summarizeBoreholeTrends(orderedBoreholes);
+  const boreholeCardsHtml = orderedBoreholes.map((b) => {
+    const stationId = String(b.station_id);
+    const displayName = b.name || stationId;
+    const hasLevel = typeof b.level_mAOD === 'number' && Number.isFinite(b.level_mAOD);
+    const levelText = hasLevel ? `${b.level_mAOD.toFixed(2)} mAOD` : 'Awaiting sync';
+    const hasLow = typeof b.typical_range_low_mAOD === 'number' && Number.isFinite(b.typical_range_low_mAOD);
+    const hasHigh = typeof b.typical_range_high_mAOD === 'number' && Number.isFinite(b.typical_range_high_mAOD);
+    const typicalText = (hasLow && hasHigh)
       ? `Typical: ${b.typical_range_low_mAOD.toFixed(1)}–${b.typical_range_high_mAOD.toFixed(1)} mAOD`
       : 'Typical range via EA Groundwater';
 
+    let trendPart = '';
+    if (typeof b.delta_7d_m === 'number' && Number.isFinite(b.delta_7d_m)) {
+      const sign = b.delta_7d_m > 0 ? '+' : '';
+      const dir = b.delta_7d_m > 0.01 ? 'Rising' : (b.delta_7d_m < -0.01 ? 'Falling' : 'Steady');
+      trendPart = ` · ${dir} ${sign}${b.delta_7d_m.toFixed(2)}m (7d)`;
+    }
+    const band = formatBoreholeBandMeta(b.range_band);
+    const rightMeta = hasLevel ? `${band.label}${trendPart}` : 'Awaiting sync';
+
+    // Map level onto a 20%..80% typical window so below/above typical dots stay inside [3%, 97%]
+    let dotLeftPct = null;
+    if (hasLevel && hasLow && hasHigh && hasHigh > hasLow) {
+      const norm = (b.level_mAOD - hasLow) / (hasHigh - hasLow);
+      const mapped = 20 + norm * 60;
+      dotLeftPct = Math.max(3, Math.min(97, mapped)).toFixed(1);
+    }
+
     return `
-      <div class="ground-obs-item" data-borehole-id="${escapeHtml(station_id)}">
-        <div class="ground-obs-item-head">
-          <span class="ground-obs-item-name">${escapeHtml(displayName)} <code>${escapeHtml(station_id)}</code></span>
-          <span class="borehole-band-pill ${escapeHtml(band.cls)}">${escapeHtml(band.label)}</span>
+      <div class="cw-regional-item cw-borehole-item" data-borehole-id="${escapeAttr(stationId)}">
+        <div class="cw-regional-item-head">
+          <strong class="cw-regional-item-title">${escapeHTML(displayName)}</strong>
+          <span class="cw-regional-item-badge ${escapeAttr(band.cls)}">${escapeHTML(rightMeta)}</span>
         </div>
-        <div class="ground-obs-item-metrics">
-          <strong>${escapeHtml(levelText)}</strong>
-          <span>•</span>
-          <span>${escapeHtml(delta24h)}</span>
-          <span>•</span>
-          <span>${escapeHtml(delta7d)}</span>
+        <div class="cw-borehole-bar" aria-label="${escapeAttr(`${displayName} groundwater level position`)}">
+          <span class="cw-bh-seg cw-bh-below" style="width:20%"></span>
+          <span class="cw-bh-seg cw-bh-within" style="width:60%"></span>
+          <span class="cw-bh-seg cw-bh-above" style="width:20%"></span>
+          ${dotLeftPct !== null ? `<span class="cw-range-marker" style="left:${dotLeftPct}%;"></span>` : ''}
         </div>
-        <div class="ground-obs-item-sub">${escapeHtml(typicalText)}${b?.is_stale ? ' (cached)' : ''}</div>
+        <div class="cw-regional-item-foot">${escapeHTML(levelText)} (${escapeHTML(typicalText)})${b.is_stale ? ' (cached)' : ''}</div>
       </div>
     `;
   }).join('');
 
   return `
-    <div class="ground-observations-grid" id="history-ground-observations" role="region" aria-label="Ground Observations: Soil Moisture and Chalk Boreholes">
-      <section class="ground-obs-card ground-obs-cosmos" aria-label="Direct Soil Moisture UKCEH COSMOS-UK">
-        <div class="ground-obs-header">
-          <h3>🌱 Direct Soil Moisture <small>(UKCEH COSMOS-UK, OGL v3.0)</small></h3>
-          <span class="rainfall-cosmos-tag">TADHM excluded</span>
-        </div>
-        <div class="ground-obs-list">${cosmosCardsHtml}</div>
-        <p class="ground-obs-caveat">
-          Last 10 days unchecked / subject to routine UKCEH weekly quality control checks • Contains UKCEH COSMOS-UK data &copy; UK Centre for Ecology and Hydrology, NERC NE/R016429/1 (UK-SCAPE, OGL v3.0).
+    <details id="regional-ground-drawer" class="cw-regional-drawer"${state.cwDrawerOpen ? ' open' : ''}>
+      <summary class="cw-regional-summary">
+        <span class="cw-regional-summary-text">
+          <strong>🧭 Nearby Regional Soil &amp; Chalk Reference (Outside Somerset — Devon &amp; Dorset)</strong>
+          <span class="cw-regional-summary-preview"> • ${escapeHTML(nwykePreview)} • ${escapeHTML(aquiferPreview)}</span>
+        </span>
+        <span class="cw-regional-toggle-label" aria-hidden="true"></span>
+      </summary>
+      <div class="cw-regional-body">
+        <p class="cw-regional-disclaimer">
+          Somerset Levels has no active live soil probe (Tadham Moor closed) or live EA borehole. These nearest UKCEH &amp; EA sites (~35–65 km away) provide regional corroboration only.
         </p>
-      </section>
-      <section class="ground-obs-card ground-obs-boreholes" aria-label="EA Dorset Chalk Boreholes">
-        <div class="ground-obs-header">
-          <h3>🪨 EA Dorset Chalk Boreholes <small>(Wessex Chalk, OGL v3.0)</small></h3>
-          <span class="rainfall-cosmos-tag">Upper Parrett &amp; Yeo</span>
+        <div class="cw-regional-grid">
+          <section class="cw-regional-col" aria-label="Regional Soil Moisture Proxies">
+            <h3 class="cw-regional-col-title">🌱 Regional Soil Moisture Proxies (4-Year UKCEH Calibrated)</h3>
+            <div class="cw-regional-list">${cosmosCardsHtml}</div>
+            <p class="cw-regional-attribution">
+              Last 10 days unchecked / subject to routine UKCEH weekly QC • UKCEH COSMOS-UK (NERC NE/R016429/1, UK-SCAPE, OGL v3.0; Tadham Moor inactive/excluded).
+            </p>
+          </section>
+          <section class="cw-regional-col" aria-label="Wessex / Dorset Chalk Aquifers">
+            <h3 class="cw-regional-col-title">🪨 Wessex / Dorset Chalk Aquifers (Headwater Spring Context)</h3>
+            <p class="cw-regional-borehole-summary">${escapeHTML(boreholeSummaryText)}</p>
+            <div class="cw-regional-list">${boreholeCardsHtml}</div>
+            <p class="cw-regional-attribution">
+              Ambient context only — not an official flood warning • Contains Environment Agency data &copy; Crown copyright and database right ${utcYear} (OGL v3.0).
+            </p>
+          </section>
         </div>
-        <div class="ground-obs-borehole-grid">${boreholeCardsHtml}</div>
-        <p class="ground-obs-caveat">
-          Ambient upper-catchment groundwater head (mAOD) vs EA typical range • Contains Environment Agency data &copy; Crown copyright and database right 2026 (OGL v3.0).
-        </p>
+      </div>
+    </details>
+  `;
+}
+
+function buildCatchmentWetnessHtml(payload) {
+  const cw = payload?.catchment_wetness || null;
+  const sat = payload?.catchment_saturation || null;
+  const soilCtx = payload?.soil_groundwater_context || null;
+  const span = CW_SPAN_DAYS[state.cwSpan] ? state.cwSpan : '1y';
+  const utcYear = new Date().getUTCFullYear();
+
+  const spanButtonsHtml = ['30d', '90d', '1y'].map((s) => {
+    const isActive = span === s;
+    return `<button type="button" class="cw-span-btn${isActive ? ' active' : ''}" data-cw-span="${s}" aria-pressed="${isActive ? 'true' : 'false'}">${s}</button>`;
+  }).join('');
+
+  const isDegraded = !cw ||
+    typeof cw !== 'object' ||
+    cw.status === 'unavailable' ||
+    cw.status === 'stale' ||
+    !Number.isFinite(cw.reporting_feeders_count) ||
+    cw.reporting_feeders_count <= 0 ||
+    !Number.isFinite(cw.median_percentile) ||
+    !cw.regime ||
+    !CW_BANDS[cw.regime];
+
+  if (isDegraded) {
+    const isStale = cw?.status === 'stale';
+    const badgeLabel = isStale
+      ? '🕒 HEADWATER BASEFLOW STALE — FALLBACK ACTIVE'
+      : '🕒 HEADWATER ARCHIVE SYNCING — FALLBACK ACTIVE';
+    let rainFallbackText = '30-day recent rain: Awaiting rainfall archive';
+    if (sat && typeof sat.api_30_mm === 'number' && Number.isFinite(sat.api_30_mm) && !sat.is_cold_start) {
+      const reg = classifyApi30Regime(sat.api_30_mm);
+      rainFallbackText = `30-day recent rain: ${sat.api_30_mm.toFixed(1)} mm · ${reg.label}`;
+    } else if (sat && typeof sat.window_days_available === 'number') {
+      rainFallbackText = `30-day recent rain: Partial (${sat.window_days_available}/30d observed)`;
+    }
+    const statusNotice = isStale
+      ? 'Headwater feeder daily baseflow readings are older than 24 hours. Live 15-minute river cards and the rainfall calendar below remain available.'
+      : 'Syncing 1-year Environment Agency daily river history. Live 15-minute river cards and the 30-day rainfall calendar below remain available.';
+
+    return `
+      <section class="radar-panel-card cw-section is-degraded" id="catchment-wetness-section" aria-label="Somerset Catchment Wetness and Runoff Readiness">
+        <div class="cw-header">
+          <div class="cw-header-text">
+            <h2 class="cw-title">Somerset Catchment Wetness &amp; Runoff Readiness</h2>
+            <p class="cw-subtitle">Measured from how high Somerset’s 4 upland rivers run between storms (2023–2026 EA archive • OGL v3.0)</p>
+          </div>
+          <div class="cw-span-group" role="group" aria-label="Select catchment wetness history window">
+            ${spanButtonsHtml}
+          </div>
+        </div>
+
+        <div class="cw-degraded-card" role="status">
+          <span class="cw-degraded-badge">${escapeHTML(badgeLabel)}</span>
+          <p class="cw-degraded-rain">${escapeHTML(rainFallbackText)}</p>
+        </div>
+
+        <div class="cw-degraded-notice">
+          <p>${escapeHTML(statusNotice)}</p>
+        </div>
+
+        ${soilCtx ? buildRegionalDrawerHtml(soilCtx, span, utcYear) : ''}
+        ${buildCatchmentWetnessFooterHtml(utcYear)}
       </section>
-    </div>
+    `;
+  }
+
+  const feeders = Array.isArray(cw.feeders) ? cw.feeders : [];
+  let selectedFeederObj = state.cwFeeder !== 'all'
+    ? feeders.find((f) => f && String(f.station_id) === String(state.cwFeeder)) || null
+    : null;
+  if (state.cwFeeder !== 'all' && !selectedFeederObj) {
+    state.cwFeeder = 'all';
+  }
+
+  const isSingle = Boolean(selectedFeederObj);
+  const reportingCount = Number(cw.reporting_feeders_count) || 0;
+  const totalCount = Number(cw.total_feeders_count) || feeders.length || 4;
+
+  // Hero metric & metadata (Percentile ALWAYS stays the big hero number in both views)
+  const activeBandCode = isSingle
+    ? (selectedFeederObj.band && CW_BANDS[selectedFeederObj.band] ? selectedFeederObj.band : null)
+    : cw.regime;
+  const activeBandMeta = activeBandCode ? CW_BANDS[activeBandCode] : CW_BANDS[cw.regime];
+
+  const heroPercentile = isSingle
+    ? (typeof selectedFeederObj.latest_percentile === 'number' && Number.isFinite(selectedFeederObj.latest_percentile)
+      ? selectedFeederObj.latest_percentile
+      : null)
+    : cw.median_percentile;
+  const heroPercentileText = heroPercentile !== null ? `${formatOrdinal(heroPercentile)} %ile` : 'Awaiting sync';
+
+  let heroSubline = '';
+  let heroLeftSub = '';
+  let heroDesc = '';
+
+  if (isSingle) {
+    const fShort = selectedFeederObj.short_label || selectedFeederObj.name || selectedFeederObj.station_id;
+    const fStage = typeof selectedFeederObj.latest_min_mAOD === 'number' && Number.isFinite(selectedFeederObj.latest_min_mAOD)
+      ? `${selectedFeederObj.latest_min_mAOD.toFixed(2)} mAOD`
+      : 'Stage awaiting sync';
+    const cal = selectedFeederObj.calibration;
+    const typRange = (cal && typeof cal.p25 === 'number' && typeof cal.p65 === 'number')
+      ? ` (4-yr typical: ${cal.p25.toFixed(2)}–${cal.p65.toFixed(2)} mAOD)`
+      : '';
+    heroSubline = `${fShort} · ${fStage}${typRange}`;
+    heroLeftSub = `${selectedFeederObj.name || fShort}${selectedFeederObj.is_stale ? ' · Stale (>24h)' : ' · 4-year EA Hydrology baseline'}`;
+    heroDesc = heroPercentile !== null
+      ? `${selectedFeederObj.name || fShort} is running in the ${activeBandMeta.shortLabel} band (${formatOrdinal(heroPercentile)} %ile between storms). ${activeBandMeta.desc}`
+      : `${selectedFeederObj.name || fShort} daily baseflow reading is currently awaiting sync.`;
+  } else {
+    const wetFeeders = feeders.filter((f) => f && !f.is_stale && (f.band === 'WET_WINTER' || f.band === 'SATURATED'));
+    const reportingFeeders = feeders.filter((f) => f && !f.is_stale && typeof f.latest_percentile === 'number');
+    const formatNameList = (arr) => (arr.length <= 1 ? (arr[0] || '') : `${arr.slice(0, -1).join(', ')} & ${arr[arr.length - 1]}`);
+    if (cw.status === 'partial' && reportingFeeders.length > 0 && reportingFeeders.length < totalCount) {
+      const names = formatNameList(reportingFeeders.map((f) => f.short_label || f.name));
+      heroLeftSub = `${reportingCount} of ${totalCount} feeders reporting (${names}) • ${wetFeeders.length} ≥ 65th %ile`;
+    } else if (wetFeeders.length > 0) {
+      const wetNames = formatNameList(wetFeeders.map((f) => f.short_label || f.name));
+      heroLeftSub = `${wetFeeders.length} of ${totalCount} local feeders ≥ 65th %ile (${wetNames})`;
+    } else {
+      heroLeftSub = `0 of ${totalCount} local feeders ≥ 65th %ile`;
+    }
+    heroDesc = cw.soak_summary || activeBandMeta.desc;
+
+    if (sat && typeof sat.api_30_mm === 'number' && Number.isFinite(sat.api_30_mm) && !sat.is_cold_start) {
+      heroSubline = `${reportingCount}/${totalCount} Somerset feeders · 30-day weighted rain: ${sat.api_30_mm.toFixed(1)} mm`;
+    } else {
+      heroSubline = `${reportingCount}/${totalCount} Somerset feeders · 4-year baseline`;
+    }
+  }
+
+  const allPillLabel = reportingCount < totalCount
+    ? `All ${reportingCount}/${totalCount} Feeders (%ile)`
+    : `All ${totalCount} Somerset Feeders (%ile)`;
+  const feederPillsHtml = [
+    `<button type="button" class="cw-feeder-pill${!isSingle ? ' active' : ''}" data-cw-feeder="all" aria-pressed="${!isSingle ? 'true' : 'false'}">${escapeHTML(allPillLabel)}</button>`,
+    ...feeders.map((f) => {
+      const isSelected = isSingle && String(selectedFeederObj.station_id) === String(f.station_id);
+      const short = f.short_label || f.name || f.station_id;
+      const stageTxt = (!f.is_stale && typeof f.latest_min_mAOD === 'number' && Number.isFinite(f.latest_min_mAOD))
+        ? `${f.latest_min_mAOD.toFixed(2)}m`
+        : (f.is_stale ? 'Stale' : '—');
+      return `<button type="button" class="cw-feeder-pill${isSelected ? ' active' : ''}" data-cw-feeder="${escapeAttr(String(f.station_id))}" aria-pressed="${isSelected ? 'true' : 'false'}">${escapeHTML(short)} · ${escapeHTML(stageTxt)}</button>`;
+    })
+  ].join('');
+
+  const feederCardsHtml = feeders.map((f) => {
+    const isSelected = isSingle && String(selectedFeederObj.station_id) === String(f.station_id);
+    const fBand = (f.band && CW_BANDS[f.band]) ? CW_BANDS[f.band] : null;
+    const hasStage = !f.is_stale && typeof f.latest_min_mAOD === 'number' && Number.isFinite(f.latest_min_mAOD);
+    const hasPct = !f.is_stale && typeof f.latest_percentile === 'number' && Number.isFinite(f.latest_percentile);
+    const stageDisplay = hasStage ? `${f.latest_min_mAOD.toFixed(2)} mAOD` : (f.is_stale ? 'Stale (>24h)' : 'Awaiting sync');
+    const shortStageDisplay = hasStage ? `${f.latest_min_mAOD.toFixed(2)}m` : (f.is_stale ? 'Stale' : '—');
+    const pctBandDisplay = (hasPct && fBand)
+      ? `${formatOrdinal(f.latest_percentile)} %ile · ${fBand.shortLabel}`
+      : (f.is_stale ? 'Excluded from median' : 'Awaiting sync');
+    const pctShortDisplay = hasPct ? formatOrdinal(f.latest_percentile) : '—';
+
+    return `
+      <button type="button" class="cw-feeder-card${isSelected ? ' is-selected' : ''}${f.is_stale ? ' is-stale' : ''}"
+              data-cw-feeder-card="${escapeAttr(String(f.station_id))}"
+              aria-pressed="${isSelected ? 'true' : 'false'}"
+              aria-label="${escapeAttr(`${f.name || f.short_label}: ${stageDisplay}, ${pctBandDisplay}`)}">
+        <div class="cw-feeder-card-name">${escapeHTML(f.name || f.short_label || f.station_id)}</div>
+        <div class="cw-feeder-card-short">${escapeHTML(f.short_label || f.name || f.station_id)}</div>
+        <div class="cw-feeder-card-stage">${escapeHTML(stageDisplay)}</div>
+        <div class="cw-feeder-card-mobile-row">${escapeHTML(shortStageDisplay)} · ${escapeHTML(pctShortDisplay)}</div>
+        <div class="cw-feeder-card-band">${escapeHTML(pctBandDisplay)}</div>
+        ${buildWetnessRangeBarHtml(hasPct ? f.latest_percentile : null, fBand?.code || null, true)}
+      </button>
+    `;
+  }).join('');
+
+  return `
+    <section class="radar-panel-card cw-section" id="catchment-wetness-section" aria-label="Somerset Catchment Wetness and Runoff Readiness">
+      <div class="cw-header">
+        <div class="cw-header-text">
+          <h2 class="cw-title">Somerset Catchment Wetness &amp; Runoff Readiness</h2>
+          <p class="cw-subtitle">Measured from how high Somerset’s 4 upland rivers run between storms (2023–2026 EA archive • OGL v3.0)</p>
+        </div>
+        <div class="cw-span-group" role="group" aria-label="Select catchment wetness history window">
+          ${spanButtonsHtml}
+        </div>
+      </div>
+
+      <div class="cw-hero-card ${escapeAttr(activeBandMeta.pillClass)}">
+        <div class="cw-hero-top">
+          <div class="cw-hero-left">
+            <div class="cw-hero-badge-row">
+              <span class="cw-regime-badge ${escapeAttr(activeBandMeta.pillClass)}">${escapeHTML(activeBandMeta.badgeText)}</span>
+              <span class="cw-hero-feeders-note">${escapeHTML(heroLeftSub)}</span>
+            </div>
+            <p class="cw-hero-desc">${escapeHTML(heroDesc)}</p>
+          </div>
+          <div class="cw-hero-right">
+            <div class="cw-hero-percentile">${escapeHTML(heroPercentileText)}</div>
+            <div class="cw-hero-subline">${escapeHTML(heroSubline)}</div>
+          </div>
+        </div>
+        ${buildWetnessRangeBarHtml(heroPercentile, activeBandCode, false)}
+      </div>
+
+      <div class="cw-feeder-pills" role="toolbar" aria-label="Select Somerset feeder river">
+        ${feederPillsHtml}
+      </div>
+
+      ${buildCatchmentWetnessSparklineHtml(cw.series_365d || [], span, selectedFeederObj, activeBandMeta)}
+
+      <div class="cw-feeders-grid" role="group" aria-label="Somerset upland feeder river positions">
+        ${feederCardsHtml}
+      </div>
+
+      ${buildRegionalDrawerHtml(soilCtx, span, utcYear)}
+      ${buildCatchmentWetnessFooterHtml(utcYear)}
+    </section>
   `;
 }
 
 /**
- * Renders Section 3: 30-Day Rainfall History & Ground Wetness (30d daily / 90d weekly
- * toggle, 4-tier Ground Wetness meter, paired 2-track Radar + Gauges rows, aligned
- * daily API_30 curve, and 2-column COSMOS-UK + Dorset Chalk Boreholes sub-panel).
+ * Renders Section 3: 30-Day / 90-Day Rainfall Calendar & Recent Rain Load.
  */
 function buildRainfallHistoryHtml(payload, activeZone) {
   const mode = state.historyMode; // '30d' | '90d'
@@ -1156,10 +1767,10 @@ function buildRainfallHistoryHtml(payload, activeZone) {
     : 'Radar archive builds automatically as 15-minute frames are ingested; EA gauge archive and 30-day weighted rainfall shown below.';
 
   return `
-    <section class="radar-panel-card rainfall-history-section" id="rainfall-history-section" aria-label="30-Day Rainfall History and Weighted Load">
+    <section class="radar-panel-card rainfall-history-section" id="rainfall-history-section" aria-label="${is90d ? '90-Day Rainfall Calendar and Recent Rain Load' : '30-Day Rainfall Calendar and Recent Rain Load'}">
       <div class="radar-section-head">
         <div>
-          <h2 class="radar-section-title">${is90d ? '90-Day Rainfall History &amp; Weighted Load' : '30-Day Rainfall History &amp; Weighted Load'}</h2>
+          <h2 class="radar-section-title">${is90d ? '90-Day Rainfall Calendar &amp; Recent Rain Load' : '30-Day Rainfall Calendar &amp; Recent Rain Load'}</h2>
           <p class="radar-section-subtitle">${escapeHtml(archiveNote)}</p>
         </div>
         <div class="history-mode-toggle" role="group" aria-label="Select history span">
@@ -1167,8 +1778,6 @@ function buildRainfallHistoryHtml(payload, activeZone) {
           <button type="button" class="history-mode-btn${is90d ? ' active' : ''}" data-history-mode="90d" aria-pressed="${is90d ? 'true' : 'false'}">90d</button>
         </div>
       </div>
-
-      ${buildGroundWetnessHeroHtml(saturation)}
 
       <div class="history-kpi-grid">
         <div class="history-kpi-card"><small>7-Day Gauge Avg</small><strong>${avg7d} mm</strong></div>
@@ -1195,8 +1804,6 @@ function buildRainfallHistoryHtml(payload, activeZone) {
       </div>
 
       <p class="rainfall-soak-caveat" id="rainfall-soak-caveat">Short intense bursts drive sharp headwater spikes, while prolonged soaking rain adds slow-draining storage pressure on the lowland moors. Observed rainfall totals only (EA tipping-bucket gauges &amp; Met Office radar) — not a runoff model or flood forecast.</p>
-
-      ${buildGroundObservationsHtml(payload.soil_groundwater_context || null)}
     </section>
   `;
 }
@@ -1212,6 +1819,10 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
   const root = document.getElementById('radar-spatial-root');
   if (!root || !payload) return;
 
+  if (state.cwStickyTimer) {
+    clearTimeout(state.cwStickyTimer);
+    state.cwStickyTimer = null;
+  }
   state.lastPayload = payload;
   state.activeZone = (activeZone && ZONE_ORDER.includes(activeZone)) ? activeZone : 'all';
   if (forecastData !== undefined) {
@@ -1308,10 +1919,211 @@ export function renderSpatialRadarSections(payload, activeZone = 'all', onSelect
     </section>
 
     ${buildRainfallTimelineHtml(payload, state.activeZone, effectiveForecast)}
+    ${buildCatchmentWetnessHtml(payload)}
     ${buildRainfallHistoryHtml(payload, state.activeZone)}
   `;
 
+  bindCatchmentWetnessInteractions(root, payload, onSelectZone);
   bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZone);
+}
+
+function bindCatchmentWetnessInteractions(root, payload, onSelectZone) {
+  const cwSection = root.querySelector('#catchment-wetness-section');
+  if (!cwSection || typeof cwSection.querySelectorAll !== 'function') return;
+
+  cwSection.querySelectorAll('[data-cw-span]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextSpan = btn.dataset?.cwSpan || btn.getAttribute?.('data-cw-span');
+      if (nextSpan && CW_SPAN_DAYS[nextSpan] && nextSpan !== state.cwSpan) {
+        state.cwSpan = nextSpan;
+        renderSpatialRadarSections(payload, state.activeZone, onSelectZone);
+      }
+    });
+  });
+
+  const selectFeeder = (feederId) => {
+    const next = (!feederId || feederId === 'all') ? 'all' : (state.cwFeeder === feederId ? 'all' : feederId);
+    if (next !== state.cwFeeder) {
+      state.cwFeeder = next;
+      renderSpatialRadarSections(payload, state.activeZone, onSelectZone);
+    }
+  };
+
+  cwSection.querySelectorAll('[data-cw-feeder]').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const feederId = pill.dataset?.cwFeeder || pill.getAttribute?.('data-cw-feeder') || 'all';
+      if (feederId === 'all') {
+        if (state.cwFeeder !== 'all') {
+          state.cwFeeder = 'all';
+          renderSpatialRadarSections(payload, state.activeZone, onSelectZone);
+        }
+      } else {
+        selectFeeder(feederId);
+      }
+    });
+  });
+
+  cwSection.querySelectorAll('[data-cw-feeder-card]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const feederId = card.dataset?.cwFeederCard || card.getAttribute?.('data-cw-feeder-card');
+      if (feederId) selectFeeder(feederId);
+    });
+  });
+
+  const drawer = cwSection.querySelector('#regional-ground-drawer');
+  if (drawer) {
+    drawer.addEventListener('toggle', () => {
+      state.cwDrawerOpen = Boolean(drawer.open);
+    });
+  }
+
+  const wrapper = cwSection.querySelector('.cw-sparkline-wrapper');
+  const svgEl = wrapper?.querySelector?.('.cw-sparkline-svg');
+  if (!wrapper || !svgEl) return;
+
+  let scrubPoints = [];
+  try {
+    const raw = svgEl.dataset?.scrubPoints || svgEl.getAttribute?.('data-scrub-points') || '[]';
+    scrubPoints = JSON.parse(raw);
+  } catch {
+    scrubPoints = [];
+  }
+  if (!Array.isArray(scrubPoints) || scrubPoints.length === 0) return;
+
+  const crosshair = svgEl.querySelector?.('.sparkline-crosshair');
+  const dotHighlight = svgEl.querySelector?.('.sparkline-dot-highlight');
+  const dotHalo = svgEl.querySelector?.('.sparkline-dot-halo');
+  const overlay = svgEl.querySelector?.('.sparkline-touch-overlay');
+  const tooltip = wrapper.querySelector?.('.cw-sparkline-tooltip');
+  const readout = cwSection.querySelector?.('#cw-sparkline-readout');
+  const unit = svgEl.dataset?.unit || svgEl.getAttribute?.('data-unit') || '%ile';
+  const feederName = svgEl.dataset?.feederName || svgEl.getAttribute?.('data-feeder-name') || 'Somerset Feeders';
+  let activeIdx = -1;
+
+  const hideScrub = () => {
+    wrapper.classList?.remove('crosshair-active');
+    if (crosshair?.style) crosshair.style.display = 'none';
+    if (dotHighlight?.style) dotHighlight.style.display = 'none';
+    if (dotHalo?.style) dotHalo.style.display = 'none';
+    if (tooltip?.style) tooltip.style.display = 'none';
+    if (readout) {
+      readout.textContent = readout.dataset?.defaultText || readout.getAttribute?.('data-default-text') || '';
+    }
+    activeIdx = -1;
+  };
+
+  const showScrubAt = (idx) => {
+    if (idx < 0 || idx >= scrubPoints.length) return;
+    if (state.cwStickyTimer) {
+      clearTimeout(state.cwStickyTimer);
+      state.cwStickyTimer = null;
+    }
+    wrapper.classList?.add('crosshair-active');
+    activeIdx = idx;
+    const pt = scrubPoints[idx];
+    const dateTxt = formatShortDate(pt.d) || pt.d;
+    const bandLbl = pt.b && CW_BANDS[pt.b] ? CW_BANDS[pt.b].shortLabel : '';
+    const valTxt = unit === 'mAOD'
+      ? `${Number(pt.v).toFixed(2)} mAOD`
+      : `${formatOrdinal(Number(pt.v))} %ile${bandLbl ? ` (${bandLbl})` : ''}`;
+
+    if (crosshair) {
+      crosshair.setAttribute?.('x1', String(pt.x));
+      crosshair.setAttribute?.('x2', String(pt.x));
+      if (crosshair.style) crosshair.style.display = 'block';
+    }
+    if (dotHighlight) {
+      dotHighlight.setAttribute?.('cx', String(pt.x));
+      dotHighlight.setAttribute?.('cy', String(pt.y));
+      if (dotHighlight.style) dotHighlight.style.display = 'block';
+    }
+    if (dotHalo) {
+      dotHalo.setAttribute?.('cx', String(pt.x));
+      dotHalo.setAttribute?.('cy', String(pt.y));
+      if (dotHalo.style) dotHalo.style.display = 'block';
+    }
+
+    const extraParts = [];
+    if (unit !== 'mAOD' && typeof pt.n === 'number') {
+      extraParts.push(`${pt.n}/4 feeders`);
+    }
+    if (typeof pt.r === 'number' && Number.isFinite(pt.r)) {
+      extraParts.push(`basin rain ${pt.r.toFixed(1)} mm`);
+    }
+    const extraStr = extraParts.length > 0 ? ` • ${extraParts.join(' • ')}` : '';
+    const summaryLine = `${dateTxt} — ${feederName}: ${valTxt}${extraStr}`;
+
+    if (readout) {
+      readout.textContent = summaryLine;
+    }
+    if (tooltip) {
+      tooltip.textContent = `${dateTxt} • ${valTxt}${extraStr}`;
+      if (tooltip.style) {
+        tooltip.style.display = 'block';
+        const wrapW = Number(wrapper.clientWidth) || 0;
+        const tipW = Number(tooltip.offsetWidth) || 0;
+        if (wrapW > 0 && tipW > 0) {
+          const approxLeft = (pt.x / CW_SVG_W) * wrapW - tipW / 2;
+          const clamped = Math.max(4, Math.min(wrapW - tipW - 4, approxLeft));
+          tooltip.style.left = `${clamped.toFixed(0)}px`;
+          tooltip.style.right = 'auto';
+          tooltip.style.transform = 'none';
+        } else {
+          tooltip.style.left = idx > scrubPoints.length / 2 ? 'auto' : '8px';
+          tooltip.style.right = idx > scrubPoints.length / 2 ? '8px' : 'auto';
+          tooltip.style.transform = 'none';
+        }
+      }
+    }
+  };
+
+  const handlePointer = (evt) => {
+    const clientX = evt.touches && evt.touches[0] ? evt.touches[0].clientX : evt.clientX;
+    if (typeof clientX !== 'number' || !svgEl.getBoundingClientRect) return;
+    const rect = svgEl.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const svgX = ((clientX - rect.left) / rect.width) * CW_SVG_W;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < scrubPoints.length; i++) {
+      const dist = Math.abs(scrubPoints[i].x - svgX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    showScrubAt(bestIdx);
+  };
+
+  if (overlay && typeof overlay.addEventListener === 'function') {
+    overlay.addEventListener('pointermove', handlePointer);
+    overlay.addEventListener('touchmove', handlePointer, { passive: true });
+    overlay.addEventListener('pointerdown', handlePointer);
+  }
+  wrapper.addEventListener('pointerleave', () => {
+    if (state.cwStickyTimer) clearTimeout(state.cwStickyTimer);
+    state.cwStickyTimer = setTimeout(hideScrub, 1300);
+  });
+  wrapper.addEventListener('keydown', (evt) => {
+    if (evt.key === 'ArrowRight') {
+      evt.preventDefault();
+      const nextIdx = activeIdx < 0 ? scrubPoints.length - 1 : Math.min(scrubPoints.length - 1, activeIdx + 1);
+      showScrubAt(nextIdx);
+    } else if (evt.key === 'ArrowLeft') {
+      evt.preventDefault();
+      const prevIdx = activeIdx < 0 ? scrubPoints.length - 1 : Math.max(0, activeIdx - 1);
+      showScrubAt(prevIdx);
+    } else if (evt.key === 'Home') {
+      evt.preventDefault();
+      showScrubAt(0);
+    } else if (evt.key === 'End') {
+      evt.preventDefault();
+      showScrubAt(scrubPoints.length - 1);
+    } else if (evt.key === 'Escape') {
+      evt.preventDefault();
+      hideScrub();
+    }
+  });
 }
 
 function bindSpatialInteractions(root, payload, frames, activeFrame, onSelectZone) {

@@ -1621,6 +1621,7 @@ export async function refreshLiveDashboard() {
         catchments: zoneSummary ? { [activeCatchmentId]: zoneSummary } : {},
         stations: scopedStations,
         catchment_saturation: null,
+        catchment_wetness: null,
         radar: null
       };
       effectiveForecastData = null;
@@ -1642,13 +1643,16 @@ export async function refreshLiveDashboard() {
     const fallbackSaturation = isNonSomerset
       ? null
       : (dbData?.catchment_saturation || statusFallbackData?.catchment_saturation || null);
-    updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation);
+    const fallbackCatchmentWetness = isNonSomerset
+      ? null
+      : (dbData?.catchment_wetness || statusFallbackData?.catchment_wetness || null);
+    updateBasinRainHeaderBadge(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation, fallbackCatchmentWetness);
     updateRainfallSummaryBanner(effectiveRainfallData, dbData?.rainfall_summary || null, fallbackSaturation, effectiveForecastData, {
       eaActiveCount: dbData?.ea_warnings?.active_count || 0,
       eaWarnings: latestActiveEAWarnings,
       activeEvents: Array.isArray(dbData?.active_events) ? dbData.active_events : [],
       hasUpstreamPrecursor: Boolean(latestWaveLag?.active_transits?.length > 0)
-    });
+    }, fallbackCatchmentWetness);
     const dbMeasures = dbData ? dbData.measures : null;
     const sysTimestamps = dbData ? dbData.system_timestamps : null;
     const measuresSummary = dbData ? dbData.measures_summary : null;
@@ -3806,7 +3810,37 @@ export async function fetchForecastFromDB() {
   return null;
 }
 
-function formatOverviewSpongeMeta(saturation) {
+const CATCHMENT_WETNESS_PILL_MAP = Object.freeze({
+  DRY_LOW: Object.freeze({ icon: '☀️', label: 'Catchment: Dry baseflow', badgeClass: 'sponge-dry' }),
+  TYPICAL: Object.freeze({ icon: '🌱', label: 'Catchment: Typical baseflow', badgeClass: 'sponge-moist' }),
+  WET_WINTER: Object.freeze({ icon: '💧', label: 'Catchment: Wet baseflow', badgeClass: 'sponge-saturated' }),
+  SATURATED: Object.freeze({ icon: '🌊', label: 'Catchment: Saturated baseflow', badgeClass: 'sponge-waterlogged' })
+});
+
+function formatOverviewSpongeMeta(saturation, catchmentWetness = null) {
+  const cw = catchmentWetness && typeof catchmentWetness === 'object' ? catchmentWetness : null;
+  const cwFresh = Boolean(
+    cw &&
+    (cw.status === 'live' || cw.status === 'partial') &&
+    Number(cw.reporting_feeders_count) > 0 &&
+    cw.regime &&
+    CATCHMENT_WETNESS_PILL_MAP[cw.regime]
+  );
+  if (cwFresh) {
+    const pillMeta = CATCHMENT_WETNESS_PILL_MAP[cw.regime];
+    const disclaimer = 'Ambient catchment wetness context — not an official flood warning';
+    const pct = typeof cw.median_percentile === 'number' && Number.isFinite(cw.median_percentile)
+      ? `${Math.round(cw.median_percentile)}th %ile`
+      : null;
+    const tooltip = pct
+      ? `${disclaimer} (${pct}, ${cw.reporting_feeders_count}/${cw.total_feeders_count || 4} Somerset feeders)`
+      : disclaimer;
+    return {
+      pillHtml: `<a href="/rainfall.html#catchment-wetness-section" class="sponge-inline-pill ${escapeAttr(pillMeta.badgeClass)}" aria-label="${escapeAttr(disclaimer)}" title="${escapeAttr(disclaimer)}">${escapeHTML(pillMeta.icon)} ${escapeHTML(pillMeta.label)}</a>`,
+      tooltip
+    };
+  }
+
   if (!saturation || typeof saturation !== 'object') return null;
   const days = Number(saturation.window_days_available) || 0;
   if (saturation.is_cold_start || typeof saturation.api_30_mm !== 'number' || !Number.isFinite(saturation.api_30_mm)) {
@@ -3836,8 +3870,14 @@ function formatOverviewSpongeMeta(saturation) {
  * @param {object|null|undefined} rainfallData
  * @param {object|null|undefined} [fallbackSummary=null]
  * @param {object|null|undefined} [fallbackSaturation=null]
+ * @param {object|null|undefined} [fallbackCatchmentWetness=null]
  */
-export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null, fallbackSaturation = null) {
+export function updateBasinRainHeaderBadge(
+  rainfallData,
+  fallbackSummary = null,
+  fallbackSaturation = null,
+  fallbackCatchmentWetness = null
+) {
   if (typeof document === 'undefined') return;
   const pill = document.getElementById('basin-rain-pill');
   if (!pill) return;
@@ -3849,7 +3889,8 @@ export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null,
   pill.textContent = `🌧️ Basin Rain: ${val1h} (1h) | ${val24h} (24h) • ${meta.headerSuffix}`;
 
   const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
-  const sponge = formatOverviewSpongeMeta(sat);
+  const wetness = rainfallData?.catchment_wetness || fallbackCatchmentWetness || null;
+  const sponge = formatOverviewSpongeMeta(sat, wetness);
   const baseTitle = `Basin-wide average rainfall across ${Object.keys(RAINGAUGE_REGISTRY).length} Environment Agency Tipping-Bucket Raingauges (OGL v3.0) — open full Catchment Rainfall view`;
   pill.title = sponge ? `${baseTitle} • ${sponge.tooltip}` : baseTitle;
 }
@@ -3860,13 +3901,17 @@ export function updateBasinRainHeaderBadge(rainfallData, fallbackSummary = null,
  * @param {object|null|undefined} rainfallData
  * @param {object|null|undefined} [fallbackSummary=null]
  * @param {object|null|undefined} [fallbackSaturation=null]
+ * @param {object|null|undefined} [forecastData=latestForecastData]
+ * @param {object} [alertContext={}]
+ * @param {object|null|undefined} [fallbackCatchmentWetness=null]
  */
 export function updateRainfallSummaryBanner(
   rainfallData,
   fallbackSummary = null,
   fallbackSaturation = null,
   forecastData = latestForecastData,
-  alertContext = {}
+  alertContext = {},
+  fallbackCatchmentWetness = null
 ) {
   if (typeof document === 'undefined') return;
   const banner = document.getElementById('rainfall-summary-banner');
@@ -3884,7 +3929,8 @@ export function updateRainfallSummaryBanner(
     ? ` <span class="rainfall-forecast-inline ${escapeAttr(forecastCueObj.cls)}">· ${escapeHTML(forecastCueObj.text)}</span>`
     : '';
   const sat = rainfallData?.catchment_saturation || fallbackSaturation || null;
-  const sponge = formatOverviewSpongeMeta(sat);
+  const wetness = rainfallData?.catchment_wetness || fallbackCatchmentWetness || null;
+  const sponge = formatOverviewSpongeMeta(sat, wetness);
   const spongeCue = sponge ? ` ${sponge.pillHtml}` : '';
   const mainHref = (activeCatchmentId && activeCatchmentId !== 'somerset')
     ? `/rainfall.html?catchment=${encodeURIComponent(activeCatchmentId)}`

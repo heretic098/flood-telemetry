@@ -11,3 +11,4 @@ export * from "./hydro/assets.js";
 export * from "./hydro/roads_eval.js";
 export * from "./hydro/rainfall_math.js";
 export * from "./hydro/wave_lag.js";
+export * from "./hydro/catchment_wetness_calibration.js";

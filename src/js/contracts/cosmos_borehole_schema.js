@@ -34,6 +34,18 @@ export const cosmosDailyPointSchema = object({
   is_unchecked_qc_window: boolean()
 });
 
+export const cosmosCalibration4yrSchema = object({
+  min_pct: number({ min: 0, max: 100 }),
+  p25_pct: number({ min: 0, max: 100 }),
+  p50_pct: number({ min: 0, max: 100 }),
+  p75_pct: number({ min: 0, max: 100 }),
+  p90_pct: number({ min: 0, max: 100 }),
+  max_pct: number({ min: 0, max: 100 }),
+  latest_percentile: nullable(number({ min: 0, max: 100, integer: true })),
+  band_code: nullable(enumValues(['DRY_LOW', 'TYPICAL', 'WET_WINTER', 'SATURATED'])),
+  drying_label: nullable(string({ minLength: 1 }))
+});
+
 export const cosmosSiteSchema = object({
   site_id: enumValues(COSMOS_ACTIVE_SITE_IDS),
   name: string({ minLength: 1 }),
@@ -54,6 +66,7 @@ export const cosmosSiteSchema = object({
   age_days: nullable(number({ min: 0, integer: true })),
   is_stale: boolean(),
   history_days_cached: number({ min: 0, integer: true }),
+  calibration_4yr: optional(nullable(cosmosCalibration4yrSchema)),
   series_daily: array(cosmosDailyPointSchema)
 });
 
@@ -114,6 +127,13 @@ export const soilGroundwaterContextSchema = object({
     provenance: boreholeProvenanceSchema,
     last_sync_at: nullable(isoDate({ allowSqlite: true })),
     last_sync_status: string({ minLength: 1 }),
+    trend_summary_7d: optional(object({
+      rising_count: number({ min: 0, integer: true }),
+      falling_count: number({ min: 0, integer: true }),
+      steady_count: number({ min: 0, integer: true }),
+      reporting_count: number({ min: 0, integer: true }),
+      summary_text: string({ minLength: 1 })
+    })),
     stations: array(boreholeStationSchema)
   }),
   evaporation_context: optional(object({
@@ -151,6 +171,19 @@ export function validateSoilGroundwaterContext(payload, path = 'soil_groundwater
 
   if (payload.dorset_boreholes?.provenance?.is_civil_state_machine_entity !== false) {
     errors.push(`${path}.dorset_boreholes.provenance.is_civil_state_machine_entity must be false`);
+  }
+
+  if (Array.isArray(payload.cosmos_uk?.sites)) {
+    for (let i = 0; i < payload.cosmos_uk.sites.length; i++) {
+      const site = payload.cosmos_uk.sites[i];
+      if (!site || !site.calibration_4yr) continue;
+      if (site.latest_vwc_pct === null && (site.calibration_4yr.latest_percentile !== null || site.calibration_4yr.band_code !== null)) {
+        errors.push(`${path}.cosmos_uk.sites[${i}].calibration_4yr: latest_percentile and band_code must be null when latest_vwc_pct is null`);
+      }
+      if (site.latest_pe_mm_day === null && site.calibration_4yr.drying_label !== null) {
+        errors.push(`${path}.cosmos_uk.sites[${i}].calibration_4yr.drying_label: must be null when latest_pe_mm_day is null`);
+      }
+    }
   }
 
   const forbiddenErrors = assertNoForbiddenKeys(payload, FORBIDDEN_CALC_KEYS, path);
